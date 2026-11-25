@@ -11,8 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -432,21 +432,28 @@ func TestTheStopGuardCanBeTurnedOff(t *testing.T) {
 //
 // A background subagent that is still running is not the session stopping.
 // Claude Code lists what is in flight in `background_tasks` on the Stop event;
-// only an entry whose `type` is exactly "subagent" holds the count, for at most
-// thirty minutes from the first stop let through at the story's recorded
-// progress. What the tests below bind, and the implementation has to provide:
+// only an entry whose `type` is exactly "subagent" holds the count. Since
+// US-155 the hook does not read that list itself: the host's edge does
+// (internal/hook/claudecode, decision D-1), and hands the guard whether a
+// subagent is listed and whether it could tell. How long the count is held is
+// US-155's (us155_stop_test.go). What the tests below bind, and the
+// implementation has to provide:
 //
-//	decideStop(raw, getenv, warn, now func() time.Time) turnReply
-//	    the clock as a fourth parameter, as gitBudget takes its own
+//	decideStop(raw, getenv, warn, now func() time.Time, subagents S) turnReply
+//	    the clock as a fourth parameter, as gitBudget takes its own, and the
+//	    host's reader of the task list as a fifth, of a type S whose
+//	    underlying type is func(raw []byte) (listed, known bool)
 //	subagentWait
 //	    the bound, a time.Duration constant of this package
-//	"waiting_since" in .sdlc/state/stop-blocks.json
-//	    when the first stop was let through, as RFC 3339 text; no key until
-//	    a stop has been let through
+//	"unlisted_since" in .sdlc/state/stop-blocks.json
+//	    when the first stop at this progress with no subagent listed was
+//	    made, as RFC 3339 text; no key until such a stop
 //	a debug line whose message holds cannotTell
 //	    for a stop whose task list is absent or will not read
 //
-// Everything else is read from the reply and from the count file.
+// Everything else is read from the reply and from the count file. The rules
+// by which an entry is or is not a subagent are the reader's, and are held
+// where the reader is wired, in cmd/sdlc (us155_stop_test.go there).
 
 // cannotTell is what the one debug line says when the hook has no task list it
 // can read.
@@ -506,14 +513,65 @@ func stopEvent(t *testing.T, root, session, list string, alreadySentBack bool) [
 	return raw
 }
 
-// guard puts one Stop to the stop guard at the time given.
-func guard(t *testing.T, raw []byte, getenv func(string) string, now time.Time) stopOutcome {
+// listedAsClaudeCodeDoes stands in for the host's reader of the task list: an
+// entry whose `type` is the string "subagent" is one; no list, a list that is
+// not one, or an entry that is not an object, and the reader cannot tell. It
+// is a fake of the seam D-1 makes, for the guard's own rows. The reader's
+// rules are held against the real one in cmd/sdlc.
+func listedAsClaudeCodeDoes(raw []byte) (listed, known bool) {
+	var event struct {
+		Tasks []map[string]json.RawMessage `json:"background_tasks"`
+	}
+	if json.Unmarshal(raw, &event) != nil || event.Tasks == nil {
+		return false, false
+	}
+	for _, entry := range event.Tasks {
+		var label string
+		if json.Unmarshal(entry["type"], &label) == nil && label == "subagent" {
+			return true, true
+		}
+	}
+	return false, true
+}
+
+// decideWith puts one Stop to the stop guard at the time given, with read as
+// the host's reader of the task list. decideStop is called through reflect,
+// so that this package compiles before the reader is its fifth parameter
+// (D-1) and after: before, the guard reads the list itself and read is not
+// asked; after, read is converted to the parameter's own type.
+func decideWith(t *testing.T, raw []byte, getenv func(string) string, now time.Time, read func([]byte) (bool, bool)) stopOutcome {
 	t.Helper()
-	reply := decideStop(raw, getenv, func(string) {}, func() time.Time { return now })
+	f := reflect.ValueOf(decideStop)
+	args := []reflect.Value{
+		reflect.ValueOf(raw), reflect.ValueOf(getenv),
+		reflect.ValueOf(func(string) {}), reflect.ValueOf(func() time.Time { return now }),
+	}
+	switch ft := f.Type(); ft.NumIn() {
+	case len(args):
+	case len(args) + 1:
+		reader := reflect.ValueOf(read)
+		if !reader.Type().ConvertibleTo(ft.In(len(args))) {
+			t.Fatalf("D-1 decideStop's fifth parameter is a %s, and the host's reader is a func([]byte) (listed, known bool)", ft.In(len(args)))
+		}
+		args = append(args, reader.Convert(ft.In(len(args))))
+	default:
+		t.Fatalf("D-1 decideStop is a %s, want decideStop(raw, getenv, warn, now, subagents) with the host's reader of the task list last", ft)
+	}
+	reply, ok := reflect.TypeAssert[turnReply](f.Call(args)[0])
+	if !ok {
+		t.Fatalf("decideStop returned a %s, want a turnReply", f.Type().Out(0))
+	}
 	if !reply.Continue {
 		t.Fatal("the stop guard ended the session outright")
 	}
 	return stopOutcome(reply)
+}
+
+// guard puts one Stop to the stop guard at the time given, with the task list
+// read as Claude Code's reader reads it.
+func guard(t *testing.T, raw []byte, getenv func(string) string, now time.Time) stopOutcome {
+	t.Helper()
+	return decideWith(t, raw, getenv, now, listedAsClaudeCodeDoes)
 }
 
 // stopAt is a stop of the session working the story, with the task list given,
@@ -598,12 +656,12 @@ func stillUnderWay(t *testing.T, root, what string) {
 }
 
 // keptCount is the count file read strictly: a key this does not name fails the
-// test, because the format gains one value and no other.
+// test, because the format holds one time and no other.
 type keptCount struct {
-	Story        string  `json:"story"`
-	Blocks       int     `json:"blocks"`
-	Progress     string  `json:"progress"`
-	WaitingSince *string `json:"waiting_since"`
+	Story         string  `json:"story"`
+	Blocks        int     `json:"blocks"`
+	Progress      string  `json:"progress"`
+	UnlistedSince *string `json:"unlisted_since"`
 }
 
 const countFile = ".sdlc/state/stop-blocks.json"
@@ -629,26 +687,19 @@ func countOf(t *testing.T, root string) keptCount {
 	return c
 }
 
-// sinceOf is when the count file says the wait began.
+// sinceOf is when the count file says the first stop with no subagent listed
+// was made.
 func sinceOf(t *testing.T, root string) time.Time {
 	t.Helper()
 	c := countOf(t, root)
-	if c.WaitingSince == nil {
-		t.Fatalf("the count file does not say when the wait began:\n%s", countBytes(t, root))
+	if c.UnlistedSince == nil {
+		t.Fatalf("the count file does not say when the first stop with no subagent listed was made:\n%s", countBytes(t, root))
 	}
-	at, err := time.Parse(time.RFC3339, *c.WaitingSince)
+	at, err := time.Parse(time.RFC3339, *c.UnlistedSince)
 	if err != nil {
-		t.Fatalf("the count file's waiting_since is not RFC 3339: %v", err)
+		t.Fatalf("the count file's unlisted_since is not RFC 3339: %v", err)
 	}
 	return at
-}
-
-// noWaitKept holds the count file to the format it had before the wait existed.
-func noWaitKept(t *testing.T, root, what string) {
-	t.Helper()
-	if c := countOf(t, root); c.WaitingSince != nil {
-		t.Errorf("%s: the count file gained a waiting_since of %q with no stop let through", what, *c.WaitingSince)
-	}
 }
 
 // progressOf is the story's record by content, as the guard measures it.
@@ -661,13 +712,20 @@ func progressOf(t *testing.T, root string) string {
 	return progress
 }
 
-// keepCount writes a count file as an earlier stop, or an earlier release, left
-// it. since is the raw JSON of waiting_since, and "" leaves the key out.
+// keepCount writes a count file as an earlier stop left it. since is the raw
+// JSON of unlisted_since, and "" leaves the key out.
 func keepCount(t *testing.T, root, story string, blocks int, progress, since string) {
+	t.Helper()
+	keepCountUnder(t, root, story, blocks, progress, "unlisted_since", since)
+}
+
+// keepCountUnder writes a count file with since, raw JSON, under key; "" leaves
+// it out. Under waiting_since it is what 0.7.x left.
+func keepCountUnder(t *testing.T, root, story string, blocks int, progress, key, since string) {
 	t.Helper()
 	body := fmt.Sprintf(`{"story":%q,"blocks":%d,"progress":%q`, story, blocks, progress)
 	if since != "" {
-		body += `,"waiting_since":` + since
+		body += `,"` + key + `":` + since
 	}
 	body += "}\n"
 	if !json.Valid([]byte(body)) {
@@ -700,8 +758,8 @@ func linesHolding(log, what string) []string {
 	return lines
 }
 
-// oneLineSaysItCannotTell holds a log to AC-3: one line, at debug level, for
-// the stop and not for each entry.
+// oneLineSaysItCannotTell holds a log to US-085's AC-3: one line, at debug
+// level, for the stop and not for each entry.
 func oneLineSaysItCannotTell(t *testing.T, log, what string) {
 	t.Helper()
 	lines := linesHolding(log, cannotTell)
@@ -765,122 +823,13 @@ func TestAC1AStopWhileASubagentIsListedIsLetThroughAndNotCounted(t *testing.T) {
 		r := stopAt(t, root, list, time.Duration(i)*time.Minute)
 		waited(t, r, fmt.Sprintf("stop %d with a subagent listed", i+1))
 	}
-	if c := countOf(t, root); c.Story != "A-1" || c.Blocks != 0 {
+	if c := countNow(t, root); c.Blocks != 0 {
 		t.Errorf("stops let through while a subagent ran were counted: %+v", c)
 	}
 	stillUnderWay(t, root, "after five stops with a subagent listed")
 
 	// The first stop that is counted is the first: the others added nothing.
 	sentBack(t, stopAt(t, root, tasks(), 6*time.Minute), 1, "the first stop after the subagent finished")
-}
-
-// "Waits" is the ordinary allow and nothing new in the protocol: Claude Code
-// wakes the session when the subagent reports.
-func TestAC1TheReplyThatLetsTheSessionWaitIsTheOrdinaryAllow(t *testing.T) {
-	root := storyUnderWay(t)
-	var out, errOut bytes.Buffer
-	event := stopEvent(t, root, working, tasks(subagent("agent-1")), false)
-	if code := Run([]string{"Stop"}, bytes.NewReader(event), &out, &errOut, noEnv); code != 0 {
-		t.Fatalf("exit %d", code)
-	}
-	if out.String() != "{\"continue\":true}\n" || errOut.Len() != 0 {
-		t.Errorf("stdout %q and stderr %q, want exactly {\"continue\":true}, a newline and nothing else", out.String(), errOut.String())
-	}
-	if c := countOf(t, root); c.Blocks != 0 {
-		t.Errorf("the stop was counted: %+v", c)
-	}
-}
-
-// The list also holds shell commands, monitors, workflows and teammates, and
-// each entry's label is the one thing in it the hook goes by: the documented
-// string, exactly.
-func TestAC1OnlyTheExactLabelSubagentHoldsTheCount(t *testing.T) {
-	var fifty []string
-	for i := range 50 {
-		fifty = append(fifty, fmt.Sprintf(`{"id":"sh-%d","type":"shell","status":"running"}`, i))
-	}
-	for name, list := range map[string]string{
-		"an entry with the label and nothing else":           `[{"type":"subagent"}]`,
-		"an entry as the reference describes it":             tasks(subagent("agent-1")),
-		"a subagent after a shell command":                   tasks(shellTask, subagent("agent-1")),
-		"a subagent after fifty other entries":               tasks(append(fifty, subagent("agent-1"))...),
-		"a subagent beside an entry whose label is a number": `[{"type":5},{"type":"subagent"}]`,
-		"a subagent beside an entry with no label":           `[{"id":"x"},{"type":"subagent"}]`,
-		"a subagent with fields nobody documented":           `[{"type":"subagent","new_field":{"deep":[1,2,{"a":null}]}}]`,
-	} {
-		t.Run("AC-1 holds the count: "+name, func(t *testing.T) {
-			root := storyUnderWay(t)
-			waited(t, stopAt(t, root, list, 0), name)
-			if c := countOf(t, root); c.Blocks != 0 {
-				t.Errorf("the stop was counted: %+v", c)
-			}
-		})
-	}
-
-	for name, list := range map[string]string{
-		"an empty list":                 `[]`,
-		"a shell command":               tasks(shellTask),
-		"a monitor":                     `[{"id":"m","type":"monitor","status":"running"}]`,
-		"a workflow":                    `[{"id":"w","type":"workflow","status":"running"}]`,
-		"a teammate":                    `[{"id":"t","type":"teammate","status":"running"}]`,
-		"every other kind at once":      `[{"type":"shell"},{"type":"monitor"},{"type":"workflow"},{"type":"teammate"}]`,
-		"a capital letter":              `[{"type":"Subagent"}]`,
-		"capitals":                      `[{"type":"SUBAGENT"}]`,
-		"a space after":                 `[{"type":"subagent "}]`,
-		"a space before":                `[{"type":" subagent"}]`,
-		"a hyphen":                      `[{"type":"sub-agent"}]`,
-		"the plural":                    `[{"type":"subagents"}]`,
-		"a longer label":                `[{"type":"subagent_task"}]`,
-		"the label agent":               `[{"type":"agent"}]`,
-		"an empty label":                `[{"type":""}]`,
-		"a label that is a number":      `[{"type":5}]`,
-		"a label that is true":          `[{"type":true}]`,
-		"a label that is null":          `[{"type":null}]`,
-		"a label that is a list":        `[{"type":["subagent"]}]`,
-		"a label that is an object":     `[{"type":{"subagent":true}}]`,
-		"no label at all":               `[{"id":"a","status":"running","agent_type":"subagent"}]`,
-		"the label under another key":   `[{"kind":"subagent","task_type":"subagent","type ":"subagent"}]`,
-		"an entry that is null":         `[null]`,
-		"an entry that is empty":        `[{}]`,
-		"subagent said everywhere else": `[{"id":"subagent","type":"shell","status":"subagent","description":"subagent","agent_type":"subagent","command":"subagent"}]`,
-	} {
-		t.Run("AC-1 does not hold the count: "+name, func(t *testing.T) {
-			root := storyUnderWay(t)
-			sentBack(t, stopAt(t, root, list, 0), 1, name)
-			if c := countOf(t, root); c.Blocks != 1 {
-				t.Errorf("the count is %+v, want one stop", c)
-			}
-			noWaitKept(t, root, name)
-		})
-	}
-}
-
-// The reference lists no values for `status` and gives no release for the
-// field, and the rest of an entry is text the model asked for. So neither is
-// read: a subagent holds the count whatever they say, and whatever type they
-// are.
-func TestAC1AnEntrysStatusAndFreeTextAreNeverRead(t *testing.T) {
-	for name, entry := range map[string]string{
-		"a status of completed":          `{"type":"subagent","status":"completed"}`,
-		"a status of failed":             `{"type":"subagent","status":"failed"}`,
-		"an empty status":                `{"type":"subagent","status":""}`,
-		"no status":                      `{"type":"subagent","id":"a"}`,
-		"a status that is a number":      `{"type":"subagent","status":5}`,
-		"a status that is an object":     `{"type":"subagent","status":{"state":"done"}}`,
-		"a status that is null":          `{"type":"subagent","status":null}`,
-		"a description that is a list":   `{"type":"subagent","description":["a","b"]}`,
-		"a description that is a number": `{"type":"subagent","description":7}`,
-		"an agent type that is a number": `{"type":"subagent","agent_type":7}`,
-		"a command that is an object":    `{"type":"subagent","command":{"argv":["sleep","1"]}}`,
-	} {
-		t.Run("AC-1 "+name, func(t *testing.T) {
-			root := storyUnderWay(t)
-			waited(t, stopAt(t, root, tasks(entry), 0), name)
-			if c := countOf(t, root); c.Blocks != 0 {
-				t.Errorf("the stop was counted: %+v", c)
-			}
-		})
-	}
 }
 
 // Each entry carries up to a thousand characters of description and, for a
@@ -910,50 +859,6 @@ func TestAC1NothingFromTheEntriesIsLoggedStoredOrSaid(t *testing.T) {
 		saysNothingOfTheEntries(t, r, fmt.Sprintf("reply %d", i+1))
 	}
 	keepsNothingOfTheEntries(t, root, log.String(), "after five stops")
-}
-
-// The waiting stop gains the session nothing but the wait: whoever sends a Stop
-// event that lists a subagent, the count is where it was.
-func TestAC1AStopLetThroughNeverLowersResetsOrDeletesTheCount(t *testing.T) {
-	root := storyUnderWay(t)
-	sentBack(t, stopAt(t, root, tasks(), 0), 1, "stop 1")
-	sentBack(t, stopAt(t, root, tasks(), time.Minute), 2, "stop 2")
-	before := countOf(t, root)
-	noWaitKept(t, root, "after two counted stops")
-
-	waited(t, stopAt(t, root, tasks(subagent("agent-1")), 2*time.Minute), "a subagent listed with two stops counted")
-	after := countOf(t, root)
-	if after.Story != before.Story || after.Blocks != 2 || after.Progress != before.Progress {
-		t.Errorf("a stop let through changed the count from %+v to %+v", before, after)
-	}
-	// The one thing it may write down is when the wait began.
-	if at := sinceOf(t, root); !at.Equal(stopClock.Add(2 * time.Minute)) {
-		t.Errorf("the wait is recorded as beginning at %s, want the time of the first stop let through, %s",
-			at, stopClock.Add(2*time.Minute))
-	}
-
-	// A second one changes nothing at all.
-	kept := countBytes(t, root)
-	waited(t, stopAt(t, root, tasks(subagent("agent-2")), 3*time.Minute), "a second stop let through")
-	if again := countBytes(t, root); !bytes.Equal(kept, again) {
-		t.Errorf("a second stop let through rewrote the count file:\n%s\nwas\n%s", again, kept)
-	}
-
-	sentBack(t, stopAt(t, root, tasks(), 4*time.Minute), 3, "the next stop with no subagent")
-}
-
-// With no count yet, the first stop let through still has to write down when
-// the wait began, or the wait would have no end.
-func TestAC1TheFirstStopLetThroughWritesDownWhenTheWaitBegan(t *testing.T) {
-	root := storyUnderWay(t)
-	waited(t, stopAt(t, root, tasks(subagent("agent-1")), 0), "the story's first stop")
-	c := countOf(t, root)
-	if c.Story != "A-1" || c.Blocks != 0 || c.Progress != progressOf(t, root) {
-		t.Errorf("the count file is %+v, want A-1 with no stops at the record's present progress", c)
-	}
-	if at := sinceOf(t, root); !at.Equal(stopClock) {
-		t.Errorf("the wait is recorded as beginning at %s, want %s", at, stopClock)
-	}
 }
 
 // A running subagent is not the session stopping, so a story whose count has
@@ -1005,50 +910,6 @@ func TestAC2OnceTheSubagentHasFinishedStopsAreCountedAndTheStoryIsHandedOverAsBe
 
 	if r := stopAt(t, root, tasks(), 6*time.Minute); r.Decision != "" {
 		t.Error("a stop was held with no iteration running")
-	}
-}
-
-// ---------------------------------------------------------------- AC-3
-
-// unreadableLists is every way the hook is left unable to tell: no list, a
-// list that is not one, and a list with an entry that is not an entry.
-var unreadableLists = map[string]string{
-	"no list":                               noTaskList,
-	"null":                                  `null`,
-	"a string":                              `"subagent"`,
-	"a number":                              `5`,
-	"true":                                  `true`,
-	"one entry that is not in a list":       `{"type":"subagent"}`,
-	"an empty object":                       `{}`,
-	"a list of a string":                    `["subagent"]`,
-	"a list of a number":                    `[5]`,
-	"a list of true":                        `[true]`,
-	"a list of a list":                      `[[{"type":"subagent"}]]`,
-	"three entries that are not entries":    `["a","b","c"]`,
-	"a subagent beside an unreadable entry": `[{"type":"subagent"},"x"]`,
-	"an unreadable entry before a subagent": `[7,{"type":"subagent"}]`,
-}
-
-// A field of the wrong type in the payload makes the whole payload unreadable,
-// and an unreadable payload is let through uncounted. Read that way, a list
-// that will not read would be a way never to be counted. So it is read on its
-// own, and what it cannot say counts the stop as it always was, with one line
-// in the debug log for whoever asks why.
-func TestAC3AStopTheHookCannotTellAboutIsCountedAndSaysSoOnceInTheDebugLog(t *testing.T) {
-	for name, list := range unreadableLists {
-		t.Run("AC-3 "+name, func(t *testing.T) {
-			root := storyUnderWay(t)
-			log := debugLog(t)
-
-			r := stopAt(t, root, list, 0)
-			sentBack(t, r, 1, name)
-			if c := countOf(t, root); c.Story != "A-1" || c.Blocks != 1 {
-				t.Errorf("the count is %+v, want one stop", c)
-			}
-			noWaitKept(t, root, name)
-			oneLineSaysItCannotTell(t, log.String(), name)
-			saysNothingOfTheEntries(t, r, name)
-		})
 	}
 }
 
@@ -1134,405 +995,4 @@ func TestAC3TheTaskListIsReadOnlyForAStopTheGuardWouldCount(t *testing.T) {
 		sentBack(t, r, 1, "the session working the story")
 		oneLineSaysItCannotTell(t, log.String(), "the session working the story")
 	})
-}
-
-// ---------------------------------------------------------------- AC-4
-
-// Whatever the list holds, what the hook prints is one JSON object and a
-// newline, with the fields the protocol has and no other.
-func TestAC4EveryReplyToAStopWithATaskListIsOneJSONObjectOfTheProtocol(t *testing.T) {
-	type printed struct {
-		Continue      bool   `json:"continue"`
-		Decision      string `json:"decision"`
-		Reason        string `json:"reason"`
-		SystemMessage string `json:"systemMessage"`
-	}
-	reply := func(t *testing.T, root, list string) (string, printed) {
-		t.Helper()
-		var out, errOut bytes.Buffer
-		if code := Run([]string{"Stop"}, bytes.NewReader(stopEvent(t, root, working, list, false)), &out, &errOut, noEnv); code != 0 {
-			t.Fatalf("exit %d", code)
-		}
-		if errOut.Len() != 0 {
-			t.Errorf("the hook wrote to stderr: %q", errOut.String())
-		}
-		stdout := out.String()
-		if !strings.HasSuffix(stdout, "\n") || strings.Count(stdout, "\n") != 1 {
-			t.Fatalf("the hook printed something other than one line: %q", stdout)
-		}
-		dec := json.NewDecoder(strings.NewReader(stdout))
-		dec.DisallowUnknownFields()
-		var p printed
-		if err := dec.Decode(&p); err != nil {
-			t.Fatalf("stdout is not the JSON the protocol has: %v\n%q", err, stdout)
-		}
-		if !p.Continue {
-			t.Fatalf("the stop guard ended the session outright: %q", stdout)
-		}
-		return stdout, p
-	}
-
-	t.Run("AC-4 a subagent listed", func(t *testing.T) {
-		root := storyUnderWay(t)
-		if stdout, _ := reply(t, root, tasks(shellTask, subagent("agent-1"))); stdout != "{\"continue\":true}\n" {
-			t.Errorf("stdout is %q, want exactly {\"continue\":true} and a newline", stdout)
-		}
-	})
-	t.Run("AC-4 no subagent listed", func(t *testing.T) {
-		root := storyUnderWay(t)
-		reply(t, root, tasks(subagent("agent-1")))
-		if stdout, p := reply(t, root, tasks(shellTask)); p.Decision != "block" || !strings.Contains(p.Reason, "(this was 1)") {
-			t.Errorf("the first stop after the subagent finished was not sent back as the first: %q", stdout)
-		}
-	})
-	for name, list := range unreadableLists {
-		t.Run("AC-4 a list the hook cannot read: "+name, func(t *testing.T) {
-			root := storyUnderWay(t)
-			log := debugLog(t)
-			if stdout, p := reply(t, root, list); p.Decision != "block" || !strings.Contains(p.Reason, "(this was 1)") {
-				t.Errorf("the stop was not counted and sent back: %q", stdout)
-			}
-			oneLineSaysItCannotTell(t, log.String(), name)
-		})
-	}
-	// Run reads the machine's clock, so the wait that has run out is one the
-	// count file is given: begun thirty-one minutes before now.
-	t.Run("AC-4 the hand-over, with a subagent listed after the wait ran out", func(t *testing.T) {
-		root := storyUnderWay(t)
-		keepCount(t, root, "A-1", 3, progressOf(t, root), stamp(time.Now().Add(-31*time.Minute)))
-		stdout, p := reply(t, root, tasks(subagent("agent-1")))
-		if p.Decision != "" || !strings.Contains(p.SystemMessage, "handed to a person") {
-			t.Errorf("the story was not handed over: %q", stdout)
-		}
-	})
-}
-
-// ---------------------------------------------------------------- AC-5 (derived, D2)
-
-// A subagent that never ends, or a new one started each time the last ends,
-// would hold the count for good. So the wait has an end: thirty minutes from
-// the first stop let through at the story's recorded progress. At thirty
-// minutes it has run out.
-func TestAC5TheWaitEndsThirtyMinutesAfterTheFirstStopLetThrough(t *testing.T) {
-	for _, c := range []struct {
-		name    string
-		after   time.Duration
-		counted bool
-	}{
-		{"the same moment", 0, false},
-		{"a second later", time.Second, false},
-		{"fifteen minutes later", 15 * time.Minute, false},
-		{"a second short of thirty minutes", 30*time.Minute - time.Second, false},
-		{"thirty minutes exactly", 30 * time.Minute, true},
-		{"a second past thirty minutes", 30*time.Minute + time.Second, true},
-		{"an hour later", time.Hour, true},
-		{"a day later", 24 * time.Hour, true},
-	} {
-		t.Run("AC-5 "+c.name, func(t *testing.T) {
-			root := storyUnderWay(t)
-			waited(t, stopAt(t, root, tasks(subagent("agent-1")), 0), "the first stop")
-			if at := sinceOf(t, root); !at.Equal(stopClock) {
-				t.Fatalf("the wait is recorded as beginning at %s, want %s", at, stopClock)
-			}
-
-			r := stopAt(t, root, tasks(subagent("agent-1")), c.after)
-			if !c.counted {
-				waited(t, r, c.name)
-				if got := countOf(t, root); got.Blocks != 0 {
-					t.Errorf("the stop was counted: %+v", got)
-				}
-				return
-			}
-			sentBack(t, r, 1, c.name)
-			if got := countOf(t, root); got.Blocks != 1 {
-				t.Errorf("the count is %+v, want one stop", got)
-			}
-		})
-	}
-}
-
-// A wait that began in a count file already on disk is measured the same way:
-// this is how a wait is carried from one stop, and one process, to the next.
-func TestAC5AWaitTheCountFileAlreadyHoldsIsMeasuredFromItsTime(t *testing.T) {
-	for _, c := range []struct {
-		name    string
-		began   time.Duration
-		counted bool
-	}{
-		{"begun a second ago", -time.Second, false},
-		{"begun a second short of thirty minutes ago", -30*time.Minute + time.Second, false},
-		{"begun thirty minutes ago", -30 * time.Minute, true},
-		{"begun thirty-one minutes ago", -31 * time.Minute, true},
-	} {
-		t.Run("AC-5 "+c.name, func(t *testing.T) {
-			root := storyUnderWay(t)
-			keepCount(t, root, "A-1", 2, progressOf(t, root), stamp(stopClock.Add(c.began)))
-			r := stopAt(t, root, tasks(subagent("agent-1")), 0)
-			if c.counted {
-				sentBack(t, r, 3, c.name)
-				return
-			}
-			waited(t, r, c.name)
-			if got := countOf(t, root); got.Blocks != 2 {
-				t.Errorf("the count is %+v, want the two stops it held", got)
-			}
-			if at := sinceOf(t, root); !at.Equal(stopClock.Add(c.began)) {
-				t.Errorf("a stop let through moved the start of the wait to %s", at)
-			}
-		})
-	}
-}
-
-// Past the bound a listed subagent holds nothing: the stops are counted and the
-// story handed over exactly as if no list had been sent, and the hook does not
-// say it could not tell, because it could.
-func TestAC5OnceTheWaitHasRunOutStopsAreCountedAndTheStoryIsHandedOverAsBefore(t *testing.T) {
-	root := storyUnderWay(t)
-	waited(t, stopAt(t, root, tasks(subagent("agent-0")), 0), "the first stop")
-
-	log := debugLog(t)
-	for i := 1; i <= 3; i++ {
-		list := tasks(subagent(fmt.Sprintf("agent-%d", i)))
-		sentBack(t, stopAt(t, root, list, 30*time.Minute+time.Duration(i)*time.Minute), i,
-			fmt.Sprintf("stop %d after the wait ran out, with a subagent listed", i))
-	}
-	stillUnderWay(t, root, "after three stops counted")
-	handedOver(t, root, stopAt(t, root, tasks(subagent("agent-4")), 40*time.Minute), "the fourth stop after the wait ran out")
-	if lines := linesHolding(log.String(), cannotTell); len(lines) != 0 {
-		t.Errorf("a list that reads was logged as one that does not:\n%s", strings.Join(lines, "\n"))
-	}
-}
-
-// Why a story was, or was not, handed over has to be answerable from the debug
-// log: a stop let through for a subagent, and one counted in spite of one, each
-// leave a line that says a subagent was the reason.
-func TestAC5TheDebugLogSaysWhenASubagentHeldTheCountAndWhenTheWaitHadRunOut(t *testing.T) {
-	root := storyUnderWay(t)
-
-	log := debugLog(t)
-	waited(t, stopAt(t, root, tasks(subagent("agent-1")), 0), "the first stop")
-	if lines := linesHolding(log.String(), "subagent"); len(lines) == 0 {
-		t.Errorf("nothing in the debug log says a subagent held the count:\n%s", log.String())
-	}
-
-	log = debugLog(t)
-	sentBack(t, stopAt(t, root, tasks(subagent("agent-1")), 31*time.Minute), 1, "after the wait ran out")
-	if lines := linesHolding(log.String(), "subagent"); len(lines) == 0 {
-		t.Errorf("nothing in the debug log says the stop was counted with a subagent listed:\n%s", log.String())
-	}
-	keepsNothingOfTheEntries(t, root, log.String(), "the line for a stop counted with a subagent listed")
-}
-
-// A session that starts a new subagent each time the last ends, or simply stops
-// again, must not start the thirty minutes again: that is the unbounded wait by
-// another route. Nor does a stop that was counted in between.
-func TestAC5NeitherANewStopNorANewSubagentNorACountedStopRestartsTheWait(t *testing.T) {
-	root := storyUnderWay(t)
-	waited(t, stopAt(t, root, tasks(subagent("agent-1")), 0), "the first stop")
-
-	sentBack(t, stopAt(t, root, tasks(), 5*time.Minute), 1, "a stop with no subagent, five minutes in")
-
-	waited(t, stopAt(t, root, tasks(subagent("agent-2")), 10*time.Minute), "a new subagent, ten minutes in")
-	if at := sinceOf(t, root); !at.Equal(stopClock) {
-		t.Errorf("a new subagent moved the start of the wait to %s", at)
-	}
-	waited(t, stopAt(t, root, tasks(subagent("agent-3"), subagent("agent-4")), 20*time.Minute), "two new subagents, twenty minutes in")
-	waited(t, stopAt(t, root, tasks(subagent("agent-5")), 30*time.Minute-time.Second), "a second short of thirty minutes")
-	if c := countOf(t, root); c.Blocks != 1 {
-		t.Errorf("the count is %+v, want the one stop counted", c)
-	}
-	if at := sinceOf(t, root); !at.Equal(stopClock) {
-		t.Errorf("the start of the wait moved to %s", at)
-	}
-
-	// Thirty minutes from the first stop let through, not from any later one.
-	sentBack(t, stopAt(t, root, tasks(subagent("agent-6")), 30*time.Minute), 2, "thirty minutes from the first stop")
-	sentBack(t, stopAt(t, root, tasks(subagent("agent-7")), 31*time.Minute), 3, "a subagent never seen before, after the wait ran out")
-	handedOver(t, root, stopAt(t, root, tasks(subagent("agent-8")), 32*time.Minute), "the next stop")
-}
-
-// Recording anything on the story is the one thing that starts the wait again,
-// as it is the one thing that starts the count again: a session that is getting
-// somewhere may wait for its next subagent too.
-func TestAC5OnlyRecordedProgressStartsTheWaitAgain(t *testing.T) {
-	root := storyUnderWay(t)
-	waited(t, stopAt(t, root, tasks(subagent("agent-1")), 0), "the first stop")
-	sentBack(t, stopAt(t, root, tasks(subagent("agent-1")), 31*time.Minute), 1, "after the wait ran out")
-	old := countOf(t, root).Progress
-
-	recordGates(t, root, model.GateDoR, model.GateAnalysis)
-	waited(t, stopAt(t, root, tasks(subagent("agent-2")), 32*time.Minute), "the first stop after progress was recorded")
-	c := countOf(t, root)
-	if c.Blocks != 0 || c.Progress == old || c.Progress != progressOf(t, root) {
-		t.Errorf("the count is %+v, want none at the record's new progress", c)
-	}
-	if at := sinceOf(t, root); !at.Equal(stopClock.Add(32 * time.Minute)) {
-		t.Errorf("the wait is recorded as beginning at %s, want the first stop after the progress, %s",
-			at, stopClock.Add(32*time.Minute))
-	}
-
-	waited(t, stopAt(t, root, tasks(subagent("agent-2")), 62*time.Minute-time.Second), "a second short of thirty minutes after the progress")
-	sentBack(t, stopAt(t, root, tasks(subagent("agent-2")), 62*time.Minute), 1, "thirty minutes after the progress")
-}
-
-// The stored time belongs to the count it was written with. Where the count is
-// replaced -- another story's, or this story's before something was recorded on
-// it -- the time goes with it, whatever it says.
-func TestAC5TheStoredTimeFallsAwayWhenTheStoryOrItsProgressDiffers(t *testing.T) {
-	for _, c := range []struct {
-		name            string
-		story, progress string
-		since           string
-	}{
-		{"another story's, long run out", "B-9", "", stamp(stopClock.Add(-31 * time.Minute))},
-		{"another story's, still running", "B-9", "", stamp(stopClock.Add(-29 * time.Minute))},
-		{"this story's before progress was recorded, long run out", "A-1", "an-earlier-record", stamp(stopClock.Add(-31 * time.Minute))},
-		{"this story's before progress was recorded, still running", "A-1", "an-earlier-record", stamp(stopClock.Add(-29 * time.Minute))},
-		{"this story's before progress was recorded, in the future", "A-1", "an-earlier-record", stamp(stopClock.Add(time.Hour))},
-		{"this story's before progress was recorded, unreadable", "A-1", "an-earlier-record", `"yesterday"`},
-	} {
-		t.Run("AC-5 "+c.name, func(t *testing.T) {
-			root := storyUnderWay(t)
-			progress := c.progress
-			if progress == "" {
-				progress = progressOf(t, root)
-			}
-			keepCount(t, root, c.story, 2, progress, c.since)
-
-			waited(t, stopAt(t, root, tasks(subagent("agent-1")), 0), "the first stop at this progress")
-			got := countOf(t, root)
-			if got.Story != "A-1" || got.Blocks != 0 || got.Progress != progressOf(t, root) {
-				t.Errorf("the count is %+v, want a new one for A-1 at the record's progress", got)
-			}
-			if at := sinceOf(t, root); !at.Equal(stopClock) {
-				t.Errorf("the wait is recorded as beginning at %s, want this stop's time, %s", at, stopClock)
-			}
-			// Measured from this stop, so a time carried over would end it early.
-			waited(t, stopAt(t, root, tasks(subagent("agent-1")), 29*time.Minute), "twenty-nine minutes later")
-			sentBack(t, stopAt(t, root, tasks(subagent("agent-1")), 30*time.Minute), 1, "thirty minutes later")
-		})
-	}
-}
-
-// A count below zero once never reached the limit. The stored time gets the
-// same care: one that will not read, is ahead of the clock, or is far behind it
-// is not the start of a wait, and the stop is counted. A time ahead of the
-// clock is the one that would otherwise stretch the wait past thirty minutes.
-// And none of them starts a new wait: only recorded progress does that.
-func TestAC5AStoredTimeThatCannotBeTheStartOfAWaitCountsTheStopUntilTheStoryIsHandedOver(t *testing.T) {
-	for name, since := range map[string]string{
-		"words":                           `"yesterday"`,
-		"a time of day":                   `"12:00"`,
-		"a date":                          `"2026-10-08"`,
-		"a date and a time with a space":  `"2026-10-08 11:50:00"`,
-		"seconds since 1970 as text":      `"1791460200"`,
-		"a space":                         `" "`,
-		"a second ahead of the clock":     stamp(stopClock.Add(time.Second)),
-		"an hour ahead of the clock":      stamp(stopClock.Add(time.Hour)),
-		"the year 9999":                   `"9999-12-31T23:59:59Z"`,
-		"thirty minutes behind the clock": stamp(stopClock.Add(-30 * time.Minute)),
-		"a year behind the clock":         stamp(stopClock.Add(-365 * 24 * time.Hour)),
-		"1970":                            `"1970-01-01T00:00:00Z"`,
-		"the year 1":                      `"0001-01-01T00:00:00Z"`,
-	} {
-		t.Run("AC-5 "+name, func(t *testing.T) {
-			root := storyUnderWay(t)
-			keepCount(t, root, "A-1", 0, progressOf(t, root), since)
-			// Every stop at the same moment, so that a time ahead of the clock
-			// stays ahead of it.
-			for i := 1; i <= 3; i++ {
-				list := tasks(subagent(fmt.Sprintf("agent-%d", i)))
-				sentBack(t, stopAt(t, root, list, 0), i,
-					fmt.Sprintf("stop %d with a subagent listed and a stored time of %s", i, since))
-			}
-			handedOver(t, root, stopAt(t, root, tasks(subagent("agent-4")), 0), "the fourth stop")
-		})
-	}
-
-	// What tells them apart from a wait that is running: the same count file
-	// with a time a second behind the clock lets the same stop through.
-	t.Run("AC-5 and a time that can be one holds the count", func(t *testing.T) {
-		root := storyUnderWay(t)
-		keepCount(t, root, "A-1", 0, progressOf(t, root), stamp(stopClock.Add(-time.Second)))
-		waited(t, stopAt(t, root, tasks(subagent("agent-1")), 0), "a wait begun a second ago")
-	})
-}
-
-// A count file written before the wait existed has no time in it. That is a
-// wait that has not begun, not one that ran out: the count it holds stays, and
-// the first stop let through starts the thirty minutes.
-func TestAC5ACountFileFromBeforeTheWaitExistedHasNoWaitBegun(t *testing.T) {
-	root := storyUnderWay(t)
-	keepCount(t, root, "A-1", 2, progressOf(t, root), "")
-
-	waited(t, stopAt(t, root, tasks(subagent("agent-1")), 0), "the first stop with a subagent listed")
-	if c := countOf(t, root); c.Blocks != 2 {
-		t.Errorf("the count is %+v, want the two stops the file held", c)
-	}
-	if at := sinceOf(t, root); !at.Equal(stopClock) {
-		t.Errorf("the wait is recorded as beginning at %s, want %s", at, stopClock)
-	}
-	sentBack(t, stopAt(t, root, tasks(), time.Minute), 3, "the next stop with no subagent")
-}
-
-// And a project that never sees a subagent keeps the file it has always had: a
-// stop that is counted with no wait begun writes no time.
-func TestAC5ACountedStopWithNoWaitBegunWritesTheCountFileAsBefore(t *testing.T) {
-	root := storyUnderWay(t)
-	for i, list := range []string{noTaskList, tasks(), tasks(shellTask)} {
-		sentBack(t, stopAt(t, root, list, time.Duration(i)*time.Minute), i+1, "with the list "+list)
-		var keys map[string]json.RawMessage
-		if err := json.Unmarshal(countBytes(t, root), &keys); err != nil {
-			t.Fatal(err)
-		}
-		var names []string
-		for k := range keys {
-			names = append(names, k)
-		}
-		slices.Sort(names)
-		if !slices.Equal(names, []string{"blocks", "progress", "story"}) {
-			t.Errorf("the count file holds the keys %v, want blocks, progress and story as before", names)
-		}
-	}
-}
-
-// Writing down when the wait began is not the point of the guard either. A
-// count file that cannot be written does not turn a session that was to be let
-// through into one sent back, and it breaks nothing.
-func TestAC5AWaitThatCannotBeWrittenDownStillLetsTheStopThrough(t *testing.T) {
-	root := storyUnderWay(t)
-	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(countFile)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	waited(t, stopAt(t, root, tasks(subagent("agent-1")), 0), "a wait that could not be written down")
-	stillUnderWay(t, root, "a wait that could not be written down")
-}
-
-// The bound is a fixed thirty minutes, and docs/enforcement.md is where a
-// person finds it. The page states the number the code uses.
-func TestAC5TheEnforcementPageStatesTheWaitTheCodeUses(t *testing.T) {
-	t.Parallel()
-	if subagentWait != 30*time.Minute {
-		t.Errorf("the wait is %s, and the story fixes it at thirty minutes", subagentWait)
-	}
-	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "enforcement.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, section, found := strings.Cut(string(raw), "\n## Stopping mid-story\n")
-	if !found {
-		t.Fatal("docs/enforcement.md has no \"Stopping mid-story\" section")
-	}
-	section, _, _ = strings.Cut(section, "\n## ")
-	// The page is wrapped, so a phrase can be broken across two lines.
-	section = strings.Join(strings.Fields(section), " ")
-
-	for _, want := range []string{
-		fmt.Sprintf("%d minutes", int(subagentWait/time.Minute)),
-		"subagent",
-	} {
-		if !strings.Contains(section, want) {
-			t.Errorf("the \"Stopping mid-story\" section of docs/enforcement.md never says %q", want)
-		}
-	}
 }

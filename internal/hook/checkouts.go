@@ -57,8 +57,8 @@ func placeOf(project string) place { return newCallReads().placeOf(project) }
 // the recording of the event once the answer is out, which RunHosted runs one
 // after the other: without it the Stop guard and the trace each placed the
 // project and loaded the configuration (US-129, AC-5). It is made by
-// RunHosted and carried on the clock, so that run's and decideStop's
-// signatures, which the tests call, stay as they are.
+// RunHosted and carried on the clock, so neither run nor decideStop, which
+// the tests call, takes it as a parameter.
 type callReads struct {
 	reads   *store.Reads
 	configs map[string]configRead

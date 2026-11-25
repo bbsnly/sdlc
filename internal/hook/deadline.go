@@ -59,6 +59,9 @@ type clock struct {
 	spawn func(work func())
 	// call is what the call has read so far, nil for a call of its own.
 	call *callReads
+	// subagents is the host's reader of a Stop event's task list, nil where
+	// the host gave none, which counts every stop the guard would ask it of.
+	subagents Subagents
 }
 
 // deadlineIn is the deadline in force. Only a whole number of milliseconds

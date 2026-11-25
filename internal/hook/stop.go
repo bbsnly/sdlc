@@ -31,12 +31,15 @@ type turnReply struct {
 // was cut short, and a stop sent back says so.
 const RunbookLastSection = "Rework, at any gate"
 
-// subagentWait is how long a listed subagent holds the count, measured from the
-// first stop let through at the story's recorded progress. US-006 was handed to
-// a person while its researcher was still at work, because every stop made
-// waiting for it was counted. Without an end, a subagent that never finishes,
-// or a new one started each time the last ends, would hold the count for good.
-// It is fixed and not a setting, so the session it bounds cannot lengthen it.
+// subagentWait is how long a listed subagent holds the count once a stop at the
+// story's recorded progress has been made with none listed. Until that stop, a
+// listed subagent holds it for as long as it is listed: measured from the first
+// stop let through, as it was, the wait ran out under a wave of agents, and
+// US-091 was handed to a person after three stops each made as one agent
+// reported and the others ran on (US-155). After it, a session that lets its
+// agents end and starts more without recording anything is handed over as
+// before. It is fixed and not a setting, so the session it bounds cannot
+// lengthen it.
 const subagentWait = 30 * time.Minute
 
 // decideStop is the stop guard.
@@ -54,25 +57,32 @@ const subagentWait = 30 * time.Minute
 //
 // A stop made while a subagent of the session is still running is not the
 // session giving up: it has nothing to record until the subagent reports, and
-// Claude Code wakes it then. US-006 was handed to a person after three such
-// stops, with its researcher still at work. So while the Stop event lists a
-// subagent the stop is let through with the ordinary allow and is not counted.
-// The one thing the task list cannot do is make the payload unreadable or the
-// stop uncounted by being wrong: a list the guard cannot read counts the stop
-// as before, and the debug log says so.
+// the host wakes it then. US-006 was handed to a person after three such stops,
+// with its researcher still at work. So while the host's reader finds a
+// subagent in the Stop event, the stop is let through with the ordinary allow
+// and is not counted. The one thing the task list cannot do is make the payload
+// unreadable or the stop uncounted by being wrong: a list the reader cannot
+// read, or a host that gave no reader, counts the stop as before, and the
+// debug log says so.
 //
-// That wait has an end, subagentWait from the first stop let through at the
-// story's recorded progress, kept as waiting_since beside the count. Only
-// recording something on the story starts another: not a new stop, a new
-// subagent or a stop counted in between, or one subagent after another would
-// hold the count for good. The clock is a parameter because the end of a wait
-// is tested by moving time, not by waiting for it.
-func decideStop(raw []byte, getenv func(string) string, warn func(string), now func() time.Time) turnReply {
-	return decideStopIn(raw, getenv, warn, now, nil)
+// That wait is open for as long as a subagent stays listed. Its end is
+// subagentWait from the first stop at the story's recorded progress that found
+// none listed, or could not tell, kept as unlisted_since beside the count. No
+// stop moves that time once it is kept; only recording something on the story
+// starts the clock again. A session that keeps a subagent listed without a
+// break holds the count for good: that is accepted (US-155, the person's answer
+// A-1), and the enforcement page says so. The clock is a parameter because the
+// end of a wait is tested by moving time, not by waiting for it.
+//
+// Nor is a stop made while the story's own sdlc stop runs, which the runbook
+// starts in the background and acts on at its exit (ownStopRuns).
+func decideStop(raw []byte, getenv func(string) string, warn func(string), now func() time.Time, subagents Subagents) turnReply {
+	return decideStopIn(raw, getenv, warn, now, subagents, nil)
 }
 
 // decideStopIn is decideStop sharing what the call has read.
-func decideStopIn(raw []byte, getenv func(string) string, warn func(string), now func() time.Time, call *callReads) turnReply {
+func decideStopIn(raw []byte, getenv func(string) string, warn func(string), now func() time.Time,
+	subagents Subagents, call *callReads) turnReply {
 	allow := turnReply{Continue: true}
 	project, story, ok := stopStory(raw, getenv, warn)
 	if !ok {
@@ -114,15 +124,20 @@ func decideStopIn(raw []byte, getenv func(string) string, warn func(string), now
 	}
 	// Read last, and only for a stop that would otherwise be counted: a session
 	// not working the story, a stop already sent back and a guard turned off are
-	// answered above with nothing read from the list.
+	// answered above with nothing read from the list or the landing lock.
 	//
 	// And before the limit: a story already at it is not handed over on the
-	// strength of one more stop made while its subagent is still at work.
+	// strength of one more stop made while its subagent or its landing is still
+	// at work.
 	//
 	// The lines logged here carry a fixed message, the wait's label and the
-	// count. Never the list, and never the stored time, which is whatever the
-	// file held.
-	count, letThrough := applySubagentWait(s, raw, count, now)
+	// count. Never the list, never the lock's owner, and never the stored time,
+	// which is whatever the file held.
+	if ownStopRuns(s, story) {
+		slog.Debug("stop guard let the stop through: its own sdlc stop is running", "blocks", count.Blocks)
+		return allow
+	}
+	count, letThrough := applySubagentWait(raw, count, now, subagents)
 	if letThrough {
 		return allow
 	}
@@ -169,95 +184,94 @@ func stopIsHeldHere(s *store.Store, story string) bool {
 	return true
 }
 
-// applySubagentWait applies the wait a listed subagent earns a stop. letThrough is
-// true when the stop is let through uncounted; the count comes back with the
-// time the wait began, if this stop began it.
-func applySubagentWait(s *store.Store, raw []byte, count store.StopCount, now func() time.Time) (store.StopCount, bool) {
-	listed, known := subagentListed(raw)
-	switch {
-	case !known:
-		slog.Debug("stop guard cannot tell whether a subagent is running, so the stop is counted")
-	case listed:
-		at := now().UTC()
-		wait := waitFrom(count.WaitingSince, at)
-		if wait == waitBegins {
-			// To the second, so the time kept is never after the moment it was
-			// taken, which would read back as a clock that had gone backwards.
-			count.WaitingSince = at.Format(time.RFC3339)
-			if err := s.SaveStopCount(count); err != nil {
-				slog.Debug("stop guard could not keep when its wait began", "err", err)
-			}
+// ownStopRuns reports whether the story's own sdlc stop is running: a stop of
+// the story holds the landing lock and its process is alive, or a stop of the
+// story waits for the lock. A real stop takes the lock only once every gate has
+// passed, and the runbook starts it in the background, so a stop of the
+// session while it lands is the session waiting for its exit notice. It is
+// decided from the lock and never from a task's text, which the model writes
+// (US-155, D-2). A backgrounded freeze or implementation gate takes no landing
+// lock, and a remap of the story is not its stop.
+//
+// The lock is the strongest sign the hook has, not proof. It sits in the
+// user's cache, outside the project, and an owner file forged to name a stop
+// of the story and a live process has the story's stops let through until it
+// goes. That reaches no further than a subagent kept listed without a break,
+// or a forged project lock that lets every stop through after guardWait, both
+// of which were there before (US-155 design review, red-team F-1).
+func ownStopRuns(s *store.Store, story string) bool {
+	q := s.LandingQueue()
+	if l := q.Landing; l != nil && !l.Gone && l.Command == store.LandingStop && l.Story == story {
+		return true
+	}
+	for _, w := range q.Waiting {
+		if w.Command == store.LandingStop && w.Story == story {
+			return true
 		}
-		// A wait that is running writes nothing: the stop gains the session the
-		// wait and no more, and the time it began is not any later stop's to move.
-		if wait == waitBegins || wait == waitRunning {
+	}
+	return false
+}
+
+// applySubagentWait applies the wait a listed subagent earns a stop. letThrough
+// is true when the stop is let through uncounted, and then nothing is written.
+// A counted stop comes back with the time the thirty minutes run from, if it is
+// the stop that starts them, for the caller to save with the count.
+func applySubagentWait(raw []byte, count store.StopCount, now func() time.Time, subagents Subagents) (store.StopCount, bool) {
+	listed, known := false, false
+	if subagents != nil {
+		listed, known = subagents(raw)
+	}
+	if listed {
+		// A wait that is open writes nothing: the stop gains the session the
+		// wait and no more, and a listed stop starts no clock.
+		wait := waitFrom(count.UnlistedSince, now().UTC())
+		if wait == waitOpen || wait == waitRunning {
 			slog.Debug("stop guard let the stop through for a subagent", "wait", wait, "blocks", count.Blocks)
 			return count, true
 		}
 		slog.Debug("stop guard counted the stop with a subagent listed", "wait", wait, "blocks", count.Blocks)
+		return count, false
+	}
+	if !known {
+		slog.Debug("stop guard cannot tell whether a subagent is running, so the stop is counted")
+	}
+	// A list that cannot be read starts the clock as well (D-5): the stop is
+	// counted as one with no subagent known, and starting the clock can only
+	// shorten a later wait. A time already kept is never moved.
+	if count.UnlistedSince == "" {
+		// To the second, so the time kept is never after the moment it was
+		// taken, which would read back as a clock that had gone backwards.
+		count.UnlistedSince = now().UTC().Format(time.RFC3339)
+		slog.Debug("stop guard counted the stop and the thirty minutes begin "+
+			"(no subagent listed, or the list could not be read)", "blocks", count.Blocks)
 	}
 	return count, false
-}
-
-// subagentListed reads `background_tasks` from a Stop event: whether an entry
-// is a subagent, and whether the list could be read at all.
-//
-// It is read apart from the payload. As a field of that type, a list of the
-// wrong shape made the whole payload unreadable, and an unreadable payload is
-// let through uncounted: a list that will not read would have been a way never
-// to be counted. Here it is "cannot tell", which the caller counts. So is no
-// list, a null one, and one with an entry that is not an object.
-//
-// Of an entry only `type` is decoded, and it is the label when it is the string
-// "subagent" and nothing near it: the key by its exact spelling, because an
-// entry is a map and not a struct. The reference lists no values for `status`,
-// and the rest of an entry is text the model asked for, so none of it is read,
-// kept, logged or said back. An entry whose label is missing or not a string is
-// some other work, and does not spoil the list.
-//
-// The list's own key is not matched that closely. It is found as encoding/json
-// finds a struct field: in any letter case, and the last one if the event
-// repeats it. Claude Code writes neither, so only an event made by hand carries
-// one, and that gains what a real event gains anyway: the one wait.
-func subagentListed(raw []byte) (listed, known bool) {
-	var event struct {
-		Tasks []map[string]json.RawMessage `json:"background_tasks"`
-	}
-	if json.Unmarshal(raw, &event) != nil || event.Tasks == nil {
-		return false, false
-	}
-	for _, entry := range event.Tasks {
-		var label string
-		if json.Unmarshal(entry["type"], &label) == nil && label == "subagent" {
-			return true, true
-		}
-	}
-	return false, true
 }
 
 // What waitFrom says of the wait a count holds. They are also what the debug
 // log calls it.
 const (
-	waitBegins     = "begins"
+	waitOpen       = "open"
 	waitRunning    = "running"
 	waitRunOut     = "run out"
 	waitUnreadable = "unreadable"
 	waitAhead      = "ahead of the clock"
 )
 
-// waitFrom reads when a count says its wait began, against the time now.
+// waitFrom reads when a count says the thirty minutes began, against the time
+// now.
 //
-// No wait has begun only when since is the empty string, which is a count file
-// with no time in it. It is not trimmed, and the year 1 is not taken for
-// absent: a value that is there and is not a time the wait can be measured
-// from counts the stop, and starts no new wait. Read as absent, spoiling the
-// time would have been the way to another thirty minutes.
+// The wait is open, with no end yet, only when since is the empty string,
+// which is a count file with no time in it. It is not trimmed, and the year 1
+// is not taken for absent: a value that is there and is not a time the wait can
+// be measured from counts the stop, and is never replaced. Read as absent,
+// spoiling the time would have been the way to a wait without end.
 //
 // A time after now is asked about on its own, before the subtraction. Left to
 // "less than thirty minutes have passed", it is a wait that never ends.
 func waitFrom(since string, now time.Time) string {
 	if since == "" {
-		return waitBegins
+		return waitOpen
 	}
 	began, err := time.Parse(time.RFC3339, since)
 	switch {

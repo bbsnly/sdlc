@@ -966,27 +966,36 @@ commit's head, and a recovered panic. Imports `policy`. Nothing runs in `init`.
 ## The Stop guard and its count file
 
 `internal/hook/stop.go` holds the whole Stop guard: `decideStop`,
-`subagentListed`, `waitFrom`, `stopReason` and `handOver`, and the reply type
-`turnReply`. The panic answer for a hook is in `cmd/sdlc/main.go`'s `crash`,
-not here. `decideStop` takes the clock as an argument; `hook.Run` passes
-`time.Now`.
+`ownStopRuns`, `applySubagentWait`, `waitFrom`, `stopReason` and `handOver`,
+and the reply type `turnReply`. The panic answer for a hook is in
+`cmd/sdlc/main.go`'s `crash`, not here. `decideStop` takes the clock and the
+host's reader of the task list (`hook.Subagents`) as arguments; `RunHosted`
+carries `Host.Subagents` to it on the `clock`, and `hook.Run` has none, so it
+counts every stop it would ask about. `ownStopRuns` reads
+`store.LandingQueue()` for a live `stop <ID>` holder or waiter of the landing
+lock, and never a task's text.
 
-The Stop event's `background_tasks` is read only in `subagentListed`, by a
-second unmarshal of the raw event. The `payload` type in `hook.go` does not
-hold it, on purpose: a typed field would let a malformed list fail the one
-unmarshal that every other check shares. An entry is a `map[string]json.RawMessage`
-and only its `type` is looked up.
+The Stop event's `background_tasks` is read only in
+`claudecode.SubagentListed`, by a second unmarshal of the raw event. The
+`payload` type in `hook.go` does not hold it, on purpose: a typed field would
+let a malformed list fail the one unmarshal that every other check shares. An
+entry is a `map[string]json.RawMessage` and only its `type` is looked up.
 
 `internal/store/stop.go` holds the count file `.sdlc/state/stop-blocks.json`
-(`story`, `blocks`, `progress`, and the optional `waiting_since`), with
+(`story`, `blocks`, `progress`, and the optional `unlisted_since`), with
 `RecordProgress`, and `Escalate` with `HandOver`, the unit it is a call of: a
 story handed to a person with what the command was recording, or nothing
-written. `waiting_since` is kept as the text it was written as; the hook decides
-what an unreadable one means.
+written. `unlisted_since` is kept as the text it was written as; the hook decides
+what an unreadable one means. A `waiting_since` that 0.7.x wrote is not read,
+and the next save drops it.
 
-Four test files send Stop events to the built binary:
-`test/e2e/sandbox_loop_test.go`, `test/e2e/worktree_test.go`,
-`test/e2e/storyworktree_test.go` and `cmd/sdlc/sandboxpanic_test.go`.
+Six test files send Stop events to the built binary, directly or through the
+plugin launcher: `test/e2e/sandbox_loop_test.go`, `test/e2e/worktree_test.go`,
+`test/e2e/storyworktree_test.go`, `test/e2e/trace_test.go`,
+`test/e2e/us129_walk_test.go` and `test/e2e/us155_test.go`. Three in
+`cmd/sdlc` send them through the binary's own entry point instead:
+`hookgolden_test.go` and `us155_stop_test.go` call `run`, and
+`sandboxpanic_test.go` runs the test binary again as an sdlc process.
 
 ## Who a reviewed gate waits for, and the lists an agent or a command is on
 
@@ -1618,7 +1627,9 @@ because the hook's and the commit gate's debug lines quote them as they are.
 
 Claude Code's side of recording: `ReadTranscript` counts a transcript's tokens
 by model, responses, the largest context and tool calls, from a byte offset.
-Only `cmd/sdlc/main.go` imports it outside tests, and hands it to
+`SubagentListed` (`tasks.go`) reads a Stop event's `background_tasks` for an
+entry labelled exactly `subagent`, and says when the list cannot be read.
+Only `cmd/sdlc/main.go` imports the package outside tests, and hands both to
 `hook.RunHosted` in `hook.Host`, beside `cli.ExecuteIn`.
 
 ## internal/hook/trace.go: recording

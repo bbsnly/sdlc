@@ -875,10 +875,10 @@ command has run, as it does after a formatter that writes,
 [the landing is refused](troubleshooting.md#sdlc-e0055). That is what
 `fmt_check` is for.
 
-Keep these commands fast. A session's `sdlc stop` has ten minutes for the
-whole landing, the wait for another story that is landing included. Where
-your commands need longer, run `sdlc stop` in the story's worktree from a
-terminal of your own.
+Keep these commands fast: a slow landing holds the story, though a session
+starts `sdlc stop` in the background and is told when it ends. Where the host
+has no background run, run `sdlc stop` in the story's worktree from a terminal
+of your own.
 
 > [!WARNING]
 > A stop you run yourself runs the story's code with your own privileges and

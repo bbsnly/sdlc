@@ -124,7 +124,8 @@ you make it.
 Beside the rules that protect something, a few refuse a command only because
 the hook [could not check it](#when-a-command-cannot-be-checked), and one check
 has no rule name at all: a session that
-[stops in the middle of a story](#stopping-mid-story) is sent back to work.
+[stops in the middle of a story](#stopping-mid-story) is sent back to work,
+unless a subagent of the session is still listed.
 
 ### When any of it applies
 
@@ -1259,14 +1260,39 @@ the check off.
 
 A session waiting for a subagent it started is not giving up: it has nothing
 to record until the subagent reports. While Claude Code reports a subagent of
-the session still running, the stop is let through and not counted. That wait
-lasts 30 minutes from the first stop let through, and the 30 minutes is not a
-setting. After it a stop counts as any other, so a subagent that never ends is
-still handed to you.
+the session still running, the stop is let through and not counted, for as
+long as one is listed. The first stop with no subagent listed is counted, and
+from it a stop with a subagent listed is let through for 30 minutes more; the
+30 minutes is not a setting. Only recording something on the story starts the
+count and the 30 minutes again. A session that keeps a subagent listed without
+a break holds the count for good.
 
-Other background work, such as a shell command left running, does not hold the
-count. Nor does anything where Claude Code does not report what a session has
-left running, as an older version does not: every stop is counted there.
+So a session can go quiet with nothing handed to you. If `sdlc status` shows
+no new gate for longer than the session's agents should take, it is probably
+waiting on a subagent that is stuck. Stop that subagent in Claude Code, or tell
+the session to carry on: the next stop with none listed is counted again.
+
+While the story's own `sdlc stop` runs, a stop is not counted either. The hook
+knows it from the landing lock that stop holds, in your user cache outside the
+project. That is the best sign the hook has but not proof: a process that
+forged the lock would hold the count as a subagent kept listed does. Other
+background work, such as a shell command, or a freeze or gate run in the
+background, does not hold the count. Nor does anything where Claude Code does
+not report what a session has left running, as an older version does not:
+every stop is counted there.
+
+With `SDLC_DEBUG_FILE` set, as [Seeing what happened](#seeing-what-happened)
+shows, a stop the hook looks at says why in one or two of these lines:
+
+- `stop guard let the stop through for a subagent`
+- `stop guard counted the stop with a subagent listed`
+- `stop guard let the stop through: its own sdlc stop is running`
+- `stop guard cannot tell whether a subagent is running, so the stop is counted`
+- `stop guard counted the stop and the thirty minutes begin (no subagent
+  listed, or the list could not be read)`, once for each progress recorded on
+  the story, at the stop that starts them
+
+A later counted stop with no subagent listed leaves no line of its own.
 
 ## Rules the command enforces
 

@@ -25,17 +25,25 @@ const stopFile = stateDir + "/" + model.StopBlocksFile
 // with nothing new on the story's record. Progress is the record by content when
 // the count was taken, so recording anything on the story starts it again.
 //
-// WaitingSince is when the first stop at this progress was let through because
-// a subagent was still running: RFC 3339 text in UTC, and left out of the file
-// until there is one. The store keeps the text as it was given and reads
-// nothing into it. A value that is no time at all has to reach the hook as it
-// is: read here as "no wait begun", it would start a new wait where the hook
-// counts the stop.
+// UnlistedSince is when the first stop at this progress was made with no
+// subagent listed, or with a list the hook could not read: RFC 3339 text in
+// UTC, and left out of the file until there is one. A listed subagent holds
+// the count for thirty minutes from it, and for as long as it is listed before
+// it (US-155). The store keeps the text as it was given and reads nothing into
+// it. A value that is no time at all has to reach the hook as it is: read here
+// as "no time kept", it would let a listed stop through where the hook counts
+// it.
+//
+// It is not 0.7.x's waiting_since, the first stop let through, and it is kept
+// under another key so that a count file that release left mid-wait is not
+// read as the new start, which would end a wait the new rule leaves open. The
+// old key is one this type does not name: it reads as no time kept, and the
+// next save leaves it out.
 type StopCount struct {
-	Story        string `json:"story"`
-	Blocks       int    `json:"blocks"`
-	Progress     string `json:"progress"`
-	WaitingSince string `json:"waiting_since,omitempty"`
+	Story         string `json:"story"`
+	Blocks        int    `json:"blocks"`
+	Progress      string `json:"progress"`
+	UnlistedSince string `json:"unlisted_since,omitempty"`
 }
 
 // StopCount reads the count. One that is missing or will not read counts

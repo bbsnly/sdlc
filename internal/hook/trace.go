@@ -48,12 +48,21 @@ import (
 // claudecode.ReadTranscript).
 type Transcripts func(ctx context.Context, path string, from int64) (trace.Usage, int64, error)
 
+// Subagents reads a Stop event's raw payload for the host's list of what the
+// session left running: listed is whether a subagent of the session is among
+// it, and known whether the list could be read at all (see
+// claudecode.SubagentListed).
+type Subagents func(raw []byte) (listed, known bool)
+
 // Host is what cmd/sdlc hands the hook from the host's edge: a way to run a
-// person's own commands, and a reader of the host's transcripts. Either may be
-// nil, and the hook then does without.
+// person's own commands, a reader of the host's transcripts, and a reader of
+// the subagents a Stop event lists. Any may be nil, and the hook then does
+// without: with no reader of the list, the stop guard cannot tell, and counts
+// every stop as it did before hosts reported one.
 type Host struct {
 	Commands    Runner
 	Transcripts Transcripts
+	Subagents   Subagents
 }
 
 const (
@@ -109,7 +118,9 @@ func RunHosted(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv 
 	// costs the deadline nothing.
 	var kept bytes.Buffer
 	call := newCallReads()
-	code := run(args, io.TeeReader(stdin, &kept), stdout, stderr, getenv, onTheClock(call))
+	c := onTheClock(call)
+	c.subagents = h.Subagents
+	code := run(args, io.TeeReader(stdin, &kept), stdout, stderr, getenv, c)
 	noteEvent(args[0], kept.Bytes(), getenv, h.Transcripts, call)
 	return code
 }

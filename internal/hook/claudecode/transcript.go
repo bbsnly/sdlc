@@ -1,6 +1,7 @@
 // Package claudecode is Claude Code's profile at the host's edge: the one
-// place that knows the shape of its transcripts. The hook is handed counts
-// and never reads a transcript itself (US-112). Only cmd/sdlc imports this
+// place that knows the shape of its transcripts and of the task list a Stop
+// event carries. The hook is handed counts and a reader, and never reads a
+// transcript or the list itself (US-112, US-155). Only cmd/sdlc imports this
 // package, outside its tests.
 package claudecode
 

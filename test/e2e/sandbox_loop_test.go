@@ -22,7 +22,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/bbsnly/sdlc/internal/model"
 )
@@ -850,11 +849,12 @@ func TestAC4TheHookIsGivenTheJSONClaudeCodeSendsAndItsStdoutIsTheProtocol(t *tes
 // Stop event, and the hook is given that here as it is given everything else,
 // through the launcher, with the built binary answering.
 //
-// What this binds besides the replies: `waiting_since` in
-// .sdlc/state/stop-blocks.json, the time of the first stop let through, as
-// RFC 3339 text; and one debug line holding stopCannotTell for a stop whose
-// list is absent or will not read. The debug log is read from SDLC_DEBUG_FILE,
-// because a quiet Stop is held to an empty stderr.
+// What this binds besides the replies: the format of
+// .sdlc/state/stop-blocks.json, whose one time is US-155's `unlisted_since`;
+// and one debug line holding stopCannotTell for a stop whose list is absent or
+// will not read. The debug log is read from SDLC_DEBUG_FILE, because a quiet
+// Stop is held to an empty stderr. How long a listed subagent holds the count
+// is US-155's (us155_test.go).
 
 // stopCannotTell is what the debug log says, once, for a stop the hook has no
 // task list it can read for.
@@ -1026,12 +1026,12 @@ func (sb sandbox) stopCountFile(t *testing.T) string {
 	return ""
 }
 
-// stopCountKept is the count file, read strictly: the format gains one value.
+// stopCountKept is the count file, read strictly: the format holds one time.
 type stopCountKept struct {
-	Story        string  `json:"story"`
-	Blocks       int     `json:"blocks"`
-	Progress     string  `json:"progress"`
-	WaitingSince *string `json:"waiting_since"`
+	Story         string  `json:"story"`
+	Blocks        int     `json:"blocks"`
+	Progress      string  `json:"progress"`
+	UnlistedSince *string `json:"unlisted_since"`
 }
 
 func (sb sandbox) stopCountKept(t *testing.T) stopCountKept {
@@ -1049,49 +1049,15 @@ func (sb sandbox) stopCountKept(t *testing.T) stopCountKept {
 	return c
 }
 
-// waitBegan is when the count file says the first stop was let through.
-func (sb sandbox) waitBegan(t *testing.T) time.Time {
-	t.Helper()
-	c := sb.stopCountKept(t)
-	if c.WaitingSince == nil {
-		t.Fatalf("stop-blocks.json does not say when the wait began: %+v", c)
-	}
-	at, err := time.Parse(time.RFC3339, *c.WaitingSince)
-	if err != nil {
-		t.Fatalf("waiting_since in stop-blocks.json is not RFC 3339: %v", err)
-	}
-	return at
-}
-
-// waitBeganAt puts the start of the wait where the test says, which is how
-// thirty minutes pass here: nothing sleeps.
-func (sb sandbox) waitBeganAt(t *testing.T, at time.Time) {
-	t.Helper()
-	path := sb.stopCountFile(t)
-	var kept map[string]json.RawMessage
-	readJSON(t, path, &kept)
-	stamp, err := json.Marshal(at.UTC().Format(time.RFC3339))
-	if err != nil {
-		t.Fatal(err)
-	}
-	kept["waiting_since"] = stamp
-	raw, err := json.Marshal(kept)
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, path, string(raw)+"\n")
-}
-
 // US-006 was handed to a person after three stops while its researcher was
 // still at work in the background, which cost a person an approval and the
 // story a delay. This is that story with the built binary: the stops made while
 // a subagent is listed are let through and not counted (AC-1); once none is
 // listed they are counted and the story handed over as before (AC-2); a list
 // the hook cannot read counts the stop and says so once in the debug log
-// (AC-3); every reply is the protocol's one line (AC-4); and the wait ends
-// thirty minutes after it began, to start again only when something is
-// recorded (AC-5, derived from the story's non-goal by decision D2).
-func TestUS085AStopWhileABackgroundSubagentRunsIsNotCountedUntilTheWaitRunsOut(t *testing.T) {
+// (AC-3); and every reply is the protocol's one line (AC-4). The end of the
+// wait is US-155's.
+func TestUS085AStopWhileABackgroundSubagentRunsIsNotCounted(t *testing.T) {
 	parallel(t)
 	sb := newSandbox(t)
 	main, tree := sb.repo, sb.tree()
@@ -1102,55 +1068,22 @@ func TestUS085AStopWhileABackgroundSubagentRunsIsNotCountedUntilTheWaitRunsOut(t
 			t.Fatalf("%s did not hold, and every step after it starts from where it leaves the count", after)
 		}
 	}
-	started := time.Now()
 
 	t.Run("AC-1 AC-4 a stop with a subagent listed is let through, and none of them is counted", func(t *testing.T) {
 		// One more than the limit, each with another subagent beside a shell
-		// command: before this story the fourth handed the story over.
+		// command: before US-085 the fourth handed the story over.
 		for i := 1; i <= 4; i++ {
 			s := sb.stops(t, "["+runningShell+","+runningSubagent(fmt.Sprintf("agent-%d", i))+"]")
 			s.letThrough(t, fmt.Sprintf("stop %d with a subagent listed", i))
 		}
-		if c := sb.stopCountKept(t); c.Story != "US-001" || c.Blocks != 0 {
-			t.Errorf("the count after four stops let through is %+v, want none for US-001", c)
+		if n := sb.us155Blocks(t); n != 0 {
+			t.Errorf("four stops let through left %d counted, want none", n)
 		}
 		if got := storiesOf(t, main); got["US-001"] != "in_progress" {
 			t.Errorf("the story is %q, want in_progress", got["US-001"])
 		}
-		// The one thing written down is when the first of them arrived.
-		if at := sb.waitBegan(t); at.Before(started.Add(-2*time.Second)) || at.After(time.Now().Add(2*time.Second)) {
-			t.Errorf("the wait is recorded as beginning at %s, and the first stop arrived between %s and now", at, started)
-		}
 	})
 	next(t, "AC-1")
-
-	t.Run("AC-5 thirty-one minutes after the wait began a listed subagent no longer holds the count", func(t *testing.T) {
-		sb.waitBeganAt(t, time.Now().Add(-29*time.Minute))
-		sb.stops(t, "["+runningSubagent("agent-5")+"]").letThrough(t, "twenty-nine minutes into the wait")
-
-		sb.waitBeganAt(t, time.Now().Add(-31*time.Minute))
-		s := sb.stops(t, "["+runningSubagent("agent-5")+"]")
-		s.counted(t, 1, "thirty-one minutes into the wait")
-		if n := s.saysItCannotTell(); n != 0 {
-			t.Errorf("the hook could tell, and its debug log says %d times that it could not:\n%s", n, s.log)
-		}
-		// A subagent the hook has not seen before starts nothing again.
-		sb.stops(t, "["+runningSubagent("agent-6")+"]").counted(t, 2, "a new subagent after the wait ran out")
-	})
-	next(t, "AC-5")
-
-	t.Run("AC-5 recording progress starts the wait again, and the count with it", func(t *testing.T) {
-		sb.works(t, tree, "", "", "gate", "dor", "pass", "--note", "the criteria are testable")
-		recorded := time.Now()
-		sb.stops(t, "["+runningSubagent("agent-7")+"]").letThrough(t, "the first stop after the gate was recorded")
-		if c := sb.stopCountKept(t); c.Blocks != 0 {
-			t.Errorf("the count after progress was recorded is %+v, want none", c)
-		}
-		if at := sb.waitBegan(t); at.Before(recorded.Add(-2 * time.Second)) {
-			t.Errorf("the wait is still recorded as beginning at %s, before the gate was recorded at %s", at, recorded)
-		}
-	})
-	next(t, "AC-5")
 
 	t.Run("AC-3 AC-4 a stop the hook cannot tell about is counted, with one line in the debug log", func(t *testing.T) {
 		// A list of the wrong type is the one that matters most: read as part

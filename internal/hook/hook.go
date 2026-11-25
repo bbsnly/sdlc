@@ -201,7 +201,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 	warn := said.warn
 
 	if args[0] == eventStop || args[0] == eventToolUsed {
-		return answerTurn(stdout, args[0], raw, getenv, said, c.call)
+		return answerTurn(stdout, args[0], raw, getenv, said, c)
 	}
 
 	limit := deadlineIn(getenv)
@@ -297,11 +297,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 
 // answerTurn answers a Stop or PostToolUse call, which have no deadline race
 // and no verdict of their own: the reply is the whole answer.
-func answerTurn(stdout io.Writer, event string, raw []byte, getenv func(string) string, said *warnings, call *callReads) int {
+func answerTurn(stdout io.Writer, event string, raw []byte, getenv func(string) string, said *warnings, c clock) int {
 	warn := said.warn
 	var reply turnReply
 	if event == eventStop {
-		reply = decideStopIn(raw, getenv, warn, time.Now, call)
+		reply = decideStopIn(raw, getenv, warn, time.Now, c.subagents, c.call)
 	} else {
 		reply = formatWritten(raw, getenv, warn)
 	}

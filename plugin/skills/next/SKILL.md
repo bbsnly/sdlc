@@ -101,9 +101,9 @@ Then stop, and tell the user what you asked. The story waits until a
 person answers with `sdlc approve <ID>` in their own terminal, in the story's worktree if it has
 one. Do not run `sdlc approve` yourself.
 
-Do not end your turn mid-story any other way: the Stop hook sends you back. Only handing the
-story to a person ends it, or `sdlc stop` once
-every gate has passed.
+After delegating a gate's work, end your turn; act when the host reports each result. If
+the Stop hook sends you back during a background run, end your turn again. Else end it
+only for a hand-over or `sdlc stop`.
 
 ## If a command fails
 
@@ -226,7 +226,7 @@ Otherwise, where `test-reviewer` is staffed, delegate to `sdlc:test-reviewer` wi
 criteria, `ANALYSIS.md`, `THREATS.md`, `TEST-PLAN.md` and the new tests. Send a `block` to
 `sdlc:sdet` to correct the tests and `TEST-PLAN.md`, then ask again; at its `max_rounds` (default
 `loop.max_review_rounds`) the tests go to `test-reviewer-arbiter`, as Rework says. Then freeze (it
-refuses while the new tests pass) in the background, waiting in bounded foreground calls, and read
+refuses while the new tests pass) in the background; on its exit notice, read
 its output and `sdlc status --json`:
 
 ```bash
@@ -243,8 +243,8 @@ then `sdlc start <ID>`, then `sdlc unfreeze --reason "..."`, which opens this ga
 after it again.
 
 A test file added after the freeze stops every gate the freeze guards (`SDLC-E0043`) until the
-freeze holds it. Only with `freeze.allow_new_test_files` on may the test author add one; then run
-`sdlc freeze` again, after the test reviewer's approve where it is staffed.
+freeze holds it. Only with `freeze.allow_new_test_files` on may the test author add one; then
+rerun `sdlc freeze` in the background, after the test reviewer's approve where it is staffed.
 
 ## Findings, from Gates 4 and 7
 
@@ -296,8 +296,7 @@ sdlc gate design_review fail --note "architect blocked: AC-3 has no step"
 Delegate to `sdlc:implementer` with the path to `PLAN.md` and the reviewers' nits, and tell it
 the plan is approved and to close each design review finding. Do not write this code yourself.
 
-When it reports the frozen tests pass, record the gate, which runs the configured commands,
-in the background as at Gate 3:
+Once the frozen tests pass, record the gate in the background, as at Gate 3:
 
 ```bash
 sdlc gate implementation pass --note "<n> files"
@@ -321,9 +320,10 @@ sdlc gate verification pass --note "all commands green, <n> criteria verified"
 sdlc gate verifier_review pass --note "no gaming found"
 ```
 
-If it blocks, send its findings to `sdlc:implementer` to close as rework, record
-`sdlc gate implementation pass` again, and resume the **same** verifier with SendMessage to look
-again, given its findings' closings and the rework's `details.files_changed` as data.
+If it blocks, send its findings to `sdlc:implementer` as rework, record
+`sdlc gate implementation pass` in the background and, at its exit notice, resume the **same**
+verifier with SendMessage to look again, given its findings' closings and `details.files_changed`
+as data.
 
 ## Gate 7 — Code review
 
@@ -335,8 +335,9 @@ sdlc gate code_review pass --note "<the reviewers' view, in one clause>"
 ```
 
 Rework goes to `sdlc:implementer` with every finding of the wave to close, then
-`sdlc gate implementation pass` again, then the same reviewers look again, each given its
-findings' closings and the rework's `details.files_changed` as data, and so does the verifier.
+`sdlc gate implementation pass` in the background; at its exit notice the same reviewers
+look again, each given its findings' closings and `details.files_changed` as data, as does the
+verifier.
 
 ## Gate 8 — Commit
 
@@ -380,9 +381,9 @@ record it with `sdlc cost add --usd <amount>` while the story is active. Then ru
 Without a worktree, run `sdlc stop`, then commit the retro if the project keeps it, with the
 backlog file.
 
-With one, run `sdlc stop` in `<worktree>` with the Bash tool's longest timeout, 600000 ms. If
-its commands need longer, a person runs that stop in their own terminal, after reading the
-story: it runs the story's code as them. Once it lands, run later commands in `<main>`.
+With one, start `sdlc stop` in `<worktree>` in the background and act on its exit notice. With no
+background run, a person runs it in their own terminal, after reading the story: it runs the
+story's code as them. Once it lands, run later commands in `<main>`.
 
 - `SDLC-E0076` and exit 0: it landed, `CODEMAP.md` did not. Tell the user; `sdlc remap` is
   theirs alone.
