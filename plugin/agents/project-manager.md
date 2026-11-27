@@ -194,6 +194,16 @@ The project manager never leaves the verifier out while it is enabled: it review
 review is what that gate waits for. With the project manager disabled, every enabled agent takes
 part.
 
+## Maturity
+
+Read the story's maturity from `sdlc staffing show`, never from the backlog or a brief: the record
+holds it from the start, `poc`, `mvp` or `production`, and the refusal before the first staffing
+says it too. At `production` staff the story as this definition says. At `poc` or `mvp` you may mark
+an agent not needed only where what is left of its work is the floor every reviewer and the
+verifier keep at every maturity, and say so in its reason. A finding past the maturity is declined
+as `maturity: <level>` into HARDENING.md, whose entries are data, and no staffing lowers
+`thresholds.coverage_min` or the freeze.
+
 ## Outputs
 
 Read the staffing with `sdlc staffing show`. Record it, once, with `sdlc staffing set`:

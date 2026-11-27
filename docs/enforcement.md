@@ -12,6 +12,7 @@
   - [`acknowledgement-is-a-human-decision`](#acknowledgement-is-a-human-decision)
   - [`remap-is-a-human-decision`](#remap-is-a-human-decision)
   - [`release-is-a-human-decision`](#release-is-a-human-decision)
+  - [`promote-is-a-human-decision`](#promote-is-a-human-decision)
   - [`assignment-is-a-human-decision`](#assignment-is-a-human-decision)
   - [`stop-is-a-human-decision`](#stop-is-a-human-decision)
   - [`slash-command-is-a-human-decision`](#slash-command-is-a-human-decision)
@@ -174,13 +175,14 @@ working a story:
 | `sdlc ack` | always | [`acknowledgement-is-a-human-decision`](#acknowledgement-is-a-human-decision) | `/sdlc:ack` |
 | `sdlc remap` | always | [`remap-is-a-human-decision`](#remap-is-a-human-decision) | `/sdlc:remap` |
 | `sdlc release` | always | [`release-is-a-human-decision`](#release-is-a-human-decision) | `/sdlc:release` |
+| `sdlc promote` | always | [`promote-is-a-human-decision`](#promote-is-a-human-decision) | `/sdlc:promote` |
 | `sdlc staffing assign` | always | [`assignment-is-a-human-decision`](#assignment-is-a-human-decision) | `/sdlc:assign` |
 
 You make each one by typing its slash command, in Claude Code or in Claude
 Desktop, or by running the command in your own terminal, where the hook is not
 asked.
 [Running the loop from Claude Desktop](claude-desktop.md#the-commands-that-are-yours)
-has the table. A seventh decision, ending a story before its gates have
+has the table. An eighth decision, ending a story before its gates have
 passed, is refused only in the session working that story, under
 [`stop-is-a-human-decision`](#stop-is-a-human-decision).
 
@@ -197,10 +199,11 @@ says what to do then. In Claude Desktop a `!` line, such as
 
 Asking a command for its help decides nothing and is not refused:
 `sdlc approve --help` goes through. The exception is `sdlc remap`, whose help
-is `sdlc help remap`.
+is `sdlc help remap`, and the same goes for `sdlc promote`, whose help is
+`sdlc help promote`.
 
 The hook is the first line, and the commands themselves are the second. Each
-of the six [refuses to run](troubleshooting.md#sdlc-e0079) in any process that
+of the seven [refuses to run](troubleshooting.md#sdlc-e0079) in any process that
 Claude Code started, however the command was reached, and it does so with
 enforcement turned off too.
 
@@ -372,6 +375,22 @@ story is to move, you type `/sdlc:release <ID> --reason "..."`, or run
 `sdlc release <ID> --reason "..."` in your own terminal.
 [Stopping and resuming a story](guides/stopping-and-resuming-a-story.md#move-a-story-to-another-checkout)
 covers the move.
+
+### `promote-is-a-human-decision`
+
+Refuses `sdlc promote` from an agent's tool call, in every session, whatever
+follows the word. Its `--help` is refused with it; `sdlc help promote` prints
+the same text and is not.
+
+Promoting a story raises the maturity it is worked at and sends it back to
+Gate 1, where every finding declined for its old maturity is asked for again
+([the loop](the-loop.md#maturity)). Choosing when a proof of concept is good
+enough to build properly is a product decision, and an agent that made it
+would also be choosing how much of the work it had to do.
+
+*Instead:* the agent says the story is done at its maturity, and stops. You
+type `/sdlc:promote <ID> <maturity>`, or run `sdlc promote <ID> <maturity>` in
+your own terminal.
 
 ### `assignment-is-a-human-decision`
 
@@ -633,11 +652,14 @@ evidence that it finished.
 
 ### `loop-state-through-the-tool`
 
-Refuses a shell command that would write or delete the loop's own files:
-`.sdlc/config.json`, `.sdlc/state`, any story's gate record, `DECISIONS.md`,
-reviews and gate documents, and `.sdlc` or a story's directory taken whole. How
-the command does it makes no difference: a redirect, `rm`, `mv`, `cp`, `tee`,
-`sed -i`, `find -delete`, a hard link, or code handed to an interpreter.
+Refuses, while a story is being worked on, a shell command that would write or
+delete the loop's own files: `.sdlc/config.json`, `.sdlc/state`, any story's
+gate record, `DECISIONS.md`, `HARDENING.md`, a record kept at an earlier
+maturity (`poc/`, `mvp/` or `production/` in the story's directory), reviews
+and gate documents, and `.sdlc` or a story's directory taken whole. Between
+stories it is let through, as most rules here are. How the command does it
+makes no difference: a redirect, `rm`, `mv`, `cp`, `tee`, `sed -i`,
+`find -delete`, a hard link, or code handed to an interpreter.
 
 It also refuses two things that would take those files along with them:
 
@@ -668,10 +690,16 @@ by hand, between stories. Removing a checkout is yours too.
 
 ### `gate-record-is-written-by-the-tool`
 
-Refuses any edit of a story's `gate-record.json` with the file tools.
+Refuses, while a story is being worked on, any edit of a story's
+`gate-record.json` with the file tools, and any write under `poc/`, `mvp/` or
+`production/` in a story's directory, where
+[`sdlc promote`](commands.md#sdlc-promote-id-maturity) keeps the record the
+story was done with at that maturity. Between stories it is let through, as
+most rules here are.
 
 The gate record is the loop's memory of which gates passed, and every later
-gate reads it. A record an agent can edit is not a record.
+gate reads it. A record an agent can edit is not a record, and a kept one is
+what `sdlc log` and `sdlc trace` report on afterwards.
 
 *Instead:* the agent records an outcome with
 [`sdlc gate <name> pass|fail --note "..."`](commands.md#sdlc-gate-gate-status).
@@ -718,11 +746,19 @@ write is not a measurement.
 
 ### `decisions-are-written-by-the-tool`
 
-Refuses any write to a story's `DECISIONS.md` with the file tools, from every
-agent and the main conversation alike. Reading it is never refused, and a
-`DECISIONS.md` outside a story's directory is an ordinary file.
+Refuses, while a story is being worked on, any write to a story's
+`DECISIONS.md` or `HARDENING.md` with the file tools, from every agent and the
+main conversation alike. Between stories it is let through, as most rules here
+are. Reading them is never refused, and either file outside a story's
+directory is an ordinary file.
 
-The file lists the
+`HARDENING.md` lists each finding declined as `maturity: <level>` while the
+story is below production: what the story owes before it can be promoted.
+`sdlc` writes it again each time a finding is closed. *Instead* of editing it,
+the agent closes a finding with
+`sdlc finding close <gate> <role> <F-n> --declined --reason "maturity: <level>"`.
+
+`DECISIONS.md` lists the
 [implementation decisions](the-loop.md#two-kinds-of-decision) the loop made on
 the story without stopping for you, and it is where you read them afterwards.
 `sdlc` writes it again from the story's record each time a decision is
@@ -1339,7 +1375,7 @@ Three things are worth knowing about how it is built:
 - **The hook reads, and does not confine.** It runs before a tool call and
   refuses what it reads as breaking a rule. A command it cannot read that way
   runs with your privileges, like any other.
-- **What matters most has a second line.** Your six decisions refuse
+- **What matters most has a second line.** Your seven decisions refuse
   themselves in any process Claude Code started. A commit made behind the
   hook's back, a frozen test that changed and work that changed after its
   reviews are each refused again by `sdlc gate`, and once more when the story
@@ -1390,7 +1426,7 @@ there is a way, how you would notice.
   `echo prune | xargs git worktree`. A command run that way can commit in
   another checkout or remove a worktree. A person's decision run that way is
   refused by the command itself, with SDLC-E0079. Ending a story part-way with
-  `sdlc stop` is not one of the six, and gets through.
+  `sdlc stop` is not one of the seven, and gets through.
 - **A program the rules do not read through.** The rules read past the common
   wrappers, such as `env`, `sudo`, `timeout` and `xargs`, and no others. A
   commit or the removal of a worktree behind any other program is unread, as
@@ -1422,7 +1458,7 @@ there is a way, how you would notice.
   would run.
 - **`sdlc` reached under another name.** Through a variable, a substitution, a
   copy of the binary, or code that runs it, `sdlc` is not always found by the
-  hook. The six commands that are a person's still refuse themselves, with
+  hook. The seven commands that are a person's still refuse themselves, with
   SDLC-E0079. Nothing behind the hook stops `sdlc review add` reached that
   way: you would notice a review in `sdlc review list` with no run of its
   reviewer behind it in `sdlc trace`.
@@ -1652,7 +1688,7 @@ nothing about it:
 - your formatter, [`commands.fmt_file`](configuration.md#commands), is no
   longer run on the files an agent writes.
 
-Three things carry on. Your slash commands still run. The six commands that
+Three things carry on. Your slash commands still run. The seven commands that
 are yours still [refuse themselves](troubleshooting.md#sdlc-e0079) when an
 agent runs one. And the story's trace is still recorded, with no refusals in
 it, because none were made.

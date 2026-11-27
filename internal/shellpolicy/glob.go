@@ -33,6 +33,11 @@ func protectedShapes(configured ...string) []string {
 	// After the gate documents: a glob that names both, `*.md`, is refused
 	// with the documents' words, as it was before DECISIONS.md was here.
 	shapes = append(shapes, ".sdlc/stories/*/"+model.DecisionsFile)
+	// HARDENING.md and the records promote keeps are loop state too (US-070).
+	shapes = append(shapes, ".sdlc/stories/*/"+model.HardeningFile)
+	for _, level := range model.Maturities {
+		shapes = append(shapes, ".sdlc/stories/*/"+string(level))
+	}
 	shapes = append(shapes, protectedShellPaths...)
 	for _, held := range configured {
 		if held != "" {

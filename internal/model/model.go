@@ -70,6 +70,7 @@ type Story struct {
 	Priority           *int                  `json:"priority,omitempty"`
 	Status             Status                `json:"status"`
 	RiskTier           string                `json:"risk_tier,omitempty"`
+	Maturity           Maturity              `json:"maturity,omitempty"`
 	DependsOn          []string              `json:"depends_on,omitempty"`
 	AcceptanceCriteria []AcceptanceCriterion `json:"acceptance_criteria"`
 	NonGoals           []string              `json:"non_goals,omitempty"`
@@ -1057,6 +1058,15 @@ type Record struct {
 	// work is committed at the commit gate, so a HEAD that moves before then is
 	// work that reached trunk past the gates.
 	Base string `json:"base,omitempty"`
+	// Maturity is the maturity the story is worked at, set once when its
+	// record is begun and never from the backlog after that, so that no edit
+	// lowers the bar a started story is held to (US-070 AC-2). Read it with
+	// MaturityLevel. A string, not a Maturity, so a value outside the three
+	// still decodes, and reads as production.
+	Maturity string `json:"maturity,omitempty"`
+	// FrozenTestRows is how many of the files the first freeze held were new
+	// or changed since the story's base; nil where git could not say.
+	FrozenTestRows *int `json:"frozen_test_rows,omitempty"`
 	// CommitBase and Commit bound the story's commits: they are the ones after
 	// CommitBase, up to and including Commit. Where the hook watched the
 	// session commit, the range holds only commits it watched the session land,

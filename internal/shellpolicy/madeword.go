@@ -334,7 +334,7 @@ func otherCommand(args []string) bool {
 // with no second list here.
 func personOnly(args []string) bool {
 	words := append([]string{"sdlc"}, args...)
-	for _, check := range []func([]string) (Finding, bool){checkApprove, checkUnfreeze, checkAck, checkRemap, checkRelease} {
+	for _, check := range personsChecks() {
 		if _, ok := check(words); ok {
 			return true
 		}

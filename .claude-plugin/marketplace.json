@@ -20,6 +20,7 @@
         "./skills/ack",
         "./skills/remap",
         "./skills/release",
+        "./skills/promote",
         "./skills/assign",
         "./skills/init",
         "./skills/doctor"

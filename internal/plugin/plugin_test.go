@@ -127,6 +127,7 @@ func TestEveryAgentAndSkillIsUsable(t *testing.T) {
 var humanOnlySkills = map[string]bool{
 	"next": true, "trunk-review": true, "consolidate": true,
 	"approve": true, "unfreeze": true, "ack": true, "remap": true, "release": true, "assign": true,
+	"promote": true, // US-070 AC-15
 }
 
 // The hook holds only the session `sdlc start` recorded. Where Claude Code does

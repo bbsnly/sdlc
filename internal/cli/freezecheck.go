@@ -62,6 +62,7 @@ func (f *freezer) vet(id string, extending bool, before map[string]string) error
 	if err != nil {
 		return err
 	}
+	f.newer, f.newerKnown = list, !fellBack
 	narrow := f.narrow
 	if extending || len(list) == 0 {
 		// An addition to a freeze keeps the check alone (ANALYSIS 3.2), and

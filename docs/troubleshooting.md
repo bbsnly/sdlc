@@ -15,7 +15,7 @@
   - [Landing a finished story](#landing-a-finished-story)
   - [Your settings](#your-settings)
   - [Nothing is being refused](#nothing-is-being-refused)
-- [Error codes](#error-codes): `SDLC-E0001` to `SDLC-E0095`, in order
+- [Error codes](#error-codes): `SDLC-E0001` to `SDLC-E0096`, in order
 - [Warnings the hook prints](#warnings-the-hook-prints)
 - [Where to go next](#where-to-go-next)
 
@@ -108,9 +108,9 @@ calls it.
 
 ### Your own terminal
 
-Six commands are a person's decision, and no agent can run them:
-`sdlc approve`, `sdlc unfreeze`, `sdlc ack`, `sdlc remap`, `sdlc release` and
-`sdlc staffing assign`. You can give each one in two ways:
+Seven commands are a person's decision, and no agent can run them:
+`sdlc approve`, `sdlc unfreeze`, `sdlc ack`, `sdlc remap`, `sdlc release`,
+`sdlc promote` and `sdlc staffing assign`. You can give each one in two ways:
 
 - **In Claude Code or Claude Desktop**, type its slash command, such as
   `/sdlc:approve AUTH-3`.
@@ -166,6 +166,7 @@ Find the situation you are in, then follow the code to its entry.
 | `has not been approved by a person for committing` | Read the work, then approve it. | [SDLC-E0037](#sdlc-e0037) |
 | `nothing on "AUTH-3" is waiting for a decision` | Nothing: there is no question to answer. | [SDLC-E0035](#sdlc-e0035) |
 | `was run in a process Claude Code started` | Type the slash command, or use your own terminal. | [SDLC-E0079](#sdlc-e0079) |
+| `the story's maturity was not raised` | Finish the story first, or name a maturity above the one it was done at. | [SDLC-E0096](#sdlc-e0096) |
 | A slash command answers that it `did not run` | Do what it says about the variable it names, or use your own terminal. | [A slash command did not run](#a-slash-command-did-not-run) |
 
 ### Tests and the freeze
@@ -305,6 +306,7 @@ where a number belongs.
 write, so `sdlc` reads all of it or none.
 
 **What to do.** The message names the line, or the setting and what it takes.
+`backlog.default_maturity`, for one, takes `poc`, `mvp` or `production`.
 Correct it in your project, on trunk, and check the result:
 
 ```console
@@ -427,7 +429,8 @@ and nobody would notice. So the whole backlog is refused instead.
 **What to do.** The message names the story that stopped it. Every story needs
 an `id`, a `title` and a `status`, and the status is one of these, spelled
 exactly: `todo`, `ready`, `in_progress`, `awaiting_human`, `blocked`, `done`,
-`dropped`. Correct the story in your backlog file and try again.
+`dropped`. A story's `maturity`, where it has one, is `poc`, `mvp` or
+`production`. Correct the story in your backlog file and try again.
 
 **Read more.** [Statuses](guides/writing-stories.md#statuses).
 
@@ -2187,7 +2190,7 @@ the same way.
 
 ### SDLC-E0079
 
-**What happened.** One of your six commands ran in a process that Claude Code
+**What happened.** One of your seven commands ran in a process that Claude Code
 started. Nothing was read or changed.
 
 **Why.** These commands are a person's decision, and inside a process Claude
@@ -2211,6 +2214,7 @@ a terminal, and a terminal app or a `tmux` server that Claude Code opened. The
 | `/sdlc:ack` | `sdlc ack --through <commit>` |
 | `/sdlc:remap <ID>` | `sdlc remap <ID>`, for a landed story whose change to `CODEMAP.md` is waiting, with `--replace` or `--drop` where its message says so |
 | `/sdlc:release <ID> --reason "<why>"` | `sdlc release <ID> --reason "<why>"` |
+| `/sdlc:promote <ID> <maturity>` | `sdlc promote <ID> <maturity>` |
 | `/sdlc:assign` | `sdlc staffing assign <agent> --model <model> --reason "<why>"` |
 
 A few things can still be in the way:
@@ -2671,6 +2675,44 @@ A second run for the same story while one is going is refused with
 **Read more.** [The run directory](configuration.md#the-run-directory) and
 [`sdlc gate`](commands.md#sdlc-gate-gate-status).
 
+### SDLC-E0096
+
+**What happened.** `sdlc promote` did not raise the story's maturity. Nothing
+was moved or written. The `why` line says which of five reasons it is:
+
+- **The maturity is not one.** You named something other than `poc`, `mvp` or
+  `production`.
+- **The story is not done.** Promote raises a finished story, one the backlog
+  marks `done`. Where it was promoted already, the reason says so: the story
+  is `ready` at its new maturity and waits to be worked again.
+- **This checkout holds no record of the story.** Without its gate record,
+  `sdlc` cannot tell which maturity the story was done at.
+- **The record has gates still to pass.** The backlog says `done`, but the
+  story's own record does not.
+- **The maturity is not above the story's.** The order is `poc`, then `mvp`,
+  then `production`. No command lowers a maturity, and a story done at
+  `production` has nowhere left to go.
+
+**Why.** Promote keeps the record the story was done with, under
+`.sdlc/stories/<ID>/<level>/`, and starts it again from Gate 1. Doing that to
+a story still under way would drop work nobody had finished. Lowering a
+maturity would let a story off findings it had already been asked to meet.
+
+**What to do.**
+
+- **For a story that is not done,** finish it first, or run promote in the
+  checkout where it was worked. A backlog that says `done` for a record with
+  gates still to pass was edited by hand: put the status back as it was.
+- **For a maturity,** name one above the story's own. Type
+  `/sdlc:promote <ID> <maturity>` in Claude Code, or run
+  `sdlc promote <ID> <maturity>` in your own terminal.
+
+A model's session that runs promote is refused first, with
+[SDLC-E0079](#sdlc-e0079), before any of this is read.
+
+**Read more.** [Maturity](the-loop.md#maturity) and
+[`sdlc promote`](commands.md#sdlc-promote-id-maturity).
+
 ## Warnings the hook prints
 
 These are not errors. A warning starts with `sdlc:` and appears in the session
@@ -2846,7 +2888,7 @@ allowed a commit.
 
 ### A slash command did not run
 
-**What happened.** You typed the slash command for one of your six decisions,
+**What happened.** You typed the slash command for one of your seven decisions,
 such as `/sdlc:approve`, and it answered that it did not run. Nothing was read
 or changed. This is not a warning either, and it is not
 [SDLC-E0079](#sdlc-e0079), which comes from the command itself.

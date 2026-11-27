@@ -1758,9 +1758,12 @@ func ac10Start(verb, title string) string {
 }
 
 // The test reviewer is disabled with the project manager (US-112.4 D1), and a
-// disabled agent other than the project manager is said, with the pause.
+// disabled agent other than the project manager is said, with the pause. US-070
+// AC-12 adds the maturity the story is worked at, from its record, in a block of
+// its own after the gates: production, as the story has none and nothing sets a
+// default.
 func ac10StatusStarted(title string) string {
-	return "US-001  in progress  " + title + "\n\n" + ac10Gates +
+	return "US-001  in progress  " + title + "\n\n" + ac10Gates + ac10Maturity +
 		"\n  tests  not frozen\n  cost   $0.00 of $60.00 (0%)\n\n  next   dor\n" +
 		"  pause  the commit will not pause: the story's risk tier is low, which pre_commit_pause_tiers does not pause; " +
 		"pre_commit_pause_paths lists no path\n\n" +
@@ -1771,6 +1774,7 @@ func ac10StatusStarted(title string) string {
 
 const (
 	ac10Gates          = "  no gates recorded yet\n"
+	ac10Maturity       = "\n  maturity  production\n"
 	ac10AlreadyRunning = "sdlc: an iteration is already running on \"US-001\"\n\n" +
 		"  why  the loop works one story at a time, which is what keeps a diff small enough to review honestly\n" +
 		"  fix  finish the current story, or run \"sdlc stop\" to end the iteration without recording a result\n\n" +

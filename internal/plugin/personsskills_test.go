@@ -1,6 +1,6 @@
 package plugin
 
-// US-108 AC-2: the six slash commands a person makes their decisions with.
+// US-108 AC-2: the slash commands a person makes their decisions with.
 //
 // The hook makes the decision on UserPromptExpansion, before the skill's body
 // reaches the model (AC-1). The body is read only when the hook let the
@@ -31,6 +31,8 @@ var personsSkills = []personsSkill{
 	{"remap", "sdlc remap"},
 	{"release", "sdlc release"},
 	{"assign", "sdlc staffing assign"},
+	// US-070 AC-15: /sdlc:promote ships beside /sdlc:approve.
+	{"promote", "sdlc promote"},
 }
 
 // personsSkillPromises are the sentences each body has to say, with the line

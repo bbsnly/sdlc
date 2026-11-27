@@ -34,6 +34,8 @@ type statusPayload struct {
 	// session picks the story up.
 	Session string            `json:"session,omitempty"`
 	Gates   map[string]string `json:"gates,omitempty"`
+	// Maturity is the record's: how hard the active story is worked (US-070).
+	Maturity string `json:"maturity,omitempty"`
 	// NextGate is where a resumed loop picks up. A skill reads this rather
 	// than working out the gate order for itself, which is the kind of
 	// derivation that drifts from the tool that enforces it.
@@ -77,6 +79,9 @@ type statusPayload struct {
 	DecisionsUnread  int      `json:"decisions_unread"`
 	DecisionsUnknown []string `json:"decisions_unknown,omitempty"`
 	decisionsLine    string
+	// BelowProduction is every done story whose last record is below production,
+	// which a person may raise with sdlc promote.
+	BelowProduction []belowProduction `json:"below_production,omitempty"`
 	// Commands is what the active story's implementation gate ran, given only
 	// where it holds a result, and whether that result is for the tree and
 	// the commands as they are now.
@@ -248,6 +253,7 @@ func runStatus(cmd *cobra.Command) error {
 	v.payload.Consolidate = consolidateOf(s, backlog)
 	unread := countUnreadDecisions(cmd.Context(), s, backlog, cmd.ErrOrStderr())
 	v.payload.DecisionsUnread, v.payload.DecisionsUnknown, v.payload.decisionsLine = unread.total, unread.unknown, unread.line()
+	v.payload.BelowProduction = belowProductionOf(s, backlog, cmd.ErrOrStderr())
 
 	if wantJSON(cmd) {
 		return emitJSON(cmd.OutOrStdout(), v.payload)
@@ -276,6 +282,7 @@ func (v *statusView) readActive(cmd *cobra.Command, p *config.Project) error {
 	for gate, result := range record.Gates {
 		payload.Gates[string(gate)] = string(result.Status)
 	}
+	payload.Maturity = string(record.MaturityLevel())
 	if next, ok := record.NextGate(); ok {
 		payload.NextGate = string(next)
 	}
@@ -383,6 +390,9 @@ func (v *statusView) print(w io.Writer) {
 	for _, hs := range payload.Held {
 		fmt.Fprintf(w, "  held     %s  %s\n", hs.Story, strings.TrimPrefix(heldIn(hs.Story, v.holders[hs.Story]), "held "))
 	}
+	for _, b := range payload.BelowProduction {
+		fmt.Fprintf(w, "  hardening  %s\n", b.line())
+	}
 	if payload.Landing != nil {
 		fmt.Fprintf(w, "  landing  %s\n", landingLine(payload.Landing))
 	}
@@ -456,6 +466,7 @@ func (v *statusView) printActive(w io.Writer, finished bool, notHere, notHereNex
 	}
 	fmt.Fprintf(w, "%s  %s  %s%s\n\n", active, state, title, notHere)
 	printGates(w, record)
+	fmt.Fprintf(w, "\n  maturity  %s\n", payload.Maturity)
 	printFreeze(w, payload.Freeze)
 	printCost(w, payload.Cost)
 	if payload.Staffing != "" {

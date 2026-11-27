@@ -259,7 +259,7 @@ func recordInWorktree(cmd *cobra.Command, asked string, plan startPlan, wt strin
 	if err := s.SetStoryStatus(id, model.StatusInProgress); err != nil {
 		return false, leftBegun(err, id, false)
 	}
-	record, err := s.Record(id)
+	record, err := startingRecord(s, id)
 	if err != nil {
 		return false, leftBegun(err, id, true)
 	}

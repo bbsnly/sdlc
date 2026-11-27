@@ -1823,20 +1823,10 @@ func checkSdlcCommands(words, marked []string, piped, cut bool, s State) (Findin
 	if f, ok := checkRecorder(words, s); ok {
 		return f, true
 	}
-	if f, ok := checkUnfreeze(words); ok {
-		return f, true
-	}
-	if f, ok := checkApprove(words); ok {
-		return f, true
-	}
-	if f, ok := checkAck(words); ok {
-		return f, true
-	}
-	if f, ok := checkRemap(words); ok {
-		return f, true
-	}
-	if f, ok := checkRelease(words); ok {
-		return f, true
+	for _, check := range personsChecks() {
+		if f, ok := check(words); ok {
+			return f, true
+		}
 	}
 	if f, ok := checkStop(words, s); ok {
 		return f, true
@@ -2202,6 +2192,31 @@ func (here decisionPlace) moved(r ran, next string) decisionPlace {
 	return decisionPlace{dir: next, lost: unread || here.lost && !isAbsolute(next)}
 }
 
+// The person's own commands, bar the assignment, whose check takes more than
+// the words: every list that asks whether a command is a person's is built
+// from these, so that a new one cannot be left out of one of them. promote
+// was, from personOnly, and the made-word spellings let it through.
+
+// onAStoryChecks are the person's checks whose refusal in humanDecisionBy turns
+// on whether a story waits for the person.
+func onAStoryChecks() []func([]string) (Finding, bool) {
+	return []func([]string) (Finding, bool){checkUnfreeze, checkApprove}
+}
+
+// anywhereChecks are the person's checks refused whatever the project holds:
+// an acknowledgement, the repair of a landed story's map, a promote and a
+// release act on stories that are not waiting, so asking whether one waits
+// would let every one of them through.
+func anywhereChecks() []func([]string) (Finding, bool) {
+	return []func([]string) (Finding, bool){checkAck, checkRemap, checkPromote, checkRelease}
+}
+
+// personsChecks is every one of the person's checks, in the order
+// checkSdlcCommands asks them.
+func personsChecks() []func([]string) (Finding, bool) {
+	return append(onAStoryChecks(), anywhereChecks()...)
+}
+
 // humanDecisionBy refuses one command, run from here, that makes a decision
 // a person keeps, or that takes AI_AGENT away. text is the reading.
 func humanDecisionBy(r ran, here decisionPlace, text string, powerShell, undecoded bool, storyWaits func(dir string) bool) (Finding, bool) {
@@ -2211,20 +2226,17 @@ func humanDecisionBy(r ran, here decisionPlace, text string, powerShell, undecod
 	if f, ok := checkAssign(r.words, r.piped, r.substituted); ok {
 		return f, true
 	}
-	if f, ok := checkAck(r.words); ok {
-		return f, true
+	for _, check := range anywhereChecks() {
+		if f, ok := check(r.words); ok {
+			return f, true
+		}
 	}
-	// The repair of a landed story's map likewise: a landed story is not one
-	// that waits, so asking whether one does would let every repair through.
-	if f, ok := checkRemap(r.words); ok {
-		return f, true
-	}
-	if f, ok := checkRelease(r.words); ok {
-		return f, true
-	}
-	f, onAStory := checkUnfreeze(r.words)
-	if !onAStory {
-		f, onAStory = checkApprove(r.words)
+	var f Finding
+	onAStory := false
+	for _, check := range onAStoryChecks() {
+		if f, onAStory = check(r.words); onAStory {
+			break
+		}
 	}
 	// Where env -C sends it, as a cd in front of it would.
 	at := here
@@ -2462,6 +2474,23 @@ func checkRemap(words []string) (Finding, bool) {
 		Route: "say what the stop or `sdlc status` printed and stop; the person runs `/sdlc:remap <story>`, or " +
 			"`!sdlc remap <story>` at the prompt in Claude Desktop, or `sdlc remap <story>` in their own terminal. " +
 			"To read what it does, run `sdlc help remap`",
+	}, true
+}
+
+// checkPromote keeps raising a done story's maturity a person's (US-070 E-1).
+// It raises the bar the story is held to and sends it back to the backlog, a
+// product decision, and keys on the subcommand alone, as checkRemap does.
+func checkPromote(words []string) (Finding, bool) {
+	if !runsSubcommand(words, "promote") {
+		return Finding{}, false
+	}
+	return Finding{
+		Rule: "promote-is-a-human-decision",
+		Reason: "raising a done story's maturity decides how hard it is tested and reviewed from then on, " +
+			"and sends it back to the backlog: that is a person's decision about the product, not a session's",
+		Route: "say which story you would raise, to which maturity, and why, and stop; the person runs " +
+			"`/sdlc:promote <story> <maturity>`, or `!sdlc promote <story> <maturity>` at the prompt in Claude Desktop, " +
+			"or `sdlc promote <story> <maturity>` in their own terminal. To read what it does, run `sdlc help promote`",
 	}, true
 }
 
@@ -3292,8 +3321,24 @@ func storyFileFinding(hit, word string) Finding {
 		return traceFinding(storyOf(word))
 	case pathrules.Fold(model.DecisionsFile):
 		return decisionsFinding(hit)
+	case pathrules.Fold(model.HardeningFile):
+		return hardeningFinding(hit)
 	}
 	return recordFinding(hit)
+}
+
+// hardeningFinding is the refusal of a write to a story's HARDENING.md, under
+// the record's rule, since the records are its source (US-070 T-2): an entry a
+// model could write or take out would decide what a person is told was
+// declined for the story's maturity. policy's decisions rule says the same.
+func hardeningFinding(hit string) Finding {
+	return Finding{
+		Rule: ruleLoopState,
+		Reason: hit + " lists the findings declined for the story's maturity, written from its gate records, " +
+			"and a shell command is the one way around every rule that protects it",
+		Route: "decline the finding with `sdlc finding close <gate> <role> <F-n> --declined --reason \"maturity: <level>\"`, " +
+			"which writes this file again from the records; read it as any other file",
+	}
 }
 
 // decisionsFinding is the refusal of a write to a story's DECISIONS.md, under
@@ -5839,15 +5884,21 @@ func loopState(word string) (string, bool) {
 
 // storyOwned reports whether rest, what follows .sdlc/stories in a path, is
 // the stories directory, a whole story directory, a review, the record, the
-// trace, the decisions or a gate document.
+// trace, the decisions, HARDENING.md, a record promote kept or a gate document.
 func storyOwned(rest string) bool {
 	if rest == "" || !strings.Contains(rest, "/") {
 		return true
 	}
 	_, tail, _ := strings.Cut(rest, "/")
 	if strings.HasPrefix(tail, "reviews/") || tail == "reviews" || tail == model.RecordFile || tail == model.TraceFile ||
-		tail == pathrules.Fold(model.DecisionsFile) {
+		tail == pathrules.Fold(model.DecisionsFile) || tail == pathrules.Fold(model.HardeningFile) {
 		return true
+	}
+	// A kept record's directory, bare or anything in it (security F-7).
+	for _, level := range model.Maturities {
+		if l := pathrules.Fold(string(level)); tail == l || strings.HasPrefix(tail, l+"/") {
+			return true
+		}
 	}
 	_, ok := model.ArtifactByFile(tail)
 	return ok

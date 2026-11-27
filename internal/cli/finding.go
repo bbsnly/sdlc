@@ -253,7 +253,7 @@ func runFindingClose(cmd *cobra.Command, args []string, c findingClose) error {
 		closing.Session = session
 	}
 	f.Closings = append(f.Closings, closing)
-	if err := s.SaveRecord(record); err != nil {
+	if err := saveClosing(s, record); err != nil {
 		return err
 	}
 	if wantJSON(cmd) {
@@ -266,6 +266,88 @@ func runFindingClose(cmd *cobra.Command, args []string, c findingClose) error {
 		closed = "referred for a person to read when the story ends"
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "%s  %s %s %s  %s; %s\n", id, gate, reviewer.Role, f.ID, closed, whatIsLeft(record))
+	if line := maturityDeclineLine(record, reviewHolding(record, f), closing); line != "" {
+		fmt.Fprintln(cmd.OutOrStdout(), line)
+	}
+	return nil
+}
+
+// reviewHolding is the review that lists f, a finding of record's.
+func reviewHolding(record *model.Record, f *model.Finding) *model.Review {
+	for i := range record.Reviews {
+		rev := &record.Reviews[i]
+		for j := range rev.Findings {
+			if &rev.Findings[j] == f {
+				return rev
+			}
+		}
+	}
+	return nil
+}
+
+// maturityDeclineLine says which way a decline that names a maturity went,
+// for the review that lists the finding. A reason with another level than the
+// story's is an ordinary decline, and nothing said so: the gate then said only
+// that the reviewer blocked. And a block a decline never lifts was once said
+// to be lifted, whoever's it was.
+func maturityDeclineLine(record *model.Record, rev *model.Review, closing model.Closing) string {
+	if closing.As != model.ClosedDeclined || !strings.HasPrefix(strings.ToLower(closing.Reason), "maturity:") {
+		return ""
+	}
+	level := record.MaturityLevel()
+	switch {
+	case level == model.MaturityProduction:
+		return "  the story is worked at production, where no decline is for maturity: this is an ordinary decline"
+	case closing.Reason != model.MaturityReason(level):
+		return fmt.Sprintf("  the story is worked at %s, and only the reason %q, exactly, declines for maturity: "+
+			"this is an ordinary decline", level, model.MaturityReason(level))
+	}
+	written := "  declined for maturity and written to " + model.HardeningFile + "; "
+	if rev == nil || rev.Verdict != model.VerdictBlock {
+		return written + "the review that lists it did not block"
+	}
+	block := fmt.Sprintf("the block of %s at %s", rev.Role, rev.Gate)
+	switch {
+	case record.LiftedForMaturity(*rev):
+		return written + block + " is lifted: every important finding it lists is declined so"
+	case record.LiftableForMaturity(*rev):
+		return written + block + " is lifted once every other important finding it lists is declined so"
+	}
+	return written + "a decline for maturity never lifts " + unliftable(record, *rev) +
+		", so it stops the gate until " + rev.Role + " reviews again"
+}
+
+// unliftable names the block a decline for maturity cannot lift, and why, in
+// the order LiftableForMaturity asks.
+func unliftable(record *model.Record, rev model.Review) string {
+	switch {
+	case rev.Gate == model.GateVerifierReview:
+		return "the verifier's block"
+	case rev.Gate == model.GateTestsFrozen:
+		return "a block at tests_frozen"
+	case !rev.Gate.HoldsFindings():
+		return "a block at " + string(rev.Gate)
+	case model.BaseRole(rev.Role) == "security" && record.SecuritySensitive():
+		return "security's block on a security-sensitive story"
+	}
+	return "a block of " + rev.Role + " that lists no important finding"
+}
+
+// saveClosing writes HARDENING.md and then the record, and puts the file back
+// where the record could not be saved. It is rendered whole from the records,
+// so a closing of any kind, a decline for maturity undone among them, leaves
+// the file saying what they hold.
+func saveClosing(s *store.Store, record *model.Record) error {
+	undo, err := writeHardening(s, record)
+	if err != nil {
+		return err
+	}
+	if err := s.SaveRecord(record); err != nil {
+		if undoErr := undo(); undoErr != nil {
+			return undoErr
+		}
+		return err
+	}
 	return nil
 }
 

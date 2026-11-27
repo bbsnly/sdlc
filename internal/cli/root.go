@@ -80,6 +80,7 @@ func New(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 		newUnfreezeCmd(),
 		newEscalateCmd(),
 		newApproveCmd(),
+		newPromoteCmd(),
 		newReleaseCmd(),
 		newCostCmd(),
 		newTraceCmd(),

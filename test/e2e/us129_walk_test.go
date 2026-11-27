@@ -880,6 +880,26 @@ func u129WithoutUS134(text, want string) string {
 	}
 }
 
+// u129Maturity is a JSON member of what US-070 adds: maturity in the story
+// schema init writes, on the record, in status, the staffing and the trace; the
+// frozen test rows the first freeze records; the findings declined for maturity;
+// and the done stories below production that status lists. u129MaturityLine is
+// the line status and the staffing print of the maturity, with the blank line
+// before it where it is a block of its own.
+var (
+	u129Maturity     = regexp.MustCompile(`"(maturity|frozen_test_rows|maturity_declines|below_production)":\s*`)
+	u129MaturityLine = regexp.MustCompile(`(?m)(^\n)?^  maturity  (poc|mvp|production)\n`)
+)
+
+// u129WithoutUS070 is the walk less what US-070 adds, on both sides: the
+// members of u129Maturity and the line of u129MaturityLine. us070_test.go and
+// internal/cli's us070_test.go hold what they say. The walk's story is worked at
+// production, so nothing else of US-070's is in it: no HARDENING.md, no decline
+// for maturity and no record kept by a promote.
+func u129WithoutUS070(walk string) string {
+	return u129MaturityLine.ReplaceAllString(u129WithoutMembers(walk, u129Maturity), "")
+}
+
 // u129WithoutMembers is text with every JSON member whose key matches key taken
 // out, with the comma that joined it to its object.
 func u129WithoutMembers(text string, key *regexp.Regexp) string {
@@ -956,6 +976,7 @@ func TestAC2TheWalkPrintsExitsAnswersAndWritesWhatItDidAtTheBase(t *testing.T) {
 	want := u129WithoutUS134(string(raw), "")
 	got = u129WithoutUS134(got, want)
 	got, want = u129WithoutCommitPause(got), u129WithoutCommitPause(want)
+	got, want = u129WithoutUS070(got), u129WithoutUS070(want)
 	if got == want {
 		return
 	}

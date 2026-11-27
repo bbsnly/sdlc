@@ -89,6 +89,11 @@ type logEntry struct {
 	// Decisions is every implementation decision the loop recorded on the
 	// story with `sdlc decide`, in the order made (US-131 AC-3).
 	Decisions []logDecision `json:"decisions,omitempty"`
+	// MaturityDeclines is every finding declined for the maturity the story was
+	// worked at. One made at code_review is judged by no agent after it, so the
+	// log, which a person reads and acknowledges, is where it reaches one
+	// (architect F-2, security F-3).
+	MaturityDeclines []logDecline `json:"maturity_declines,omitempty"`
 	// HeldBy is the checkout holding a story not yet finished, where the
 	// repository has more than one.
 	HeldBy string `json:"held_by,omitempty"`
@@ -126,6 +131,15 @@ type logDecision struct {
 	Options  []string `json:"options,omitempty"`
 	Chosen   string   `json:"chosen,omitempty"`
 	Reason   string   `json:"reason,omitempty"`
+}
+
+// logDecline is one finding declined for maturity.
+type logDecline struct {
+	Gate string `json:"gate"`
+	Role string `json:"role"`
+	ID   string `json:"id"`
+	File string `json:"file,omitempty"`
+	Text string `json:"text"`
 }
 
 type logEvent struct {
@@ -187,7 +201,7 @@ func runLog(cmd *cobra.Command, since string, all bool) error {
 	if err := startLogAfter(ctx, s, &payload, since, all, sinceGiven); err != nil {
 		return err
 	}
-	if err := listCommitted(ctx, s, backlog, head, &payload); err != nil {
+	if err := listCommitted(ctx, s, backlog, head, &payload, cmd.ErrOrStderr()); err != nil {
 		return err
 	}
 	// The stories are listed in name order, so two committed in the
@@ -229,33 +243,70 @@ func startLogAfter(ctx context.Context, s *store.Store, payload *logPayload, sin
 
 // listCommitted adds an entry for each committed story the log has not already
 // shown as read.
-func listCommitted(ctx context.Context, s *store.Store, backlog *model.Backlog, head string, payload *logPayload) error {
+func listCommitted(ctx context.Context, s *store.Store, backlog *model.Backlog, head string, payload *logPayload,
+	warn io.Writer,
+) error {
 	ids, err := s.StoriesOnDisk()
 	if err != nil {
 		return err
 	}
 	holders, shown := holdersShown(s)
 	for _, id := range ids {
-		record, err := s.Record(id)
+		records, err := committedRecords(s, id, warn)
 		if err != nil {
 			return err
 		}
-		if !record.Pass(model.GateCommit) {
-			continue
-		}
-		entry := describeCommitted(record, backlog)
-		if h, ok := holders[id]; ok && shown {
-			entry.HeldBy, entry.heldIn = h.Checkout, heldIn(id, h)
-		}
-		read, err := placeAndCheck(ctx, s.Root(), head, payload.Since, &entry, record)
-		if err != nil {
-			return err
-		}
-		if !read {
-			payload.Entries = append(payload.Entries, entry)
+		for _, record := range records {
+			if err := listOne(ctx, s, backlog, head, payload, record, holders, shown); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// listOne adds the entry of one committed record, where the log has not already
+// shown it as read.
+func listOne(ctx context.Context, s *store.Store, backlog *model.Backlog, head string, payload *logPayload,
+	record *model.Record, holders map[string]store.Holder, shown bool,
+) error {
+	entry := describeCommitted(record, backlog)
+	if h, ok := holders[record.Story]; ok && shown {
+		entry.HeldBy, entry.heldIn = h.Checkout, heldIn(record.Story, h)
+	}
+	read, err := placeAndCheck(ctx, s.Root(), head, payload.Since, &entry, record)
+	if err != nil {
+		return err
+	}
+	if !read {
+		payload.Entries = append(payload.Entries, entry)
+	}
+	return nil
+}
+
+// committedRecords is the records of a story that passed the commit gate: those
+// sdlc promote kept, lowest level first, then the live one. A kept record that
+// cannot be read is said on warn and left out (red-team F-12).
+func committedRecords(s *store.Store, id string, warn io.Writer) ([]*model.Record, error) {
+	kept, skipped, err := s.KeptRecords(id)
+	if err != nil {
+		return nil, err
+	}
+	warnSkipped(warn, skipped)
+	var out []*model.Record
+	for _, k := range kept {
+		if k.Record.Pass(model.GateCommit) {
+			out = append(out, k.Record)
+		}
+	}
+	record, err := s.Record(id)
+	if err != nil {
+		return nil, err
+	}
+	if record.Pass(model.GateCommit) {
+		out = append(out, record)
+	}
+	return out, nil
 }
 
 // placeAndCheck places the entry's range, and reports whether the commit the
@@ -301,6 +352,11 @@ func describeCommitted(r *model.Record, b *model.Backlog) logEntry {
 	e.Findings = findingsOf(r)
 	noteEvents(&e, r)
 	noteStaffing(&e, r)
+	for _, d := range r.MaturityDeclines() {
+		e.MaturityDeclines = append(e.MaturityDeclines, logDecline{
+			Gate: string(d.Gate), Role: d.Role, ID: d.Finding.ID, File: d.Finding.Path, Text: d.Finding.Text,
+		})
+	}
 	for _, esc := range r.Escalations {
 		e.Escalations = append(e.Escalations, logEscalation{
 			At: esc.At, Type: esc.Type, Message: esc.Message, Resolved: esc.Resolved,
@@ -516,6 +572,9 @@ func printLogEntry(w io.Writer, e logEntry) {
 	for _, d := range e.Decisions {
 		fmt.Fprintf(w, "  decided    %s\n", describeDecision(d))
 	}
+	for _, d := range e.MaturityDeclines {
+		fmt.Fprintf(w, "  declined   %s\n", describeDecline(d))
+	}
 	for _, esc := range e.Escalations {
 		answer := "waiting"
 		if esc.Resolved {
@@ -575,6 +634,19 @@ func printLogReviews(w io.Writer, e logEntry) {
 	for _, f := range e.Findings {
 		printFinding(w, "finding", f)
 	}
+}
+
+// describeDecline is one finding declined for maturity on a line of the log.
+func describeDecline(d logDecline) string {
+	line := fmt.Sprintf("for maturity: %s %s %s", oneLine(d.Gate), oneLine(d.Role), oneLine(d.ID))
+	if d.File != "" {
+		line += " " + oneLine(d.File)
+	}
+	line += ": " + oneLine(d.Text)
+	if d.Gate == string(model.GateCodeReview) {
+		line += " (no agent reviewed after this decline: it is yours to judge)"
+	}
+	return line
 }
 
 // describeReviewCounts says only the counts the review gave: an old review, or

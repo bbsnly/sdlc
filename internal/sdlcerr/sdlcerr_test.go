@@ -380,6 +380,13 @@ func TestEveryCodeKeepsTheNumberItWasReleasedWith(t *testing.T) {
 	// run (ANALYSIS 6.2). TestAC2TheGateRunCodeIsDocumentedAndSaysWhatToDo says
 	// what it is for.
 	released = append(released, pin{registered("SDLC-E0095"), "SDLC-E0095"})
+	// US-070 AC-11: `sdlc promote` refused for a story not done, a maturity not
+	// above the story's, or a value outside the three, the next after
+	// SDLC-E0095; a model's session keeps SDLC-E0079 (decision D-5). Pinned
+	// outright and found by number, as SDLC-E0095 is: the row fails by
+	// rendering as nothing until it is registered.
+	// TestAC11ThePromoteCodeIsDocumentedAndItsFixSaysWhatToDo says what it is for.
+	released = append(released, pin{registered("SDLC-E0096"), "SDLC-E0096"})
 	for _, r := range released {
 		if got := r.code.String(); got != r.id {
 			t.Errorf("%s now renders as %s: a released code was renumbered", r.id, got)

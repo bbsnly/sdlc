@@ -360,7 +360,10 @@ three keys any agent's entry may hold, `max_rounds`, `lowest` and
 ```jsonc
 {
   "version": 1,                              // the file's format; leave it at 1
-  "backlog": { "path": "user_stories.json" }, // relative to the repository root, and inside it
+  "backlog": {
+    "path": "user_stories.json",             // relative to the repository root, and inside it
+    "default_maturity": "production"         // poc, mvp or production: for a story that sets no maturity
+  },
   "git": {
     "trunk_branch": "main",                  // the branch stories start from and land on
     "remote": false,                         // true or false; true: sdlc start fetches from origin and refuses while trunk is behind
@@ -1623,7 +1626,10 @@ shows both.
 
 ## `backlog`
 
-`backlog` names the file your stories live in. It has one setting.
+`backlog` names the file your stories live in, and the maturity a story is
+worked at when it names none. It has two settings: `path`, and
+`default_maturity`, which is `production` unless you set it to `poc` or `mvp`.
+`sdlc doctor` refuses any other value.
 
 ### `backlog.path`
 
@@ -1640,6 +1646,22 @@ The path has to be inside the repository, because the backlog is committed
 with the work and protected while a story runs: an absolute path, or one that
 climbs out with `..`, is refused.
 [Writing stories](guides/writing-stories.md) says what goes in the file.
+
+### `backlog.default_maturity`
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `default_maturity` | `production` | the [maturity](the-loop.md#maturity) of a story whose own `maturity` is not set: `poc`, `mvp` or `production` |
+
+```json
+"backlog": { "path": "user_stories.json", "default_maturity": "mvp" }
+```
+
+**When you change it.** A story's maturity is read once, when `sdlc start`
+begins it, and kept in its record, so a change reaches the stories started
+after it and not the one under way. Any other value, `"POC"` or `""` among
+them, is refused: `sdlc doctor` names the setting, the value and the three it
+takes, and `sdlc start` stops with SDLC-E0004.
 
 ## `spec`
 

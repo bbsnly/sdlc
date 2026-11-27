@@ -148,8 +148,8 @@ that holds the story.
 
 ### The commands that are yours
 
-There are six of them. Each has a slash command, and in Claude Desktop each has
-a `!` line for when the slash command does not run:
+There are seven of them. Each has a slash command, and in Claude Desktop each
+has a `!` line for when the slash command does not run:
 
 | To | Slash command | `!` line in Claude Desktop |
 | --- | --- | --- |
@@ -158,13 +158,14 @@ a `!` line for when the slash command does not run:
 | mark the log of landed stories as read | `/sdlc:ack` | `!sdlc ack` |
 | put a landed story's change to `CODEMAP.md` on trunk, or drop it | `/sdlc:remap` | `!sdlc remap` |
 | let a story go from the checkout that holds it | `/sdlc:release` | `!sdlc release` |
+| work a story done at `poc` or `mvp` again, at a higher maturity | `/sdlc:promote` | `!sdlc promote` |
 | choose an agent's model | `/sdlc:assign` | `!sdlc staffing assign` |
 
 The arguments are the command's own, typed as on a command line, and
 [Commands](commands.md) describes them. Quotes group words, and nothing inside
 them is run or expanded.
 
-The model cannot start any of the six: Claude Code does not offer them to it,
+The model cannot start any of the seven: Claude Code does not offer them to it,
 and the hook runs only a command a person typed. `/sdlc:init` and
 `/sdlc:doctor` decide nothing, so the model may run those too.
 
@@ -187,7 +188,7 @@ started after the change sees them. These are the three you may want:
 | `SDLC_ENFORCE` | `0`, and exactly that | Turns the hook's enforcement off for the sessions Claude Desktop starts |
 
 With `SDLC_ENFORCE` set to `0`, every refusal of the hook's stands down. Your
-slash commands still run, and your six commands stay yours all the same: run by
+slash commands still run, and your seven commands stay yours all the same: run by
 the model, each still [refuses itself](troubleshooting.md#sdlc-e0079).
 [Turning it off](enforcement.md#turning-it-off) says more.
 
@@ -201,7 +202,7 @@ names the variable.
 You never need a terminal, but you may prefer one. A terminal of your own is a
 window you opened yourself, such as Terminal on macOS or PowerShell from the
 Start menu. A terminal that Claude Code or Claude Desktop opens is not one,
-and nor is a `tmux` session that Claude Code started: your six commands
+and nor is a `tmux` session that Claude Code started: your seven commands
 [refuse themselves](troubleshooting.md#sdlc-e0079) there, as they do for the
 model.
 

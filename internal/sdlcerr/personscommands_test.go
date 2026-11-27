@@ -31,6 +31,8 @@ var personsCommands = []struct{ terminal, slash string }{
 	{"sdlc ack", "/sdlc:ack"},
 	{"sdlc remap", "/sdlc:remap"},
 	{"sdlc release", "/sdlc:release"},
+	// US-070 AC-15: promote is a person's command beside approve.
+	{"sdlc promote", "/sdlc:promote"},
 }
 
 func TestAC12EveryFixThatNamesAPersonsCommandNamesItsSlashCommandFirst(t *testing.T) {

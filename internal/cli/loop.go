@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -223,6 +224,25 @@ func carryOnStory(cmd *cobra.Command, target *store.Store, plan startPlan, said 
 	return reportStart(cmd, target, plan.id, true, session, plan.at != "")
 }
 
+// startingRecord is the record an iteration begins with. The maturity is read
+// once, when the story has no record yet, and is the record's from then on: a
+// backlog edited after the start, or a record that lost the field, never
+// changes how hard the story is worked (AC-2). Both ways a story starts, in
+// place and in its own worktree, take it from here.
+func startingRecord(s *store.Store, id string) (*model.Record, error) {
+	stored := s.RecordStored(id)
+	record, err := s.Record(id)
+	if err != nil || stored {
+		return record, err
+	}
+	story, _, err := s.Story(id)
+	if err != nil {
+		return nil, err
+	}
+	record.Maturity = string(cmp.Or(story.Maturity, s.Config().Backlog.Maturity()))
+	return record, nil
+}
+
 // beginIteration starts an iteration on the story the plan names, or picks it
 // up again.
 func beginIteration(cmd *cobra.Command, s, target *store.Store, plan startPlan, said *startSaid) error {
@@ -245,7 +265,7 @@ func beginIteration(cmd *cobra.Command, s, target *store.Store, plan startPlan, 
 		return err
 	}
 
-	record, err := s.Record(id)
+	record, err := startingRecord(s, id)
 	if err != nil {
 		return err
 	}

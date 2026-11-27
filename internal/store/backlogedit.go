@@ -29,8 +29,14 @@ import (
 // has already refused anything that is not an object with a stories array, so
 // a false is a bug, and the caller says so.
 
+// The keys of a story that sdlc writes as the loop moves it along.
+const (
+	keyStatus  = "status"
+	keyUpdated = "updated"
+)
+
 // storyBookkeeping is what sdlc writes into a story as the loop moves it along.
-var storyBookkeeping = []string{"status", "updated"}
+var storyBookkeeping = []string{keyStatus, keyUpdated}
 
 // ReviewSubject is what a review of the work is stamped with, and what a commit
 // is checked against: the working tree, less the loop's own directory, and less

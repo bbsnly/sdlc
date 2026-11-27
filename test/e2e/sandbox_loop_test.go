@@ -276,6 +276,10 @@ func TestAC2EveryCommandThatNeedsNoPersonRunsToTheEndInTheSandbox(t *testing.T) 
 			"  code_review     human-advocate  advisory  " + state + "\n"
 	}
 	held := "  held     US-001  in \"<worktree>\", this checkout\n"
+	// US-070 AC-12: status says the maturity the story is worked at, read from
+	// its record, in a block of its own after the gates. The sandbox's story has
+	// none and the configuration sets no default, so it is production.
+	maturity := "  maturity  production\n"
 
 	t.Run("AC-2 version", func(t *testing.T) {
 		// What it prints is the commit the binary was built from, which no test
@@ -333,7 +337,7 @@ func TestAC2EveryCommandThatNeedsNoPersonRunsToTheEndInTheSandbox(t *testing.T) 
 					"Next: a person opens Claude Code in the worktree above and types /sdlc:next there to work the story; " +
 					"/sdlc:next typed in a new session in this checkout begins the next story instead.\n"},
 			ran{dir: tree, args: []string{"status"},
-				stdout: "US-001  in progress  " + title + "\n\n  no gates recorded yet\n\n  tests  not frozen\n  cost   $0.00 of $60.00 (0%)\n\n" +
+				stdout: "US-001  in progress  " + title + "\n\n  no gates recorded yet\n\n" + maturity + "\n  tests  not frozen\n  cost   $0.00 of $60.00 (0%)\n\n" +
 					"  staffing  none recorded, so every agent is needed\n\n" +
 					"  next   dor\n\n  backlog  1 in progress\n" + held +
 					"\nA person types /sdlc:next in Claude Code to carry on, or runs `sdlc stop` to put it down.\n"},
@@ -439,8 +443,8 @@ func TestAC2EveryCommandThatNeedsNoPersonRunsToTheEndInTheSandbox(t *testing.T) 
 					"  verifier_review  pass  approved\n" +
 					"  code_review      pass  approved\n" +
 					"  commit           pass  committed\n" +
-					"  retro            pass  no deviations\n\n" +
-					"  tests  1 test file frozen at <time>\n  cost   $2.40 of $60.00 (4%)\n\n" +
+					"  retro            pass  no deviations\n\n" + maturity +
+					"\n  tests  1 test file frozen at <time>\n  cost   $2.40 of $60.00 (4%)\n\n" +
 					"  staffing  recorded: every agent is needed\n\n" +
 					"  backlog  1 in progress\n" + held +
 					"\nEvery gate has passed. Run `sdlc stop` here to land it on main.\n"},

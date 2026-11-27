@@ -43,7 +43,8 @@ func TestAC13TheClaudeDesktopPageCoversWhatAPersonThereNeeds(t *testing.T) {
 		}
 	})
 	t.Run("AC-13 the person-only slash commands", func(t *testing.T) {
-		for _, name := range []string{"approve", "unfreeze", "ack", "remap", "release", "assign"} {
+		// US-070 AC-15: /sdlc:promote is listed with them.
+		for _, name := range []string{"approve", "unfreeze", "ack", "remap", "release", "assign", "promote"} {
 			if !strings.Contains(page, "/sdlc:"+name) {
 				t.Errorf("the page does not name /sdlc:%s", name)
 			}

@@ -35,6 +35,17 @@ listed.
 
 Report at most 5 per review, and give the rest as a count.
 
+## Maturity
+
+A story is worked at one maturity, `poc`, `mvp` or `production`, which `sdlc status` gives from its
+record. At `poc` the work proves the happy path and the cases its criteria name. At `mvp` it also
+handles each failure the analysis lists under `## Likely failures`. At `production` it is everything
+this policy asks. A finding that asks for more than the story's maturity calls for is declined as
+`maturity: <level>`, with the level the story is worked at, and goes to the story's HARDENING.md,
+which a person reads before raising the story with `/sdlc:promote`. The floor holds at every
+maturity: a criterion not met, a defect in what the story does, a security or data hole, a false
+statement, `thresholds.coverage_min` and the freeze are never declined for maturity.
+
 ## What not to review
 
 Generated files, and anything a command in `commands` in `.sdlc/config.json` already enforces. A

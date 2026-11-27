@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -23,6 +24,28 @@ func us129Catalogue() string {
 		fmt.Fprintf(&b, "%s\n  url %s\n  fix %s\n", e.code, e.code.URL(), e.fix)
 	}
 	return b.String()
+}
+
+// us129PromoteItem is what US-070 adds to a code the base had: SDLC-E0079's fix
+// names /sdlc:promote among the person's slash commands (AC-11, AC-15), and
+// TestAC12TheFixOfSDLCE0079SaysWhatAPersonDoesForEveryCommandTheCodeIsRaisedFor
+// holds that it does.
+var us129PromoteItem = regexp.MustCompile(`"/sdlc:promote"(?: for "sdlc promote")?, `)
+
+// us129WithoutPromote is the catalogue with that one item taken out of
+// SDLC-E0079's fix line, and nothing else: every other byte of the line, and of
+// every other code, is still held.
+func us129WithoutPromote(catalogue string) string {
+	lines := strings.SplitAfter(catalogue, "\n")
+	for i := 0; i+2 < len(lines); i++ {
+		if lines[i] != "SDLC-E0079\n" || !strings.HasPrefix(lines[i+2], "  fix ") {
+			continue
+		}
+		if loc := us129PromoteItem.FindStringIndex(lines[i+2]); loc != nil {
+			lines[i+2] = lines[i+2][:loc[0]] + lines[i+2][loc[1]:]
+		}
+	}
+	return strings.Join(lines, "")
 }
 
 func TestAC2EveryCodeItsFixAndItsPageAreWhatTheyWereAtTheBase(t *testing.T) {
@@ -40,6 +63,7 @@ func TestAC2EveryCodeItsFixAndItsPageAreWhatTheyWereAtTheBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	got = us129WithoutPromote(got)
 	want := strings.SplitAfter(string(raw), "\n")
 	have := strings.SplitAfter(got, "\n")
 	// A code registered after the base, at the catalogue's end, is not one the

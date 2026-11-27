@@ -10,6 +10,7 @@ package config
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,6 +87,42 @@ type Consolidate struct {
 // reviewed, and cannot be recovered.
 type Backlog struct {
 	Path string `json:"path"`
+	// DefaultMaturity is the maturity a story without one of its own is
+	// worked at (US-070 AC-1): production, unless a person chose lower. Left
+	// out where empty, so that a configuration written from a Config made
+	// without Default reads back rather than being refused for "".
+	DefaultMaturity MaturitySetting `json:"default_maturity,omitempty"`
+}
+
+// MaturitySetting is a maturity as the configuration holds one. It decodes
+// only as one of the three, and any other value is refused as a setting of
+// the wrong type is, naming the setting, the value and the three: read as any
+// string, a misspelt level would be a level the loop cannot rank.
+type MaturitySetting model.Maturity
+
+// UnmarshalJSON takes one of the three and refuses anything else.
+func (m *MaturitySetting) UnmarshalJSON(b []byte) error {
+	var s string
+	if err := json.Unmarshal(b, &s); err != nil {
+		// A number, true or false, a list or an object: refused as this
+		// setting of the wrong type, as a misspelt level is. Returned as
+		// decoding a string gave it, Parse called a valid file not valid JSON.
+		if typ, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+			return &json.UnmarshalTypeError{Value: typ.Value, Type: reflect.TypeFor[MaturitySetting]()}
+		}
+		return err
+	}
+	if !model.Maturity(s).Valid() {
+		return &json.UnmarshalTypeError{Value: strconv.Quote(s), Type: reflect.TypeFor[MaturitySetting]()}
+	}
+	*m = MaturitySetting(s)
+	return nil
+}
+
+// Maturity is backlog.default_maturity as the model reads it, production where
+// it is not set, which is how every story was worked before the setting.
+func (b Backlog) Maturity() model.Maturity {
+	return cmp.Or(model.Maturity(b.DefaultMaturity), model.MaturityProduction)
 }
 
 // Git describes the branching the project uses. The loop is trunk-only by
@@ -297,7 +334,7 @@ func gateHoursEntry(p *problems, key string, raw json.RawMessage) (float64, bool
 func Default() Config {
 	return Config{
 		Version:    FormatVersion,
-		Backlog:    Backlog{Path: "user_stories.json"},
+		Backlog:    Backlog{Path: "user_stories.json", DefaultMaturity: MaturitySetting(model.MaturityProduction)},
 		Git:        Git{TrunkBranch: "main"},
 		Commands:   map[string]string{},
 		Thresholds: Thresholds{CoverageMin: 80, MutationMin: 70},
@@ -455,6 +492,12 @@ func Parse(raw []byte) (Config, error) {
 		// A setting of the wrong type is valid JSON, and a JSON checker finds
 		// nothing wrong with it, so the message names the setting instead.
 		var typ *json.UnmarshalTypeError
+		if errors.As(err, &typ) && typ.Type == reflect.TypeFor[MaturitySetting]() && typ.Field == "" {
+			// encoding/json adds no field or offset to an error a type's own
+			// UnmarshalJSON returns, and backlog.default_maturity is the one
+			// setting of this type.
+			typ.Field, typ.Offset = "backlog.default_maturity", int64(max(0, bytes.Index(raw, []byte(`"default_maturity"`))))
+		}
 		if errors.As(err, &typ) && typ.Field != "" {
 			return Config{}, sdlcerr.New(sdlcerr.ConfigUnreadable,
 				File+" has a setting of the wrong type",
@@ -672,6 +715,9 @@ func unknownIn(v any, t reflect.Type, prefix string, unknown *[]string) {
 
 // kindOf says what a setting takes, in the words of JSON rather than Go.
 func kindOf(t reflect.Type) string {
+	if t == reflect.TypeFor[MaturitySetting]() {
+		return "one of " + model.MaturityNames()
+	}
 	switch t.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:

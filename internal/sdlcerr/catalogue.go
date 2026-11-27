@@ -231,7 +231,7 @@ var (
 	// the docs read; the CLI gives each command a fix of its own, with its
 	// slash command and the story it names.
 	PersonsCommandInClaudeCode = register("SDLC-E0079",
-		`a person types the command's slash command in Claude Code with the same arguments, "/sdlc:approve" for "sdlc approve" and likewise "/sdlc:unfreeze", "/sdlc:ack", "/sdlc:remap", "/sdlc:release", and "/sdlc:assign" for "sdlc staffing assign", or, in Claude Desktop, types "!" and the command with the same arguments at the prompt, as "!sdlc approve US-001", or runs the command in a terminal outside Claude Code, in a window they opened themselves; an assistant stops here and says what it would have run, and tries no other way of running it`)
+		`a person types the command's slash command in Claude Code with the same arguments, "/sdlc:approve" for "sdlc approve" and likewise "/sdlc:unfreeze", "/sdlc:ack", "/sdlc:remap", "/sdlc:release", "/sdlc:promote" for "sdlc promote", and "/sdlc:assign" for "sdlc staffing assign", or, in Claude Desktop, types "!" and the command with the same arguments at the prompt, as "!sdlc approve US-001", or runs the command in a terminal outside Claude Code, in a window they opened themselves; an assistant stops here and says what it would have run, and tries no other way of running it`)
 
 	ConflictMarkersAdded = register("SDLC-E0080",
 		`a person puts each file the message names right: they resolve the unresolved conflict in it, or take out the lines that are not one, commit, and run the commit gate or "sdlc stop" again; where the lines are meant to be there, a person lists the file in "paths.conflict_markers_intended" in .sdlc/config.json, in a commit to the trunk branch, because "sdlc stop" reads trunk's copy and not the story's, and then runs "sdlc stop" in the story's worktree again. An assistant hands the story to a person with "sdlc escalate" and stops: it does not resolve the conflict and does not edit that list`)
@@ -319,6 +319,12 @@ var (
 	// changed under it. The landing keeps SDLC-E0055 for its own run.
 	GateRunRefused = register("SDLC-E0095",
 		`read the file under .sdlc/stories/<ID>/ that the message names: it holds everything the commands printed. Where a command failed, the implementer puts the work right in the story's worktree and "sdlc gate implementation pass" is recorded again, which runs the commands again; each such refusal counts as a fail of the gate towards loop.max_rework_rounds. Where a command could not be started, wrote a file of the tree it ran on, or the story changed while it ran, or where SDLC_RUN_DIR was already set, nothing was recorded: a person puts the program, the shell or commands.<key> in .sdlc/config.json right, a command is made to write only under SDLC_RUN_DIR or a path git ignores, or SDLC_RUN_DIR is unset, and the gate is recorded again; the same refusal twice goes to a person with "sdlc escalate"`)
+	// PromoteRefused is "sdlc promote" refused for what it was asked to do: a
+	// story that is not done, a maturity not above the one the story was done at,
+	// or a word that is not a maturity (US-070 AC-11). A model's session is
+	// refused before this, with SDLC-E0079.
+	PromoteRefused = register("SDLC-E0096",
+		`promote raises a story that is done, in the backlog and with every gate of its record passed, to a maturity above the one it was done at, poc below mvp below production; the reason above says which of those it is not. Where it is the story, finish it first, or run promote in the checkout where it was worked; where it is the maturity, name one of poc, mvp and production above the story's own, as a person does with "/sdlc:promote <ID> <maturity>", or "sdlc promote <ID> <maturity>", the first typed in Claude Code and the second run in their own terminal. No command lowers a maturity, and a story done at production has nowhere left to go`)
 )
 
 // entry is one row of the catalogue.

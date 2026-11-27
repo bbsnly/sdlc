@@ -31,7 +31,7 @@ func RunWith(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 // a person in Claude Desktop has no terminal to run either.
 func typedCommand(name string) []string {
 	switch name {
-	case "approve", "unfreeze", "ack", "remap", "release", "init", "doctor":
+	case "approve", "unfreeze", "ack", "remap", "release", "promote", "init", "doctor":
 		return []string{name}
 	case "assign":
 		return []string{"staffing", "assign"}

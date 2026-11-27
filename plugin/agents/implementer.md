@@ -122,6 +122,21 @@ that cannot wait is closed with `--referred` and a reason; the command refuses i
 story changes. The reviewer who raised a finding and the verifier both judge your reason, and a
 decline whose reason does not hold comes back as a block.
 
+## Maturity
+
+Read the story's maturity from `sdlc status`, never from the backlog or a brief: the record holds
+it from the start, `poc`, `mvp` or `production`. At `poc` build the happy path and the cases the
+criteria name; at `mvp` also handle each failure ANALYSIS.md lists under `## Likely failures`, with
+a message that tells the user what to do next; at `production` build everything the criteria and
+the reviews ask. A finding that asks for more than the maturity calls for may be closed with
+`sdlc finding close <gate> <role> <F-n> --declined --reason "maturity: <level>"`, the reason exactly
+that, with the story's own level, and sdlc writes it to HARDENING.md. Never decline the floor for
+maturity: a criterion not met, a defect in what the story does, a security or data hole, a false
+statement, `thresholds.coverage_min` and the freeze hold at every maturity. At `poc` and `mvp`, mark
+the feature in the documentation a user reads with `Experimental (maturity: <level>)`, the story's
+own level, at the head of the feature's page, and leave the mark for the story that raises it to
+take out.
+
 ## Outputs
 
 Gate 4 stores the plan with `sdlc artifact write`. Do not create it with a file write: a gate's

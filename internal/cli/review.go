@@ -316,6 +316,8 @@ func runReviewAdd(cmd *cobra.Command, args []string, f reviewFlags) error {
 		for line := range strings.SplitSeq(saved.message, "\n") {
 			fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", line)
 		}
+	case saved.liftable != "":
+		fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", saved.liftable)
 	}
 	return nil
 }
@@ -384,7 +386,7 @@ func refuseOutOfTurn(s *store.Store, record *model.Record, gate model.Gate, name
 		return nil
 	}
 	arbiter := model.ArbiterName(role)
-	due, blocks, limit, setting := arbiterDue(s, record, reviewer)
+	due, blocks, limit, setting := arbiterDue(s, record, reviewer, false)
 	stands := arbiterStands(record, gate, role)
 	switch {
 	case isArbiter && !stands && !s.Config().Team.Enabled(reviewer.Role):
@@ -474,12 +476,27 @@ func reviewLimit(cfg config.Config, role string) (limit int, setting string) {
 // arbiterDue reports whether a reviewer's stopping blocks of its gate since a
 // person last answered have reached its limit, so that the gate goes to its
 // arbiter, with the count, the limit and the setting it came from. A disabled
-// role has no arbiter, and hands over at its reviewer's limit as before.
-func arbiterDue(s *store.Store, record *model.Record, reviewer model.Reviewer) (due bool, blocks, limit int, setting string) {
+// role has no arbiter, and hands over at its reviewer's limit as before. saving
+// is the save of the block that is the record's last review (stoppingBlocks).
+func arbiterDue(s *store.Store, record *model.Record, reviewer model.Reviewer, saving bool) (due bool, blocks, limit int, setting string) {
 	limit, setting = reviewLimit(s.Config(), reviewer.Role)
-	blocks = record.SinceDecision(model.EventReview, model.ReviewEvent(reviewer.Gate, reviewer.Role, model.VerdictBlock))
+	blocks = stoppingBlocks(record, reviewer, saving)
 	due = arbitrated(s, record, reviewer) && limit > 0 && blocks >= limit
 	return due, blocks, limit, setting
+}
+
+// stoppingBlocks is the reviewer's blocks of its gate since a person last
+// answered, less those lifted for maturity. Where saving, the block being saved
+// is left out too if a decline for maturity could still lift it: none of its
+// findings can be declined before it is saved, and counted, a block at poc
+// reached the arbiter before anyone could decline it (architect F-4). Once the
+// reviewer's next review is saved it counts, unless it has been lifted by then.
+func stoppingBlocks(record *model.Record, reviewer model.Reviewer, saving bool) int {
+	blocks := record.StoppingBlocksSinceDecision(reviewer.Gate, reviewer.Role)
+	if saving && len(record.Reviews) > 0 && record.LiftableForMaturity(record.Reviews[len(record.Reviews)-1]) {
+		blocks--
+	}
+	return blocks
 }
 
 // arbitrated reports whether a reviewer's blocks can send its gate to an
@@ -500,6 +517,9 @@ func arbiterStands(record *model.Record, gate model.Gate, role string) bool {
 // arbiter the gate went to, and what the person or the runbook is told.
 type savedReview struct {
 	handedOver, arbiter, message string
+	// liftable is what is said of a limit-th block a decline for maturity
+	// could still lift, which sends the gate nowhere yet (architect F-8).
+	liftable string
 }
 
 // saveReview saves the record with the review on it. A block that cannot stop
@@ -520,7 +540,7 @@ func saveReview(cmd *cobra.Command, s *store.Store, record *model.Record, review
 	}
 	gate := doc.Gate
 	if _, isArbiter := model.ArbiterOf(reviewer.Role); !isArbiter {
-		if due, blocks, limit, setting := arbiterDue(s, record, reviewer); due {
+		if due, blocks, limit, setting := arbiterDue(s, record, reviewer, true); due {
 			// One line a sentence: as one line of 600 characters it had to be
 			// read three times at the terminal (human-advocate F-17 of the
 			// design review).
@@ -537,15 +557,33 @@ func saveReview(cmd *cobra.Command, s *store.Store, record *model.Record, review
 		}
 	}
 	limit, setting := reviewLimit(s.Config(), reviewer.Role)
-	blocks := record.SinceDecision(model.EventReview,
-		model.ReviewEvent(gate, reviewer.Role, model.VerdictBlock))
+	blocks := stoppingBlocks(record, reviewer, true)
+	liftable := liftableAtLimit(s, record, reviewer, blocks, limit, setting)
 	message := fmt.Sprintf("%s has blocked %s %d times, and %s is %d, "+
 		"so the rework is not converging on what it asks for. The last note: %s",
 		reviewer.Role, gate, blocks, setting, limit, lastNote(note))
 	handedOver, err := handOverAt(cmd, s, record, doc, limitCount{
 		count: blocks, limit: limit, kind: model.KindReviewNotConverging, message: message, what: "the block",
 	})
-	return savedReview{handedOver: handedOver, message: message}, err
+	return savedReview{handedOver: handedOver, message: message, liftable: liftable}, err
+}
+
+// liftableAtLimit is what the save of a block says where the block, counted,
+// would reach the reviewer's limit and a decline for maturity could still lift
+// it: where the gate goes, or that a person is asked, unless every important
+// finding it lists is declined for the story's maturity. It is "" otherwise.
+func liftableAtLimit(s *store.Store, record *model.Record, reviewer model.Reviewer, blocks, limit int, setting string) string {
+	last := record.Reviews[len(record.Reviews)-1]
+	if limit <= 0 || blocks+1 < limit || !record.LiftableForMaturity(last) {
+		return ""
+	}
+	where := "the story is handed to a person"
+	if _, isArbiter := model.ArbiterOf(reviewer.Role); !isArbiter && arbitrated(s, record, reviewer) {
+		where = "the gate goes to " + model.ArbiterName(reviewer.Role)
+	}
+	return fmt.Sprintf("%s has blocked %s %d times, and %s is %d: %s unless every important finding this block lists "+
+		"is declined as %q, which lifts the block.", reviewer.Role, reviewer.Gate, blocks+1, setting, limit, where,
+		model.MaturityReason(record.MaturityLevel()))
 }
 
 func newReviewListCmd() *cobra.Command {
@@ -842,6 +880,10 @@ func requireReviews(ctx context.Context, rd *reading, id string, gate model.Gate
 			blocked, ruling = append(blocked, why), append(ruling, fix)
 		case latest.Subject != subject:
 			outstanding = append(outstanding, by+" reviewed something that has changed since"+back[r.Role])
+		case record.LiftedForMaturity(latest):
+			// Every important finding the block lists is declined for the story's
+			// maturity, so it stops nothing (AC-7). Asked after staleness: a block of
+			// work that has changed since is reviewed again, lifted or not.
 		case r.Stops(policy, latest.Verdict):
 			blocked = append(blocked, by+" blocked"+describeNote(latest.Note))
 		case blocking && latest.Verdict != model.VerdictApprove:

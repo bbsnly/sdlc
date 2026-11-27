@@ -19,6 +19,7 @@
 - [Two kinds of decision](#two-kinds-of-decision)
 - [Rework](#rework)
   - [The arbiter](#the-arbiter)
+- [Maturity](#maturity)
 - [The scout rule](#the-scout-rule)
 - [The review policy](#the-review-policy)
 - [Why approvals go stale](#why-approvals-go-stale)
@@ -89,6 +90,10 @@ A few words carry a fixed meaning on every page:
 - **The staffing** is, for one story, which of those agents it needs, and the
   model and effort each is asked for. It is not the plan, which says how the
   change is made and not who makes it.
+- **A maturity** is how hard the loop tests and reviews one story: `poc`,
+  `mvp` or `production`. It is not a gate, and not the phase in a project's
+  SDLC Contract. `production` says the story was tested in full, not that it is
+  deployed. [Maturity](#maturity) says what each one asks.
 
 ## A story from start to end
 
@@ -567,8 +572,15 @@ nothing you were asked. If you disagree with one, send the story back, as
 
 When a gate fails, the loop goes back and never around. There is no flag that
 skips a gate, and a pass cannot be recorded out of order. When a reviewer
-blocks, the only way past is the same reviewer looking again at revised work.
-Its new verdict replaces the old one.
+blocks, the way past is the same reviewer looking again at revised work, and
+its new verdict replaces the old one. The one exception is a story worked below
+`production`: at design_review and code_review, a block whose every important
+finding is declined as `maturity: <level>`, with the story's own level, stops
+nothing. That never lifts the verifier's block, security's on a story the
+analysis marked security-sensitive, or any block at tests_frozen. At
+code_review no agent judges such a decline afterwards, so you read each one in
+`sdlc log`, `sdlc status`, `sdlc trace` and the story's HARDENING.md.
+[Maturity](#maturity) says more.
 
 A failed gate is recorded as failed, with a note that says why. Recording a
 gate again, as passed or as failed, reopens every gate after it. Each has to be
@@ -634,6 +646,54 @@ story to you as before.
 > `sdlc` cannot see that the arbiter really was a fresh agent. It records the
 > review under the arbiter's name, and [`sdlc trace`](commands.md#sdlc-trace)
 > shows afterwards which agents ran.
+
+## Maturity
+
+A story is worked at one maturity, which says how hard the loop tests and
+reviews it:
+
+| Maturity | What the work proves |
+| --- | --- |
+| `poc` | the happy path, and the cases the criteria name |
+| `mvp` | that too, and each failure the analysis lists under `## Likely failures`, with a message that tells the user what to do next |
+| `production` | everything: every agent works as this page describes |
+
+A story sets its own with `maturity` in the backlog; one that sets none is
+worked at [`backlog.default_maturity`](configuration.md#backlogdefault_maturity),
+which is `production` unless you choose lower. The maturity is fixed when
+`sdlc start` begins the story, and kept in its record: until then the backlog
+and the configuration are yours to change, and an edit after the start waits
+for the story's next start. `sdlc status`, `sdlc staffing show` and
+`sdlc trace` say which maturity a story is worked at.
+
+A reviewer still lists a finding that asks for more than the maturity calls
+for. The implementer may decline it with the reason `maturity: <level>`,
+exactly that, with the story's own level, and `sdlc` writes it to
+`.sdlc/stories/<ID>/HARDENING.md`, which no agent can write while a story is
+being worked on. At design_review and code_review a block whose every
+important finding is declined so stops nothing, and is not a round that failed
+to converge. The verifier's block, security's on a security-sensitive story
+and a block at tests_frozen are never lifted that way. Since a decline for
+maturity never lifts a block at tests_frozen, the test reviewer does not raise
+a finding beyond the story's maturity. A decline for any other reason, or for
+a level the story is not worked at, is an ordinary decline.
+
+The floor holds at every maturity: a criterion not met, a defect in what the
+story does, a security or data hole, a false statement,
+`thresholds.coverage_min` and the freeze are never declined for maturity.
+
+Below `production` the implementer marks the feature at the head of its page
+in your documentation with the phrase `Experimental (maturity: <level>)`, as
+`Experimental (maturity: poc)`, and the code reviewer blocks a change that
+leaves it out.
+
+When a story is done, `sdlc status` lists it if it is below `production`, with
+the entries of its HARDENING.md. You raise it with `/sdlc:promote <ID> <maturity>`,
+or `sdlc promote <ID> <maturity>` in your own terminal: the story goes back to
+`ready` at the higher maturity, its record is kept under
+`.sdlc/stories/<ID>/<level>/`, which `sdlc log` and `sdlc trace` still read, and
+the next Gate 2 turns the entries of HARDENING.md into proposed criteria for
+you to decide. No command lowers a maturity.
 
 ## The scout rule
 

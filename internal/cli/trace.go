@@ -15,7 +15,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/bbsnly/sdlc/internal/fsx"
 	"github.com/bbsnly/sdlc/internal/model"
 	"github.com/bbsnly/sdlc/internal/sdlcerr"
 	"github.com/bbsnly/sdlc/internal/shellpolicy"
@@ -166,6 +165,11 @@ type storyTrace struct {
 	// last pass, from the record and apart from the test runs the trace
 	// counts, so that it is there for a story with no trace too.
 	ImplementationCommands *gateCommands `json:"implementation_commands,omitempty"`
+	// The maturity figures of the record traced, and of each earlier one sdlc
+	// promote kept, lowest level first (US-070 AC-12). A list and not more rows
+	// keeps one row of --all to a story (architect F-1).
+	maturityFigures
+	Earlier []earlierRecord `json:"earlier,omitempty"`
 
 	// What the text says besides: the title, the runs that ended and left no
 	// measurement, the runs and turns recorded without their counts, and the
@@ -209,8 +213,7 @@ func traceOne(cmd *cobra.Command, id string) error {
 	}
 	// The id becomes a path, so it is checked before anything is read
 	// (THREATS E4).
-	dir, err := s.StoryDir(id)
-	if err != nil {
+	if _, err := s.StoryDir(id); err != nil {
 		return err
 	}
 	b, err := s.Backlog()
@@ -223,21 +226,25 @@ func traceOne(cmd *cobra.Command, id string) error {
 			"sdlc trace reads the record of a story the backlog holds").
 			WithFix(`"sdlc story list" shows the stories, and a story has a record once it has been started`)
 	}
-	if !fsx.Exists(filepath.Join(dir, model.RecordFile)) {
+	// A story promote raised and nobody has started again is traced from the
+	// record it kept, with the trace kept beside it.
+	latest, kept, err := tracedRecords(cmd, s, id)
+	if err != nil {
+		return err
+	}
+	if latest == nil {
 		return sdlcerr.New(sdlcerr.StoryNotFound,
 			id+" is in the backlog but has not been started, so it has no record to trace",
 			"a story's record is made when it is started").
 			WithFix(`"sdlc story list" shows each story's status, and a story has a record once it has been started`)
 	}
-	record, err := s.Record(id)
-	if err != nil {
-		return err
-	}
-	reading, traced, err := readTrace(dir, id)
+	record := latest.Record
+	reading, traced, err := readTrace(latest.Dir, id)
 	if err != nil {
 		return err
 	}
 	st := storyReport(id, replayOf(record, traced), record, reading, traced)
+	st.Earlier = earlierOf(cmd, id, kept, latest)
 	st.title = story.Title
 	if wantJSON(cmd) {
 		return emitJSON(cmd.OutOrStdout(), st)
@@ -259,8 +266,19 @@ func readTrace(dir, id string) (trace.Reading, bool, error) {
 	return trace.Reading{}, false, sdlcerr.New(sdlcerr.StateUnreadable,
 		"the trace of "+id+" could not be read",
 		"it is there, and it is not one regular file sdlc can read").
-		WithFix("check that .sdlc/stories/" + id + "/" + model.TraceFile + " is one regular file you can read, " +
+		WithFix("check that " + traceShown(dir, id) + " is one regular file you can read, " +
 			"not a directory, a link or a named pipe; sdlc only ever appends to it").WithCause(err)
+}
+
+// traceShown is the trace in dir by its slash path from the project's root.
+// It is named from dir and not the id alone: a promoted story's trace is kept
+// in its level's directory, and the id named the story's own, a file that was
+// not the broken one.
+func traceShown(dir, id string) string {
+	if level := filepath.Base(dir); level != id {
+		return ".sdlc/stories/" + id + "/" + level + "/" + model.TraceFile
+	}
+	return storyRelative(id, model.TraceFile)
 }
 
 // storyReport is a story's figures, from its record and its trace.
@@ -278,6 +296,7 @@ func storyReport(id string, rp *replay, record *model.Record, reading trace.Read
 		st.TruncatedAt = &reading.TruncatedAt
 	}
 	st.ImplementationCommands = gateCommandsOf(record)
+	st.maturityFigures = maturityOf(record)
 	// A gate's rest is the time in it that nothing the record holds accounts
 	// for, and is given whether or not the story was traced. The story's own
 	// rest is left out where its subagents' time is not recorded (AC-21).
@@ -647,6 +666,7 @@ func writeStoryTrace(w io.Writer, st storyTrace) error {
 		writeGateCommands(p, st)
 	}
 	writeReviews(p, st.Reviews)
+	writeMaturity(p, st)
 	return p.err
 }
 
@@ -844,6 +864,8 @@ type allTraceRow struct {
 	DiffLines         *float64       `json:"diff_lines"`
 	SkippedLines      int            `json:"skipped_lines"`
 	Truncated         bool           `json:"truncated"`
+	maturityFigures
+	Earlier []earlierRecord `json:"earlier,omitempty"`
 }
 
 type allTrace struct {
@@ -889,14 +911,14 @@ func traceAll(cmd *cobra.Command) error {
 // that cannot be read leaves the row with what the record holds, and says so
 // on stderr: one bad file does not take every other story's row with it.
 func allRowOf(cmd *cobra.Command, s *store.Store, id string) (allTraceRow, bool, error) {
-	dir, err := s.StoryDir(id)
-	if err != nil || !fsx.Exists(filepath.Join(dir, model.RecordFile)) {
+	if _, err := s.StoryDir(id); err != nil {
 		return allTraceRow{}, false, nil //nolint:nilerr // a backlog id that is no directory has no record to show
 	}
-	record, err := s.Record(id)
-	if err != nil {
+	latest, kept, err := tracedRecords(cmd, s, id)
+	if err != nil || latest == nil {
 		return allTraceRow{}, false, err
 	}
+	record, dir := latest.Record, latest.Dir
 	reading, traced, err := readTrace(dir, id)
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "sdlc: the trace of %s could not be read, so its row shows only what its "+
@@ -909,6 +931,7 @@ func allRowOf(cmd *cobra.Command, s *store.Store, id string) (allTraceRow, bool,
 		Story: id, Start: trace.Stamp(rp.whole.from), Wall: st.Total.Wall, Agents: st.Total.Agents, Person: st.Total.Person,
 		Escalations: map[string]int{}, ReviewRounds: map[string]int{}, FirstPass: firstPass(record, rp.ended),
 		FailedAfterCommit: failedAfterCommit(rp), SkippedLines: st.SkippedLines, Truncated: st.Truncated,
+		maturityFigures: st.maturityFigures, Earlier: earlierOf(cmd, id, kept, latest),
 	}
 	if rp.ended {
 		end := trace.Stamp(rp.whole.to)

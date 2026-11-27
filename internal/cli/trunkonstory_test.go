@@ -62,6 +62,12 @@ var tsRecordKeysBefore = []string{
 	"approvals", "reviews", "security_sensitive", "flags", "metrics", "spend", "staffing",
 }
 
+// tsRecordKeysUS070 are the keys US-070 adds to a record after this story's
+// fix: the maturity the story is worked at, written at its start, and the test
+// rows its first freeze held. Neither is evidence of whose commits are whose, so
+// they are not the field these tests tamper with or drop.
+var tsRecordKeysUS070 = []string{"maturity", "frozen_test_rows"}
+
 // tsStory is a story in its worktree that has passed every gate before the
 // commit with nothing committed: the commit gate has still to run.
 type tsStory struct{ main, wt, cut string }
@@ -627,7 +633,7 @@ func tsStripped(t *testing.T, main string, how func(value any) (any, bool)) int 
 	record := lxRecord(t, main)
 	touched := 0
 	for key, value := range record {
-		if slices.Contains(tsRecordKeysBefore, key) {
+		if slices.Contains(tsRecordKeysBefore, key) || slices.Contains(tsRecordKeysUS070, key) {
 			continue
 		}
 		touched++

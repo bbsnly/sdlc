@@ -393,6 +393,13 @@ func (s *Store) readBacklog() ([]byte, *model.Backlog, error) {
 				"the story "+quote(story.ID)+" has the status "+quote(string(story.Status)),
 				"a status is one of "+strings.Join(known, ", ")+", and a story with any other "+
 					"is one the loop would never pick")
+		case story.Maturity != "" && !story.Maturity.Valid():
+			// Read as production it would be worked harder than meant, and read
+			// as anything else it would lower a bar nobody chose to lower (D-4).
+			return nil, nil, sdlcerr.New(sdlcerr.BacklogUnreadable,
+				"the story "+quote(story.ID)+" has the maturity "+quote(string(story.Maturity))+", which is not one of "+model.MaturityNames(),
+				"a maturity is one of those three, or left out for backlog.default_maturity, "+
+					"and the loop cannot tell how hard to work a story with any other")
 		}
 		if err := CheckID(story.ID); err != nil {
 			return nil, nil, err
@@ -456,8 +463,8 @@ func (s *Store) SetStoryStatus(id string, status model.Status) error {
 
 	path := s.BacklogPath()
 	edited, ok := editStory(raw, id,
-		change{"status", jsonString(string(status))},
-		change{"updated", jsonString(model.Timestamp(s.now()))})
+		change{keyStatus, jsonString(string(status))},
+		change{keyUpdated, jsonString(model.Timestamp(s.now()))})
 	if !ok {
 		return sdlcerr.New(sdlcerr.BacklogUnreadable,
 			relative(s.root, path)+" could not be edited in place",

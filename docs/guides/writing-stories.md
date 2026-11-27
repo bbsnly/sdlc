@@ -192,6 +192,7 @@ that away. You may change which tiers and which paths wait with
 | `depends_on` | no | the ids of the stories that must be `done` before this one starts |
 | `as_a`, `i_want`, `so_that` | no | the user-story sentence: who it is for, what they want, and why |
 | `risk_tier` | no | `low`, `medium` or `high`; a `high` story waits for you before its commit, and a story of any tier waits where its change touches a path `pre_commit_pause_paths` lists |
+| `maturity` | no | `poc`, `mvp` or `production`: how far the story is built, which the reviewers hold it to; without it, [`backlog.default_maturity`](../configuration.md#backlogdefault_maturity) applies, and that is `production` unless you set it. [Maturity](../the-loop.md#maturity) says what each asks for |
 | `non_goals` | no | what is out of scope on purpose |
 | `notes` | no | anything else worth saying |
 | `decisions` | no | choices a person has made about the story, each with `at`, `by` and `text` |
@@ -334,9 +335,16 @@ The backlog is yours to edit, by hand, between stories. Add a story, reword
 one, or change the order whenever nothing is running.
 
 `sdlc` writes to the file too, and only a little. As a story moves along, it
-changes that story's `status` and sets its `updated` time. It leaves everything
-else exactly as you wrote it: the order of the keys, the indentation, and any
-field of your own.
+changes that story's `status` and sets its `updated` time, and
+[`sdlc promote`](../commands.md#sdlc-promote-id-maturity) sets its `maturity`.
+It leaves everything else exactly as you wrote it: the order of the keys, the
+indentation, and any field of your own.
+
+A story's maturity is read once, when its first gate begins, and kept on its
+record. Changing it in the backlog while the story runs changes nothing. To
+work a finished story again at a higher maturity, type
+`/sdlc:promote <ID> <maturity>`, or run `sdlc promote <ID> <maturity>` in your
+own terminal.
 
 While a story is running, leave its entry alone. The hook
 [refuses an agent](../enforcement.md#backlog-is-not-edited) that tries to write
@@ -348,7 +356,8 @@ story only when the loop has handed it back to you with a question.
 Every command reads the backlog, so a mistake in it stops them all until you
 fix it. `sdlc` insists on three things: the file is valid JSON, every story has
 an `id`, a `title` and a `status` it knows, and each id is made of letters,
-digits, dots, dashes and underscores, starting with a letter or a digit. When
+digits, dots, dashes and underscores, starting with a letter or a digit. A
+`maturity`, where a story has one, is also checked. When
 one of those is broken, the refusal names the story:
 
 ```text

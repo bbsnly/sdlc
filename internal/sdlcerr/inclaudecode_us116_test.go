@@ -44,7 +44,7 @@ func commandsNamedIn(text string) []string {
 	return named
 }
 
-func TestAC12TheFixOfSDLCE0079SaysWhatAPersonDoesForExactlyTheSixCommandsTheCodeIsRaisedFor(t *testing.T) {
+func TestAC12TheFixOfSDLCE0079SaysWhatAPersonDoesForEveryCommandTheCodeIsRaisedFor(t *testing.T) {
 	fix := fixFor(registered(inClaudeCodeID))
 	if fix == "" {
 		t.Fatalf("the catalogue has no %s", inClaudeCodeID)
@@ -81,7 +81,7 @@ func TestAC12TheFixOfSDLCE0079SaysWhatAPersonDoesForExactlyTheSixCommandsTheCode
 	}
 }
 
-func TestAC7TheSectionOfSDLCE0079IsLiveAndNamesExactlyTheSixCommandsTheCodeIsRaisedFor(t *testing.T) {
+func TestAC7TheSectionOfSDLCE0079IsLiveAndNamesEveryCommandTheCodeIsRaisedFor(t *testing.T) {
 	body, ok := documentedCodes(t)[inClaudeCodeID]
 	if !ok || isRetired(body) {
 		t.Fatalf("%s has no live `### %s` section in %s", inClaudeCodeID, inClaudeCodeID, troubleshootingPath)

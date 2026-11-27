@@ -912,7 +912,7 @@ func namesClaudePackage(word string) bool {
 
 // personsCommands are the person's decisions, as their slash commands are
 // named.
-var personsCommands = []string{"approve", "unfreeze", "ack", "remap", "release", "assign"}
+var personsCommands = []string{"approve", "unfreeze", "ack", "remap", "release", "assign", "promote"}
 
 // namesAPersonsCommand reports whether text holds one of a person's slash
 // commands: a `/` that starts a word, any plugin's name and a colon or none,

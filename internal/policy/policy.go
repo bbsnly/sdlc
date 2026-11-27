@@ -278,15 +278,30 @@ var Rules = []Rule{
 		// written from its record by `sdlc decide` alone, and a model that
 		// could edit the file could unmake a decision it made (US-131 T-4).
 		// shellpolicy's decisionsFinding says the same of a shell command.
+		// A story's HARDENING.md is held by the same rule, with a route of its own:
+		// it is written from the records by sdlc finding close, and an entry the
+		// assistant could write or take out would decide what a person is told was
+		// declined for the story's maturity (US-070 T-2).
 		ID: "decisions-are-written-by-the-tool",
 		Route: "record a decision with `sdlc decide <ID> --question ... --option ... --option ... --chosen ... " +
 			"--reason ... --by <role>`, which writes this file again from the story's record",
 		check: func(r Request) string {
+			if pathrules.SameName(fileAt(r.Path), model.HardeningFile) {
+				return r.Path + " lists the findings declined for the story's maturity, written from its gate records " +
+					"by sdlc finding close, and an entry the assistant can write is not a record of a decline"
+			}
 			if !pathrules.SameName(fileAt(r.Path), model.DecisionsFile) {
 				return ""
 			}
 			return r.Path + " is the loop's record of the decisions it made, written from the story's gate record " +
 				"by sdlc decide, and a decision the assistant can rewrite is not a record of one"
+		},
+		routeFor: func(r Request) string {
+			if pathrules.SameName(fileAt(r.Path), model.HardeningFile) {
+				return "decline the finding with `sdlc finding close <gate> <role> <F-n> --declined --reason \"maturity: <level>\"`, " +
+					"which writes this file again from the story's records"
+			}
+			return ""
 		},
 	},
 	{
@@ -403,11 +418,25 @@ var Rules = []Rule{
 		Route: "record outcomes with `sdlc gate <name> pass|fail --note \"...\"`; " +
 			"the record is the loop's memory and every later gate reads it",
 		check: func(r Request) string {
+			// The record sdlc promote kept, everything kept beside it and the bare
+			// directory too (security F-7): rewritten, it would change what the log
+			// and the trace say the story was done with (US-070 T-3).
+			if keptRecordPath(r.Path) {
+				return r.Path + " is part of an earlier iteration's record, which sdlc promote kept when it raised " +
+					"the story's maturity, and a record the assistant can rewrite is not a record"
+			}
 			if !pathrules.SameName(fileAt(r.Path), model.RecordFile) {
 				return ""
 			}
 			return model.RecordFile + " is the loop's record of what happened, and a " +
 				"record the assistant can edit is not a record"
+		},
+		routeFor: func(r Request) string {
+			if keptRecordPath(r.Path) {
+				return "leave it as it is: sdlc promote kept it, sdlc log and sdlc trace read it, and nothing else " +
+					"writes there; put anything you want kept in your hand-back"
+			}
+			return ""
 		},
 	},
 	{
@@ -566,6 +595,19 @@ func fileAt(path string) string {
 		return ""
 	}
 	return rest
+}
+
+// keptRecordPath reports whether a path is a level's directory inside a story's
+// own, or anything under one, in any spelling the disk folds to that name.
+func keptRecordPath(path string) bool {
+	_, rest := storySplit(path)
+	first, _, _ := strings.Cut(rest, "/")
+	for _, level := range model.Maturities {
+		if first != "" && pathrules.SameName(first, string(level)) {
+			return true
+		}
+	}
+	return false
 }
 
 // plainStory reports whether a story's name, as a path spells it, is one a

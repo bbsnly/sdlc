@@ -151,11 +151,14 @@ func staffed(record *model.Record) bool {
 	return record.Staffing != nil && record.Staffing.At != ""
 }
 
-func noStaffing(id string, team config.Team) error {
+func noStaffing(id string, team config.Team, level model.Maturity) error {
+	// The maturity is said here because the project manager reads it from
+	// staffing show, which cannot succeed before its first staffing (D-7).
 	why := "the project manager has not said who this story needs"
 	if off := disabledAgents(team); len(off) > 0 {
 		why += "; disabled in team.agents, and so needing no row: " + strings.Join(off, ", ")
 	}
+	why += "; the story is worked at maturity " + string(level)
 	return sdlcerr.New(sdlcerr.StaffingNone, "no staffing is recorded for "+id, why)
 }
 
@@ -428,7 +431,7 @@ func staffTheGate(ctx context.Context, rd *reading, id string, gate model.Gate, 
 	switch {
 	case !staffed(record):
 		if gate == model.GateAnalysis {
-			return noStaffing(id, team)
+			return noStaffing(id, team, record.MaturityLevel())
 		}
 	case gate == model.GateCodeReview || gate == model.GateCommit:
 		back, err := broughtBack(ctx, rd, record)
@@ -506,6 +509,7 @@ type staffingPayload struct {
 	OK         bool              `json:"ok"`
 	Story      string            `json:"story"`
 	Gate       string            `json:"gate"`
+	Maturity   string            `json:"maturity"`
 	Agents     []staffedInfo     `json:"agents"`
 	AtGate     []atGateInfo      `json:"at_gate"`
 	Amendments []model.Amendment `json:"amendments"`
@@ -584,14 +588,14 @@ func runStaffingShow(cmd *cobra.Command, storyID, gateName string) error {
 	}
 	team := s.Config().Team
 	if team.StaffingOn() && !staffed(record) {
-		return noStaffing(id, team)
+		return noStaffing(id, team, record.MaturityLevel())
 	}
 	if gateName == "" {
 		gate, _ = record.NextGate()
 	}
 
-	payload := staffingPayload{OK: true, Story: id, Gate: string(gate), Agents: []staffedInfo{}, AtGate: []atGateInfo{},
-		Amendments: []model.Amendment{}, Disabled: disabledAgents(team), ByHand: byHand(team, gate)}
+	payload := staffingPayload{OK: true, Story: id, Gate: string(gate), Maturity: string(record.MaturityLevel()),
+		Agents: []staffedInfo{}, AtGate: []atGateInfo{}, Amendments: []model.Amendment{}, Disabled: disabledAgents(team), ByHand: byHand(team, gate)}
 	if team.StaffingOn() {
 		payload.Agents = staffingInfos(record)
 		payload.Amendments = append(payload.Amendments, record.Staffing.Amendments...)
@@ -655,7 +659,7 @@ func staffedAtGate(ctx context.Context, s *store.Store, record *model.Record, ga
 // block that reached its limit, and while the arbiter's review stands. It is
 // the rule review add refuses the reviewer by (refuseOutOfTurn).
 func gone(s *store.Store, record *model.Record, r model.Reviewer) bool {
-	due, _, _, _ := arbiterDue(s, record, r)
+	due, _, _, _ := arbiterDue(s, record, r, false)
 	return due || arbiterStands(record, r.Gate, r.Role)
 }
 
@@ -673,7 +677,7 @@ func printStaffing(w io.Writer, team config.Team, p staffingPayload) {
 	if p.Gate != "" {
 		where = "at " + p.Gate
 	}
-	fmt.Fprintf(w, "%s  staffing, %s\n\n", p.Story, where)
+	fmt.Fprintf(w, "%s  staffing, %s\n  maturity  %s\n\n", p.Story, where, p.Maturity)
 	if len(p.Disabled) > 0 || p.ByHand != "" {
 		sayTeam(w, team, p.Disabled)
 		sayByHand(w, team, model.Gate(p.Gate))
@@ -979,7 +983,7 @@ func runStaffingAmend(cmd *cobra.Command, agent string, f amendFlags) error {
 		return notStaffable(team, agent)
 	}
 	if !staffed(record) {
-		return noStaffing(id, team)
+		return noStaffing(id, team, record.MaturityLevel())
 	}
 	change, err := amendRow(cmd, s, record, agent, f)
 	if err != nil {

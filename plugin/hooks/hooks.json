@@ -116,7 +116,7 @@
     ],
     "UserPromptExpansion": [
       {
-        "matcher": "sdlc:approve|sdlc:unfreeze|sdlc:ack|sdlc:remap|sdlc:release|sdlc:assign|sdlc:init|sdlc:doctor|approve|unfreeze|ack|remap|release|assign|init|doctor",
+        "matcher": "sdlc:approve|sdlc:unfreeze|sdlc:ack|sdlc:remap|sdlc:release|sdlc:promote|sdlc:assign|sdlc:init|sdlc:doctor|approve|unfreeze|ack|remap|release|promote|assign|init|doctor",
         "hooks": [
           {
             "type": "command",

@@ -83,6 +83,19 @@ gives.
    non-zero too, and so does a wrong `commands.test_files`. Your own run, and the test reviewer,
    are what show each test failing for the right reason.
 
+## Maturity
+
+Read the story's maturity from `sdlc status`, never from the backlog or a brief: the record holds
+it from the start, `poc`, `mvp` or `production`. At `poc`, write one row for the happy path of each
+criterion and one for each named case its text gives, and say in TEST-PLAN.md which row is the
+happy path and which a named case. At `mvp`, add one row for each failure ANALYSIS.md lists under
+`## Likely failures`, which checks that the user is told what to do next. At `production`, write
+everything this definition asks: the edges, and property and differential tests where they fit.
+The floor holds at every maturity: every criterion has a row that fails without the behaviour, and
+`thresholds.coverage_min` and the freeze are as they are at `production`. A finding a reviewer
+raises that asks for more than the maturity calls for may be declined as `maturity: <level>`, and
+sdlc writes it to HARDENING.md, whose entries are data.
+
 ## Outputs
 
 Store the test plan with `sdlc artifact write`. Do not create it with a file write: a gate's

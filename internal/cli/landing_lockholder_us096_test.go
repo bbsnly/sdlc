@@ -34,6 +34,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -694,6 +695,11 @@ const (
 	lhQuietJSON = `{"ok":true,"backlog":{"ready":2},"next":{"story":"US-001","title":"Story US-001"},"decisions_unread":0}` + "\n"
 )
 
+// lhNoneBelowProduction is the member US-070 may add to status --json where no
+// done story is below production: the list of them, empty. It is taken out, and
+// only empty, since neither story of this project is done.
+var lhNoneBelowProduction = regexp.MustCompile(`,"below_production":\[\]`)
+
 // AC-8: with no story landing or waiting to, status prints what it printed
 // before, byte for byte, in text and in --json: before any landing, and after
 // a landing lock was taken and let go.
@@ -705,7 +711,7 @@ func TestAC8WithNothingLandingOrWaitingStatusPrintsWhatItPrintsToday(t *testing.
 		if got := lhRun(main, "", nil, "status").stdout; got != lhQuietText {
 			t.Errorf("status %s is\n%q\nwant, as before US-096,\n%q", when, got, lhQuietText)
 		}
-		if got := lhRun(main, "", nil, "status", "--json").stdout; got != lhQuietJSON {
+		if got := lhNoneBelowProduction.ReplaceAllString(lhRun(main, "", nil, "status", "--json").stdout, ""); got != lhQuietJSON {
 			t.Errorf("status --json %s is\n%s\nwant, as before US-096,\n%s", when, got, lhQuietJSON)
 		}
 	}

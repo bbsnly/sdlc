@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -94,6 +95,11 @@ type freezer struct {
 	judged            map[string]string
 	fellBack          bool
 	files             []string
+	// newer is the first pass's new and changed test files, and newerKnown
+	// whether git could say which they are: the record counts its frozen test
+	// rows from them rather than asking git a second time.
+	newer      []string
+	newerKnown bool
 	// keys is the commands the first pass ran, as a refusal names them.
 	keys string
 }
@@ -327,6 +333,29 @@ func (f *freezer) refuseOrExtend(id string, lock *model.Lock) error {
 	return refusal
 }
 
+// frozenTestRows is how many of the files a first freeze holds are new or
+// changed since the story's cut or base (D-6): trunk's own test files are frozen
+// too, and counting them, every story of a project reported the same number. It
+// is nil where git cannot say, which trace shows as not recorded.
+func frozenTestRows(ctx context.Context, s *store.Store, record *model.Record, files []string) *int {
+	touched, ok := touchedSince(ctx, s.Root(), cmp.Or(record.Cut, record.Base))
+	if !ok {
+		return nil
+	}
+	return countHeld(touched, files)
+}
+
+// countHeld is how many of files are among touched.
+func countHeld(touched, files []string) *int {
+	n := 0
+	for _, name := range files {
+		if slices.Contains(touched, name) {
+			n++
+		}
+	}
+	return &n
+}
+
 // sayFrozen puts a freeze on the record and reports it: the files it holds,
 // and, when it was extended rather than taken, the ones just added to it.
 func (f *freezer) sayFrozen(id string, files, added []string) error {
@@ -338,17 +367,8 @@ func (f *freezer) sayFrozen(id string, files, added []string) error {
 	record, err := s.Record(id)
 	if err == nil {
 		record.Append("freeze", message+f.passedNote(), s.Now())
-		// A first freeze puts its narrow run on the record, and one that ran
-		// none takes an earlier one off.
 		if len(added) == 0 {
-			record.FreezeRun = f.ran
-		}
-		// A freeze taken, and not one added to: it holds every test file
-		// there is, so the story's list of its own commits starts again, in
-		// the save that says so, unless it was the stop that lifted the last
-		// one (restartForks).
-		if len(added) == 0 {
-			restartForks(cmd.Context(), s, id, record)
+			f.firstFreeze(id, record, files)
 		}
 		err = s.SaveRecord(record)
 	}
@@ -378,6 +398,28 @@ func (f *freezer) sayFrozen(id string, files, added []string) error {
 			ran.Name, over, ran.Exit, f.ranLog)
 	}
 	return nil
+}
+
+// firstFreeze is what a freeze taken, and not one added to, puts on the record
+// before it is saved.
+func (f *freezer) firstFreeze(id string, record *model.Record, files []string) {
+	// It puts its narrow run on the record, and one that ran none takes an
+	// earlier one off.
+	record.FreezeRun = f.ran
+	// It holds every test file there is, so the story's list of its own
+	// commits starts again, in the save that says so, unless it was the stop
+	// that lifted the last one (restartForks).
+	restartForks(f.cmd.Context(), f.s, id, record)
+	if record.FrozenTestRows != nil {
+		return
+	}
+	if !f.passed {
+		record.FrozenTestRows = frozenTestRows(f.cmd.Context(), f.s, record, files)
+		return
+	}
+	if f.newerKnown {
+		record.FrozenTestRows = countHeld(f.newer, files)
+	}
 }
 
 // passedNote is what the record says of a check that ran, apart from the

@@ -357,6 +357,25 @@ func stfWithoutGateRuns(transcript string) string {
 	return stfLandedOnResult.ReplaceAllString(transcript, "")
 }
 
+// stfMaturityKey is a JSON key of what US-070 adds: the story's maturity on the
+// record, in status, the staffing and the trace, the frozen test rows the first
+// freeze records, the findings declined for maturity, and the done stories below
+// production that status lists. stfMaturityLine is the line status and the
+// staffing print of the maturity, with the blank line before it where it is a
+// block of its own.
+var (
+	stfMaturityKey  = regexp.MustCompile(`"(maturity|frozen_test_rows|maturity_declines|below_production)":\s*`)
+	stfMaturityLine = regexp.MustCompile(`(?m)(^\n)?^  maturity  (poc|mvp|production)\n`)
+)
+
+// stfWithoutMaturity is a transcript with what US-070 adds taken out: this test
+// is about the staffing, and us070_test.go holds what the maturity prints. The
+// walk's story is worked at production, so nothing else of US-070's is in it: no
+// HARDENING.md, no decline for maturity and no story below production.
+func stfWithoutMaturity(transcript string) string {
+	return stfMaturityLine.ReplaceAllString(stfWithoutKeys(transcript, stfMaturityKey), "")
+}
+
 // stfWithoutKeys is transcript with every value under a key that key matches
 // taken out, with the comma that joined it to its object.
 func stfWithoutKeys(transcript string, key *regexp.Regexp) string {
@@ -455,8 +474,8 @@ func TestAC2WithEveryDefaultEveryCommandPrintsWhatTheStaffingPrintedBeforeTheSto
 			if err != nil {
 				t.Fatalf("the output the tool printed before the story is not there to compare with: %v", err)
 			}
-			got := stfWithoutGateRuns(stfWithoutCommitPause(stfWithoutReviewPolicy(stfWithoutFindings(stfWithoutConfigComments(t, stfOffWalk(t, form.json, form.noTeam))))))
-			wanted := stfWithoutGateRuns(stfWithoutCommitPause(stfWithoutReviewPolicy(stfWithoutFindings(stfWithoutConfigComments(t, string(want))))))
+			got := stfWithoutMaturity(stfWithoutGateRuns(stfWithoutCommitPause(stfWithoutReviewPolicy(stfWithoutFindings(stfWithoutConfigComments(t, stfOffWalk(t, form.json, form.noTeam)))))))
+			wanted := stfWithoutMaturity(stfWithoutGateRuns(stfWithoutCommitPause(stfWithoutReviewPolicy(stfWithoutFindings(stfWithoutConfigComments(t, string(want)))))))
 			if got == wanted {
 				return
 			}

@@ -30,6 +30,7 @@ Commands only a person runs:
 - [`sdlc unfreeze`](#sdlc-unfreeze)
 - [`sdlc ack`](#sdlc-ack)
 - [`sdlc release`](#sdlc-release)
+- [`sdlc promote ID MATURITY`](#sdlc-promote-id-maturity)
 - [`sdlc remap STORY`](#sdlc-remap-story)
 - [`sdlc staffing assign AGENT`](#sdlc-staffing-assign-agent)
 
@@ -82,7 +83,7 @@ something is not working, and [`sdlc status`](#sdlc-status) whenever you want
 to know where a story has got to.
 
 **Commands only a person runs.** Each of these is a decision the loop must not
-make for itself, so an agent is refused all six:
+make for itself, so an agent is refused all seven:
 
 | Command | In Claude Code | You run it when |
 | --- | --- | --- |
@@ -90,6 +91,7 @@ make for itself, so an agent is refused all six:
 | [`sdlc unfreeze`](#sdlc-unfreeze) | `/sdlc:unfreeze` | a frozen test is wrong |
 | [`sdlc ack`](#sdlc-ack) | `/sdlc:ack` | you have read what landed on trunk |
 | [`sdlc release`](#sdlc-release) | `/sdlc:release` | a story has to move to another checkout |
+| [`sdlc promote`](#sdlc-promote-id-maturity) | `/sdlc:promote` | a story done at `poc` or `mvp` is to be worked again at a higher maturity |
 | [`sdlc remap`](#sdlc-remap-story) | `/sdlc:remap` | a landed story's change to `CODEMAP.md` did not reach trunk |
 | [`sdlc staffing assign`](#sdlc-staffing-assign-agent) | `/sdlc:assign` | you want to choose the model an agent is asked for |
 
@@ -401,6 +403,8 @@ AUTH-3  in progress  Reject expired sessions
   tests_frozen     pass  2 criteria, 1 failing test
   plan             pass  2 steps
 
+  maturity  production
+
   tests  1 test file frozen at 2026-11-24T09:47:22Z
   cost   $0.00 of $60.00 (0%)
 
@@ -424,6 +428,7 @@ A person types /sdlc:next in Claude Code to carry on, or runs `sdlc stop` to put
 | --- | --- |
 | the first line | the story, and `in progress` or `finished`. A finished story has every gate behind it and wants `sdlc stop`. |
 | the gates | each gate recorded so far, its outcome and its note. A gate that was reopened reads `pending`, with why. |
+| `maturity` | the [maturity](the-loop.md#maturity) the story is worked at, `poc`, `mvp` or `production`, read from its record |
 | `tests` | whether the tests are frozen, how many files, and since when |
 | `cost` | what the story has spent of its budget |
 | `staffing` | whether a staffing is recorded, and which agents it leaves out |
@@ -434,10 +439,19 @@ A person types /sdlc:next in Claude Code to carry on, or runs `sdlc stop` to put
 | `backlog` | how many stories are in each status |
 | `waiting` | a story handed to a person, with the question it asks |
 | `held` | which checkout holds each story |
+| `hardening` | each done story below `production`, with how many entries its HARDENING.md holds and the `sdlc promote` that raises it |
 | `landing`, `to land` | the story landing now, and each stop waiting to land after it |
 | `next up` | the story `sdlc start` would pick |
 | `Decisions:` | how many decisions the loop made that you have not yet acknowledged, and where to read them |
 | the last line | what to do next |
+
+A done story worked below `production` shows on a `hardening` line, which
+`--json` lists under `below_production`, each with `story`, `maturity` and
+`hardening_entries`; `--json` gives the active story's `maturity` too:
+
+```text
+  hardening  US-001  poc  2 entries in HARDENING.md; a person raises it with sdlc promote US-001 mvp
+```
 
 A story handed to you shows on a `waiting` line, and the last line then tells
 you how to answer:
@@ -863,6 +877,7 @@ $ sdlc log
   no pause   the commit gate passed with no pause for a person: the story's risk tier is low, which pre_commit_pause_tiers does not pause; pre_commit_pause_paths lists no path
   decided    analysis by researcher: "Is a token that expires this very second expired?" -- chose "expired", because "the check runs after the instant it names"
   decided    plan by implementer: "Where does the expiry check live?" -- chose "internal/session", because "the session store is never read there"
+  declined   for maturity: design_review perf F-2 internal/session/store.go: the expiry check reads the clock on every request
   escalated  pre_commit_approval: the migration has no down step (answered)
   staffing   project-manager: asked for sonnet at medium -- "the staffing is looked at again after the analysis"; "a short story to read"
   staffing   researcher: asked for opus at medium -- "every story is analysed"; "its first pass missed the callers"
@@ -897,6 +912,7 @@ $ sdlc log
 | `failed` | each run of an agent that failed |
 | `no pause` | that the story was committed without waiting for your approval, and why: its tier, and that no file matched `pre_commit_pause_paths`. Where you approved the work after that, as a landing can ask, the line says so and when. |
 | `decided` | each decision the loop made with [`sdlc decide`](#sdlc-decide-id): the gate it was made at, who made it, the question, what was chosen and why. The story's `DECISIONS.md` has the options that were weighed. |
+| `declined` | each finding declined as `maturity: <level>` while the story was below production, with its gate, reviewer, number, file and text. One at `code_review` adds that no agent reviewed after the decline, so it is yours to judge. The story's `HARDENING.md` lists them all. |
 | `escalated` | each question handed to a person, and whether it was answered |
 | `staffing` | what each agent was asked for or why it was left out, then each change to the staffing, with when |
 | `spent` | what the story cost |
@@ -936,7 +952,10 @@ With `--json`, `since_source` says where the log started (`acknowledged`,
 `committed_at`, `commit_base`, `commit`, `range_source` (`record`, `message` or
 `unknown`), `rounds`, `blocks`, `review_counts`, `findings`, `reopened`,
 `escalations`, `failures`, `landed_without_pause`, `decisions`, `staffing`,
-`staffing_events` and `spent_usd`.
+`staffing_events`, `maturity_declines` (each with `gate`, `role`, `id`, `file`
+and `text`) and `spent_usd`. A story kept at an earlier maturity is listed once
+for each record it has. A kept record that cannot be read is left out, with a
+warning on standard error.
 
 [Reviewing what landed on trunk](guides/reviewing-what-landed-on-trunk.md)
 walks through reading the log, and `/sdlc:trunk-review` goes through it with
@@ -1108,12 +1127,33 @@ reviews, by gate:
   design_review: 2 rounds, 1 block
   verifier_review: 1 round, 0 blocks
   code_review: 1 round, 0 blocks
+
+  maturity  production
+  frozen test rows  1  (test files new or changed at the first freeze)
+  findings declined for maturity  0
 ```
 
-**What else it tells you.** The commands `sdlc` ran itself when the
-implementation gate was recorded are no agent's shell commands, so they have
-a line of their own after `test runs`, which gives how many ran and how long
-they took:
+**What else it tells you.** The last lines are the story's
+[maturity](the-loop.md#maturity), the test files new or changed since the
+story's base when it was first frozen (`not recorded` where no freeze recorded
+them), and how many findings were declined for that maturity. A story raised
+with [`sdlc promote`](#sdlc-promote-id-maturity) has a block for each earlier
+record too, headed `earlier, at <level>`, with the same three lines and that
+iteration's time and cost:
+
+```text
+earlier, at poc
+  maturity  poc
+  frozen test rows  1  (test files new or changed at the first freeze)
+  findings declined for maturity  2
+  time  41m in all; spent $3.20
+```
+
+A promoted story nobody has started again is traced from its kept record.
+
+The commands `sdlc` ran itself when the implementation gate was recorded are
+no agent's shell commands, so they have a line of their own after
+`test runs`, which gives how many ran and how long they took:
 
 ```text
 Gate 5 commands, run by sdlc at the implementation gate: 5, 0.59s in all
@@ -1162,6 +1202,8 @@ time in seconds, and `null` for a figure that was not recorded:
 | refusals | `refusals`, each with `rule`, `agent_type`, `code` and `count` |
 | the change at the commit gate | `diff`: `files`, `added`, `removed`, `test_files`, `test_added` and `test_removed` |
 | reviews | `reviews`, each with `gate`, `rounds` and `blocks` |
+| maturity | `maturity`, `frozen_test_rows` (`null` where it was not recorded) and `maturity_declines`, the count; the same on each row of `--all` |
+| earlier records | `earlier`, one item for each record `sdlc promote` kept, lowest level first, each with `maturity`, `frozen_test_rows`, `maturity_declines`, `total` and `spent_usd`; on the story's row of `--all` too. Absent where there is none. |
 
 [See where the time and tokens went](guides/tracking-what-a-story-costs.md#see-where-the-time-and-tokens-went)
 shows when the report is worth reading.
@@ -1494,6 +1536,53 @@ where one did.
 
 [Move a story to another checkout](guides/stopping-and-resuming-a-story.md#move-a-story-to-another-checkout)
 walks through it.
+
+## `sdlc promote ID MATURITY`
+
+Raise a done story's [maturity](the-loop.md#maturity), from `poc` to `mvp` or
+`production`, or from `mvp` to `production`, so that it is worked again from
+Gate 1 at the higher one.
+
+Only a person runs it. In Claude Code, type `/sdlc:promote` with the same
+arguments.
+
+```text
+sdlc promote ID MATURITY [flags]
+```
+
+```console
+$ sdlc promote US-001 mvp
+US-001  maturity poc -> mvp, status ready: type /sdlc:next US-001 in Claude Code, or run sdlc start US-001, to work it again from Gate 1
+  kept  .sdlc/stories/US-001/poc/, which sdlc log and sdlc trace read
+  carried  .sdlc/stories/US-001/HARDENING.md, for the next Gate 2
+```
+
+It sets the story's `maturity` in the backlog and its status to `ready`, in one
+write. The record the story was done with, and everything else of that
+iteration, is moved into `.sdlc/stories/<ID>/<level>/`, named for the level it
+was done at, where `sdlc log` and `sdlc trace` still read it. HARDENING.md stays
+where it is, and the `carried` line is there only where the story has one: the
+next Gate 2 turns its entries into proposed criteria. Promote changes nothing
+else, so the `Experimental (maturity: <level>)` mark in your documentation is
+the story's to take out.
+
+A promote stopped part way is finished by running it again: it reads the kept
+record, which still holds the level the backlog says the story was done at.
+
+With `--json`, it prints `story`, `from`, `to`, `status`, `kept` and, where
+there is one, `carried`.
+
+**When it refuses.** Nothing is changed, except where a move fails part way:
+run promote again, and it moves only what is left.
+
+| It refuses when | Code |
+| --- | --- |
+| the story is not done, its record has gates left, or this checkout holds no record of it | [SDLC-E0096](troubleshooting.md#sdlc-e0096) |
+| the maturity is not above the one the story was done at: no command lowers one | [SDLC-E0096](troubleshooting.md#sdlc-e0096) |
+| the maturity is not `poc`, `mvp` or `production` | [SDLC-E0096](troubleshooting.md#sdlc-e0096) |
+| the backlog has no such story | [SDLC-E0009](troubleshooting.md#sdlc-e0009) |
+| a link or a file stands where the record is to be kept | [SDLC-E0006](troubleshooting.md#sdlc-e0006) |
+| it was run in a process Claude Code started | [SDLC-E0079](troubleshooting.md#sdlc-e0079) |
 
 ## `sdlc remap STORY`
 
@@ -2187,6 +2276,32 @@ $ sdlc finding close code_review code-reviewer F-1 --referred --reason "another 
 AUTH-3  code_review code-reviewer F-1  referred for a person to read when the story ends; 1 finding of design_review or code_review is still open: code_review code-reviewer F-2
 ```
 
+A decline whose reason starts with `maturity:` adds a line that says which
+way it went, for the review that lists the finding. On a story worked at
+`poc`, with the reason `maturity: poc`, where the code reviewer's block lists
+that one important finding:
+
+```console
+$ sdlc finding close code_review code-reviewer F-1 --declined --reason "maturity: poc"
+AUTH-3  code_review code-reviewer F-1  declined; no finding of design_review or code_review is open
+  declined for maturity and written to HARDENING.md; the block of code-reviewer at code_review is lifted: every important finding it lists is declined so
+```
+
+Where the block lists other important findings still to decline, the line
+ends `is lifted once every other important finding it lists is declined so`.
+Where the review did not block, it says so. And where the block is one a
+decline for maturity never lifts, the line names it, and says it stops the
+gate until that reviewer reviews again:
+
+```text
+  declined for maturity and written to HARDENING.md; a decline for maturity never lifts security's block on a security-sensitive story, so it stops the gate until security reviews again
+```
+
+The verifier's block and a block at tests_frozen are named the same way. With
+another level than the story's, or on a story worked at `production`, the
+line says it is an ordinary decline, which lifts nothing.
+[Maturity](the-loop.md#maturity) says when a block is lifted.
+
 A later closing replaces an earlier one as the finding's state, and both stay
 on the record. With `--json`, `closing` holds `at`, `as`, `reason`, and
 `session`, the Claude Code session the command ran in. The record is a tracked
@@ -2330,6 +2445,7 @@ sdlc staffing show [flags]
 ```console
 $ sdlc staffing show
 AUTH-3  staffing, at analysis
+  maturity  production
 
   may be asked for, lowest first:  models haiku, sonnet, opus;  efforts low, medium, high, xhigh, max
 
@@ -2359,7 +2475,9 @@ a person chose it. The two quoted reasons are why the story needs the agent,
 and why that model and effort. Every change made since follows, with when and
 why.
 
-With `--json`, `agents` has a row for each agent: `needed`, `reason`,
+The `maturity` line is the maturity the story is worked at, which the agents'
+briefs read. With `--json`, it is `maturity`, and `agents` has a row for each
+agent: `needed`, `reason`,
 `asked_model`, `asked_effort` and `asked_reason`, and `set_by` where
 [`sdlc staffing assign`](#sdlc-staffing-assign-agent) wrote the row. `at_gate`
 is who to delegate to at the gate, with what each is asked for, and
