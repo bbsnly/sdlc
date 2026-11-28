@@ -258,7 +258,9 @@ func fullHash(s string) bool {
 
 // fullHashes refuses a value that is not a full hash, before git sees it: git
 // would read one that starts with a dash as an option, and a name or a short
-// hash as whatever it resolves to by then.
+// hash as whatever it resolves to by then. It checks the shape only; where a
+// commit is asked for, the ^{commit} its caller peels to is what refuses a
+// tree or a blob.
 func fullHashes(values ...string) error {
 	for _, v := range values {
 		if !fullHash(v) {
@@ -799,6 +801,12 @@ func fingerprint(ctx context.Context, root, unified, base, tip string, leaveOut 
 	if err := fullHashes(base, tip); err != nil {
 		return "", err
 	}
+	return patchFingerprint(ctx, root, unified, base+"^{commit}", tip+"^{commit}", leaveOut)
+}
+
+// patchFingerprint is fingerprint of two revisions already checked and
+// peeled: to commits for the landing, to trees for a review of the work.
+func patchFingerprint(ctx context.Context, root, unified, base, tip string, leaveOut []string) (string, error) {
 	settings, err := patchSettings(ctx, root)
 	if err != nil {
 		return "", err
@@ -807,7 +815,7 @@ func fingerprint(ctx context.Context, root, unified, base, tip string, leaveOut 
 		"--no-color", argNoExtDiff, argNoTextconv, argNoRenames,
 		unified, "--inter-hunk-context=0", "--diff-algorithm=myers", "--indent-heuristic",
 		"--src-prefix=a/", "--dst-prefix=b/", "--submodule=short", argIgnoreSubmodNone,
-		base + "^{commit}", tip + "^{commit}", "--"}
+		base, tip, "--"}
 	for _, p := range leaveOut {
 		args = append(args, ":(top,exclude,literal)"+p)
 	}

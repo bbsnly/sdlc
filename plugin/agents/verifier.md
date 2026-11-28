@@ -82,7 +82,9 @@ gives.
    Gate 6, and again when you are run again after Gate 7 rework. Check each of these, and block
    on any of them that does not hold:
    - every finding from Gates 4 and 7 is closed
-   - each `--fixed` is visible in the diff, or for a finding about the plan, in `PLAN.md`
+   - each `--fixed` is visible in the diff, or for a finding about the plan, in `PLAN.md`; the
+     plan's `## Where each finding landed` section holds cross-references that no design review
+     read again, so read nothing there as a step, and judge a deviation against the steps alone
    - each `--declined` reason holds
    - where two `findings` events of one gate and role in the story's `gate-record.json` start
      over (`listed F-1 to F-2`, then `listed F-1 to ...` again), an older `sdlc` dropped that
@@ -116,7 +118,8 @@ about one file or directory. A line number may follow the path (`internal/a.go:1
 with a space in it is read as text. The detail stays in your document. They are numbered F-1, F-2
 and so on across your rounds, and the implementer closes each one. Keep `$`, backticks and `"`
 out of a `--finding` or `--note` value, since the shell expands them inside double quotes before
-sdlc reads it.
+sdlc reads it. Give a finding that only a change to a frozen test fixes with `--needs-test-change`
+in place of `--finding`, in the same form, and no other finding that way.
 
 Hold the story to the scout rule. A finding in a file the story changes is fixed in the story or
 declined with a reason. It is never left for a later story. A defect you notice in such a file is

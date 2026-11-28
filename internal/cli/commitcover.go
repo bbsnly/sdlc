@@ -283,7 +283,8 @@ func requireSameCommits(ctx context.Context, rd *reading, id string, record *mod
 	}
 	root := rd.s.Root()
 	if heldTo(ctx, root, recorded, head) == nil ||
-		answeredSince(record) && inHistory(ctx, root, approvedCommit(record), head) {
+		answeredSince(record) && inHistory(ctx, root, approvedCommit(record), head) ||
+		rebasedAsRecorded(ctx, rd, record, recorded, head) {
 		return nil
 	}
 	return sdlcerr.New(sdlcerr.ApprovalRequired, notApprovedAsCommitted(id),
@@ -294,6 +295,52 @@ func requireSameCommits(ctx context.Context, rd *reading, id string, record *mod
 			"passes, and passing it again with other commits needs a person's answer given after that pass. "+
 			gateNotPassed).
 		WithFix(gateCommitsFix(rd.s, id))
+}
+
+// rebasedAsRecorded reports whether HEAD is the recorded commits made again by
+// a rebase that left the change the commit gate recorded, from the trunk
+// commit it sat on, line for line as it was (US-128 AC-12).
+func rebasedAsRecorded(ctx context.Context, rd *reading, record *model.Record, recorded, head string) bool {
+	if record.ChangeBase == "" || !rd.carries(ctx, record, store.Change{Base: record.ChangeBase, Tree: recorded}) {
+		return false
+	}
+	now, err := rd.change(ctx)
+	return err == nil && remadeOnto(ctx, rd.s.Root(), recorded, now.Base, head)
+}
+
+// remadeOnto reports whether a rebase made the commits that end at anchor
+// again on onto, a trunk commit, ending at tip: as many, and each with the
+// author and message of the one it replaces, as kept holds the stop's own
+// replay, with at most commits of the root CODEMAP.md alone above them, as
+// heldTo lets through. The callers ask it only where the change stood across
+// the rebase line for line: the lines are the change's to hold, and this holds
+// the words. An amended message or author, or a commit added, dropped,
+// squashed or split, is not one for one (THREATS T-4), and a tip on the trunk
+// commit the commits already sat on was not rebased.
+func remadeOnto(ctx context.Context, root, anchor, onto, tip string) bool {
+	if anchor == "" || onto == "" {
+		return false
+	}
+	fork, err := gitx.MergeBase(ctx, root, onto, anchor)
+	if err != nil || fork == "" || fork == onto || !inHistory(ctx, root, onto, tip) {
+		return false
+	}
+	if merges, err := gitx.HasMerges(ctx, root, onto, tip); err != nil || merges {
+		return false
+	}
+	was, err := gitx.Written(ctx, root, fork, anchor)
+	if err != nil {
+		return false
+	}
+	now, err := gitx.Written(ctx, root, onto, tip)
+	if err != nil {
+		return false
+	}
+	had, made := parseWritten(was), parseWritten(now)
+	if len(had) == 0 || len(made) < len(had) || !sameWords(had, made[:len(had)]) {
+		return false
+	}
+	return heldTo(ctx, root, made[len(had)-1].hash, tip) == nil
 }
 
 // gateNotPassed ends a refusal of the commit gate that would otherwise read as
@@ -397,6 +444,20 @@ const commitsChanged = "the commits changed since the commit gate"
 type link struct {
 	model.Replay
 	unread bool
+	// byHand is a person's rebase the stop found before a replay of its own:
+	// From is the commit the story was held to, and remadeOnto, not kept,
+	// judges it.
+	byHand bool
+}
+
+// eventRebasedByHand is the event a replay of the stop's writes before its
+// own, for a person's rebase its check found the commits made again by.
+const eventRebasedByHand = "rebased"
+
+// rebasedLine is that event's line, with every commit in full.
+func rebasedLine(id, trunk string, r model.Replay) string {
+	return "Rebased " + id + " by hand from " + r.From + " onto " + trunk + " at " + r.Onto + "; " +
+		store.StoryBranch(id) + " was then " + r.To
 }
 
 // replays reads back every replayed event of the record, in order. An event is
@@ -408,15 +469,24 @@ type link struct {
 func replays(record *model.Record, id, trunk string) []link {
 	var links []link
 	for _, e := range record.Events {
-		if e.Type != eventReplayed {
+		var r model.Replay
+		var line string
+		switch e.Type {
+		case eventReplayed:
+			rest, _ := strings.CutPrefix(e.Message, "Replayed "+id+" from ")
+			r.From, rest, _ = strings.Cut(rest, " onto "+trunk+" at ")
+			r.Onto, r.To, _ = strings.Cut(rest, "; "+store.StoryBranch(id)+" is now ")
+			line = replayedLine(id, trunk, r, true)
+		case eventRebasedByHand:
+			rest, _ := strings.CutPrefix(e.Message, "Rebased "+id+" by hand from ")
+			r.From, rest, _ = strings.Cut(rest, " onto "+trunk+" at ")
+			r.Onto, r.To, _ = strings.Cut(rest, "; "+store.StoryBranch(id)+" was then ")
+			line = rebasedLine(id, trunk, r)
+		default:
 			continue
 		}
-		var r model.Replay
-		rest, _ := strings.CutPrefix(e.Message, "Replayed "+id+" from ")
-		r.From, rest, _ = strings.Cut(rest, " onto "+trunk+" at ")
-		r.Onto, r.To, _ = strings.Cut(rest, "; "+store.StoryBranch(id)+" is now ")
-		links = append(links, link{Replay: r,
-			unread: !fullHex(r.From) || !fullHex(r.Onto) || !fullHex(r.To) || replayedLine(id, trunk, r, true) != e.Message})
+		links = append(links, link{Replay: r, byHand: e.Type == eventRebasedByHand,
+			unread: !fullHex(r.From) || !fullHex(r.Onto) || !fullHex(r.To) || line != e.Message})
 	}
 	return links
 }
@@ -452,6 +522,8 @@ type fault struct {
 type standing struct {
 	rule  string
 	links int
+	// byHand is the person's rebase the tip stood by, where it did.
+	byHand *model.Replay
 }
 
 // commitsStand judges a tip against the commits a person's approval holds the
@@ -463,22 +535,34 @@ type standing struct {
 // before any replay is read: a person's answer on the tip clears a chain that
 // no longer reads.
 //
+// Where onto is given, the change stood across a rebase onto that trunk
+// commit, and the tip also stands where it is either commit's commits made
+// again there one for one (US-128 AC-12): a person's rebase, which no link of
+// the stop's names.
+//
 // Otherwise it stands only as the stop's own replay, by a chain. The mark is a
-// link; the links before it are the record's replayed events. A link holds
+// link; the links before it are the record's replayed events, and the
+// rebases by hand the stop recorded before a replay of its own. A link holds
 // where the commits it made are, one for one, the ones it replaced, and the
 // tip it replaced is itself held, or is the end of an earlier link that holds.
 // An event is only ever a pointer to three commits: whether a link kept the
 // words is read again from git each time, and the walk ends at a tip held to
 // recorded or answered or it refuses. It moves strictly towards the start of
 // the record, which is what ends it.
-func commitsStand(ctx context.Context, root string, recorded, answered, tip string, mark *model.Replay, links []link) (standing, *fault) {
+func commitsStand(ctx context.Context, root string, recorded, answered, tip, onto string, mark *model.Replay, links []link) (standing, *fault) {
 	rule, f := heldToEither(ctx, root, recorded, answered, tip)
-	if f == nil || mark == nil {
+	if f == nil {
+		return standing{rule: rule}, nil
+	}
+	if byHand := remadeByHand(ctx, root, recorded, answered, onto, tip); byHand != nil {
+		return standing{rule: "made again one for one by a rebase that left the change as it was", byHand: byHand}, nil
+	}
+	if mark == nil {
 		return standing{rule: rule}, f
 	}
-	cur, before := *mark, len(links)
+	cur, before := link{Replay: *mark}, len(links)
 	for n := 1; ; n++ {
-		if f := kept(ctx, root, cur); f != nil {
+		if f := judged(ctx, root, cur); f != nil {
 			return standing{}, f
 		}
 		if _, f := heldToEither(ctx, root, recorded, answered, cur.From); f == nil {
@@ -495,10 +579,39 @@ func commitsStand(ctx context.Context, root string, recorded, answered, tip stri
 			return standing{}, &fault{kind: faultLoose, anchor: cmp.Or(recorded, answered), at: cur.From,
 				loose: &loose{gone: true}, beforeReplay: true}
 		case links[before].unread:
-			return standing{}, &fault{kind: faultUnread, link: cur}
+			return standing{}, &fault{kind: faultUnread, link: cur.Replay}
 		}
-		cur = links[before].Replay
+		cur = links[before]
 	}
+}
+
+// remadeByHand is the person's rebase onto onto that made the commits of
+// recorded, or else of answered, again as tip, or nil where onto is not given
+// or neither was.
+func remadeByHand(ctx context.Context, root, recorded, answered, onto, tip string) *model.Replay {
+	if onto == "" {
+		return nil
+	}
+	for _, anchor := range []string{recorded, answered} {
+		if remadeOnto(ctx, root, anchor, onto, tip) {
+			return &model.Replay{From: anchor, Onto: onto, To: tip}
+		}
+	}
+	return nil
+}
+
+// judged says how a link of the chain does not hold, or nil where it does: a
+// replay of the stop's by kept, and a person's rebase the stop recorded before
+// one by remadeOnto, read again from git each time, whose From is the commit
+// the story was held to. Either way the event is only a pointer.
+func judged(ctx context.Context, root string, l link) *fault {
+	if !l.byHand {
+		return kept(ctx, root, l.Replay)
+	}
+	if remadeOnto(ctx, root, l.From, l.Onto, l.To) {
+		return nil
+	}
+	return &fault{kind: faultLoose, anchor: l.From, at: l.To, loose: &loose{gone: true}, beforeReplay: true}
 }
 
 // heldToEither is the rule a tip is held by, to the recorded commit or to the
@@ -591,12 +704,22 @@ func (l *lander) requireCommitsApproved(ctx context.Context, st *landState) erro
 	if ownReplay(*st) {
 		mark = record.Replay
 	}
-	stands, f := commitsStand(ctx, l.s.Root(), recorded, answered, st.tip, mark, replays(record, l.id, l.m.trunk))
+	// changeChecks found the change the commit gate recorded, exactly or line
+	// for line, on the trunk commit a person's rebase put the story on. The
+	// stop's own replay is judged by its chain alone: the record of an earlier
+	// replay that was forged, cut short or taken out is a refusal, and a
+	// comparison with the recorded commits would step over it.
+	onto := ""
+	if st.rebased && !st.changed && mark == nil {
+		onto = st.from
+	}
+	stands, f := commitsStand(ctx, l.s.Root(), recorded, answered, st.tip, onto, mark, replays(record, l.id, l.m.trunk))
 	if f != nil {
 		slog.Debug("landing judged the story's commits", "story", l.id, "rule", "refused", "tip", shortCommit(st.tip),
 			"recorded", shortCommit(recorded), "answered", shortCommit(answered))
 		return l.commitsRefusal(recorded, f)
 	}
+	st.byHand = stands.byHand
 	slog.Debug("landing judged the story's commits", "story", l.id, "rule", stands.rule, "links", stands.links,
 		"tip", shortCommit(st.tip), "recorded", shortCommit(recorded), "answered", shortCommit(answered))
 	return nil
@@ -743,7 +866,7 @@ func answerForCommits(ctx context.Context, s *store.Store, id string, record *mo
 			mark = &links[i].Replay
 		}
 	}
-	if _, f := commitsStand(ctx, root, recorded, answered, tip, mark, links); f == nil {
+	if commitsHeld(ctx, root, trunk, recorded, answered, tip, mark, links) {
 		return tip, say, nil
 	}
 	say += " They are not the commits the story was held to: one was changed or added since the commit gate passed. In " +
@@ -755,6 +878,36 @@ func answerForCommits(ctx context.Context, s *store.Store, id string, record *mo
 			`stop" (this drops every commit above ` + rec + ` and any uncommitted change).`
 	}
 	return tip, say, nil
+}
+
+// commitsHeld reports whether tip holds the commits the story was held to: by
+// commitsStand as the stop asks it, or, with no replay of the stop's at the
+// tip, as a person's rebase that made them again one for one. Saying
+// otherwise of that rebase sent the person to reset one the commit gate and
+// the stop take (US-128 AC-12); the lines are the answer's own to approve.
+func commitsHeld(ctx context.Context, root, trunk, recorded, answered, tip string, mark *model.Replay, links []link) bool {
+	if _, f := commitsStand(ctx, root, recorded, answered, tip, "", mark, links); f == nil {
+		return true
+	}
+	if mark != nil {
+		return false
+	}
+	onto := sittingOnTrunk(ctx, root, trunk, tip)
+	return onto != "" && remadeByHand(ctx, root, recorded, answered, onto, tip) != nil
+}
+
+// sittingOnTrunk is the trunk commit tip sits on, where HEAD met trunk, or ""
+// where git cannot say.
+func sittingOnTrunk(ctx context.Context, root, trunk, tip string) string {
+	at, err := gitx.BranchTip(ctx, root, trunk)
+	if err != nil {
+		return ""
+	}
+	on, err := gitx.MergeBase(ctx, root, at, tip)
+	if err != nil {
+		return ""
+	}
+	return on
 }
 
 // pausesOnly is say where the story waits for a person, and nothing elsewhere.

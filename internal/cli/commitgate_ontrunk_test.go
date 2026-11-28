@@ -704,43 +704,14 @@ func TestAC3AStopAfterTheGateRunAgainRefusesAChangeThatIsNotTheOneReviewed(t *te
 	}
 }
 
-// AC-3 and the person's first answer, with the non-goal on SDLC-E0037: a
-// finished story in a tier that pauses, rebased by hand, is not committed
-// again or landed on the approval it had. The commit gate run again is
-// refused with SDLC-E0037, so it stores nothing new, and so is the stop.
-func TestAC3AFinishedStoryInATierThatPausesRebasedByHandIsRefusedAtTheGateRunAgainAndAtTheStop(t *testing.T) {
-	t.Parallel()
-	main, wt, cut := otWalked(t, ldWalk{tier: "high"})
-	ldWork(t, wt)
-	swPass(t, wt, ldSession, model.GateImplementation, model.GateCommit)
-	ldApproved(t, wt)
-	swPass(t, wt, ldSession, model.GateCommit, "")
-	ldBookkeeping(t, wt)
-	before := swRecord(t, main, "US-001")
-	on := cgTrunkMoves(t, main)
-	ldRebase(t, wt)
-	ldReviewAgain(t, wt)
-
-	swRefused(t, ldNotApproved, wt, ldSession, "gate", "commit", "pass", "--note", "on the approval it had")
-	if r := swRecord(t, main, "US-001"); r.CommitBase != before.CommitBase || r.Commit != before.Commit ||
-		r.ChangeBase != before.ChangeBase || r.Change != before.Change || r.ChangeBase != cut {
-		t.Errorf("the refused gate changed what the record measures the story from: %s..%s, change from %s",
-			r.CommitBase, r.Commit, r.ChangeBase)
-	}
-	out := swRefused(t, ldNotApproved, wt, ldSession, "stop")
-	_, fix := ldRefusal(t, out, ldNotApproved)
-	suSays(t, fix, `"sdlc approve US-001"`, worktreeIn("US-001"))
-	if got := ldTrunk(t, main); got != on {
-		t.Fatalf("trunk moved to %s on an approval of the work before somebody rebased it", got)
-	}
-	ldStillHeld(t, main, wt)
-}
-
-// AC-3 and the person's first answer, with the non-goal on SDLC-E0037: a
-// story in a tier that pauses, rebased by hand while its retro is still to
-// come, is refused at the commit gate run again with SDLC-E0037 until a
-// person approves the work as it now is. Approved, the gate passes, and the
-// stop lands the story on that approval: nobody is asked a second time.
+// AC-3 and the person's first answer: a story in a tier that pauses, rebased
+// by hand while its retro is still to come, passes the commit gate run again
+// on the approval it had before the rebase, and the stop lands the story on
+// that approval: nobody is asked a second time. Before US-128 the gate run
+// again was refused with SDLC-E0037 until a person approved the work again;
+// US-128 AC-12 keeps the approval where the rebase leaves the change line for
+// line the one approved, and us128_rebased_test.go holds the finished story's
+// case beside it.
 func TestAC3AStoryInATierThatPausesLandsOnTheApprovalGivenBeforeTheGateRunAgain(t *testing.T) {
 	t.Parallel()
 	main, wt, _ := otWalked(t, ldWalk{tier: "high"})
@@ -752,8 +723,6 @@ func TestAC3AStoryInATierThatPausesLandsOnTheApprovalGivenBeforeTheGateRunAgain(
 	head := ldRebase(t, wt)
 	ldReviewAgain(t, wt)
 
-	swRefused(t, ldNotApproved, wt, ldSession, "gate", "commit", "pass", "--note", "on the approval it had")
-	ldApproved(t, wt)
 	approvals := len(swRecord(t, main, "US-001").Approvals)
 	cgGateAgain(t, wt)
 	if r := swRecord(t, main, "US-001"); r.Commit != head {

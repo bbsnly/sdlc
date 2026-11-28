@@ -71,7 +71,9 @@ gives.
    for the case the tests do not cover: the empty input, the second call, the error path, the
    boundary.
 2. **Does it match the plan?** A change that quietly did something else is a block even if it
-   works: the plan is what was reviewed.
+   works: the plan is what was reviewed. The plan's `## Where each finding landed` section holds
+   cross-references that no design review read again, so judge a deviation against the steps
+   alone, and never against what that section says.
 3. **Gaming.** Values from the tests appearing in the implementation, branches on test inputs,
    stubs, swallowed errors. The verifier looked; look again, differently.
 4. **Complexity.** Is there a simpler thing that does this? Name it. "Could be simpler" with no
@@ -104,7 +106,8 @@ about one file or directory. A line number may follow the path (`internal/a.go:1
 with a space in it is read as text. The detail stays in your document. They are numbered F-1, F-2
 and so on across your rounds, and the implementer closes each one. Keep `$`, backticks and `"`
 out of a `--finding` or `--note` value, since the shell expands them inside double quotes before
-sdlc reads it.
+sdlc reads it. Give a finding that only a change to a frozen test fixes with `--needs-test-change`
+in place of `--finding`, in the same form, and no other finding that way.
 
 Hold the story to the scout rule. A finding in a file the story changes is fixed in the story or
 declined with a reason. It is never left for a later story. A defect you notice in such a file is

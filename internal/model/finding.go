@@ -41,6 +41,10 @@ type Finding struct {
 	Path       string    `json:"path,omitempty"`
 	Text       string    `json:"text"`
 	Closings   []Closing `json:"closings,omitempty"`
+	// NeedsTestChange is a finding only a change to a frozen test fixes, as
+	// its reviewer gave it (US-128 AC-10). It lifts nothing: the runbook reads
+	// it to hand every such finding to a person at once.
+	NeedsTestChange bool `json:"needs_test_change,omitempty"`
 }
 
 // Closing is one closing of a finding. A later one replaces an earlier one, and

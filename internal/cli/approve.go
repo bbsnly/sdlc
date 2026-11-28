@@ -87,7 +87,8 @@ func newEscalateCmd() *cobra.Command {
 }
 
 func newApproveCmd() *cobra.Command {
-	var reject string
+	var reject, reason string
+	var unfreeze bool
 	cmd := &cobra.Command{
 		Use:   "approve [story]",
 		Short: "Answer an escalation: approve the work, or send it back",
@@ -97,9 +98,13 @@ func newApproveCmd() *cobra.Command {
 			"answer would be approving its own work. The answer goes on the story's record\n" +
 			"with the tree it was given for, the story goes back to in_progress, and\n" +
 			"`sdlc start` picks it up again.\n\n" +
-			"Without a story, it answers for the story being worked on.",
+			"Without a story, it answers for the story being worked on.\n\n" +
+			"With --unfreeze and --reason it also starts the story and lifts the test\n" +
+			"freeze, in one act: the answer to a frozen test that is wrong, after which\n" +
+			"/sdlc:next resumes the story at Gate 3.",
 		Example: "  sdlc approve US-001\n" +
-			`  sdlc approve US-001 --reject "the migration has no way back"`,
+			`  sdlc approve US-001 --reject "the migration has no way back"` + "\n" +
+			`  sdlc approve US-001 --unfreeze --reason "AC-2's test asserted the old message"`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Here and not in runApprove, which is long enough already: it is
@@ -107,10 +112,22 @@ func newApproveCmd() *cobra.Command {
 			if err := refuseInsideClaudeCode(cmd, "/sdlc:approve"); err != nil {
 				return err
 			}
+			if unfreeze {
+				return runApproveAndUnfreeze(cmd, args, reason)
+			}
+			if cmd.Flags().Changed("reason") {
+				return sdlcerr.New(sdlcerr.BadArgument,
+					"--reason was given without --unfreeze",
+					"--reason is why a person lifts the freeze, and only --unfreeze lifts it").
+					WithFix("add --unfreeze to answer and lift the freeze in one act, or leave --reason out " +
+						"to answer alone; nothing was recorded")
+			}
 			return runApprove(cmd, args, reject)
 		},
 	}
 	cmd.Flags().StringVar(&reject, "reject", "", "send the work back instead, saying why")
+	cmd.Flags().BoolVar(&unfreeze, "unfreeze", false, "also start the story and lift the test freeze, in one act")
+	cmd.Flags().StringVar(&reason, "reason", "", "with --unfreeze, why the frozen tests have to change")
 	return cmd
 }
 
@@ -126,21 +143,41 @@ func runApprove(cmd *cobra.Command, args []string, reject string) error {
 		return err
 	}
 	defer unlock()
-	id, err := approveTarget(s, args)
+	id, record, err := answerable(s, args)
 	if err != nil {
 		return err
 	}
+	return answer(cmd, s, id, record, reject, rejected)
+}
+
+// answerable is the story an answer is for, and its record, refused where the
+// story is held in another checkout or nothing on it waits for a person.
+// Nothing is written.
+func answerable(s *store.Store, args []string) (string, *model.Record, error) {
+	id, err := approveTarget(s, args)
+	if err != nil {
+		return "", nil, err
+	}
 	if err := refuseIfHeldElsewhere(s, id, "a person's answer is about the work in that checkout, not this one"); err != nil {
-		return err
+		return "", nil, err
 	}
 	record, err := recordAwaitingAnswer(s, id)
 	if err != nil {
-		return err
+		return "", nil, err
 	}
-	tree, err := s.ReviewSubject(cmd.Context())
+	return id, record, nil
+}
+
+// answer records a person's answer on record, under the lock the caller holds,
+// and says where the work goes next.
+func answer(cmd *cobra.Command, s *store.Store, id string, record *model.Record, reject string, rejected bool) error {
+	// Written, with where HEAD met trunk: the change the person answers,
+	// which a later rebase is measured against (US-128 AC-12).
+	now, err := s.MeasureChange(cmd.Context(), trunkName(s))
 	if err != nil {
 		return err
 	}
+	tree := now.Tree
 	// Read before the record is touched: a tip that cannot be read fails the
 	// command with nothing answered.
 	commit, forCommits, err := answerForCommits(cmd.Context(), s, id, record, answersTheWork(record, rejected))
@@ -150,6 +187,7 @@ func runApprove(cmd *cobra.Command, args []string, reject string) error {
 	approval, _ := record.Decide(!rejected, reject, tree, s.Now())
 	// On the stored answer: Decide returns a copy.
 	record.Approvals[len(record.Approvals)-1].Commit = commit
+	record.Approvals[len(record.Approvals)-1].Base = now.Base
 	event := approvalEvent(approval, reject)
 	record.Append(model.EventApproval, event, s.Now())
 	if err := s.SaveRecord(record); err != nil {

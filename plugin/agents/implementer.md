@@ -116,6 +116,10 @@ sdlc finding close <gate> <role> <F-n> --referred --reason "<why, in one line>"
 Keep `$`, backticks and `"` out of a `--reason`, since the shell expands them inside double
 quotes before sdlc reads it.
 
+The plan's `## Where each finding landed` section holds only `<role> F-n: <where>`
+cross-references, and nothing of the plan: the design reviews stand across an edit to it alone, and
+anything else written there makes every one of them stale.
+
 A finding in a file the story changes is fixed or declined with a reason. It is never left for a
 later story. A defect you notice in such a file is fixed too. Something outside the story's files
 that cannot wait is closed with `--referred` and a reason; the command refuses it for a file the

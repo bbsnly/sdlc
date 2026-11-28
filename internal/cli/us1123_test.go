@@ -627,8 +627,10 @@ func TestAC2TheLineOfAStaleReviewAtAnotherGateIsUnchanged(t *testing.T) {
 	writeFile(t, root, "changed_after_the_review.txt", "changed\n")
 	wtGit(t, root, "add", "-A")
 
+	// US-128 AC-7: a stale review of the work now names, after "has changed
+	// since", the files that changed since it. The rest of the line is as it was.
 	out := mustRun(t, "review", "list", "--gate", "verifier_review").stdout
-	if !strings.Contains(out, "(round 1, stale -- what was reviewed has changed since)\n") {
+	if !regexp.MustCompile(`\(round 1, stale -- what was reviewed has changed since(?:: [^\n]*)?\)\n`).MatchString(out) {
 		t.Errorf("the verifier's stale line changed:\n%s", out)
 	}
 	if listed := mustRun(t, "review", "list", "--gate", "verifier_review", "--json").stdout; strings.Contains(listed, "reviewed_subject") {

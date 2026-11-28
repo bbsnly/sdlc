@@ -334,7 +334,10 @@ func describePause(ctx context.Context, s *store.Store, id string, record *model
 	// could be for it: status hashed no tree before, and a story nobody has
 	// answered for waits whatever its tree (US-133 design review, perf F-1).
 	if out.WillPause && slices.ContainsFunc(record.Approvals, model.Approval.AnswersCommit) {
-		if tree, err := s.ReviewSubject(ctx); err == nil && pause.WaitsIn(record, tree) == "" {
+		// Matched as the commit gate matches it, so that an approval that
+		// stands across a rebase reads as approved here too (US-128 AC-12).
+		rd := readingOf(s)
+		if tree, err := rd.subject(ctx); err == nil && pause.WaitsWhere(record, rd.approvalStands(ctx, record, tree)) == "" {
 			out.WillPause, out.Approved = false, true
 		}
 	}
@@ -620,7 +623,7 @@ func describeFreeze(ctx context.Context, s *store.Store, story string, record *m
 	}
 	changed := verifyFreeze(s, lock)
 	if len(changed) > 0 && record.Cut != "" && inItsWorktree(s, story) {
-		if h, err := heldTests(ctx, s, story, lock, freezeAt{cut: record.Cut, forks: forksOf(record)}); err == nil {
+		if h, err := heldTests(ctx, s, story, lock, freezeAt{cut: record.Cut, forks: forksOf(record), base: record.Base}); err == nil {
 			changed = h.broken
 		}
 	}

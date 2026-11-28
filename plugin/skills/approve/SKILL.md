@@ -2,7 +2,7 @@
 name: approve
 description: Answer the question a story is waiting on you for, approving the work or sending it back with --reject. You type it; the model cannot.
 disable-model-invocation: true
-argument-hint: <story-id> [--reject <why>]
+argument-hint: <story-id> [--reject <why>] [--unfreeze --reason <why>]
 ---
 
 # `/sdlc:approve` did not run

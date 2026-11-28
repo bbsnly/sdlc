@@ -51,22 +51,30 @@ var storyBookkeeping = []string{keyStatus, keyUpdated}
 // also are further files measured as other than they are on disk: the hook
 // measures a finished story's CODEMAP.md as HEAD has it.
 func (s *Store) ReviewSubject(ctx context.Context, also ...gitx.Override) (string, error) {
+	return s.reviewSubject(ctx, gitx.TreeHash, also...)
+}
+
+// reviewSubject is ReviewSubject measured by hash, which TreeHash leaves
+// unwritten and WriteTree writes.
+func (s *Store) reviewSubject(ctx context.Context, hash func(context.Context, string, ...gitx.Override) (string, error),
+	also ...gitx.Override,
+) (string, error) {
 	path := s.cfg.BacklogPath(s.root)
 	rel, err := filepath.Rel(s.root, path)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return gitx.TreeHash(ctx, s.root, also...)
+		return hash(ctx, s.root, also...)
 	}
 	raw, err := s.reads.File(path)
 	if err != nil {
-		return gitx.TreeHash(ctx, s.root, also...)
+		return hash(ctx, s.root, also...)
 	}
 	// A backlog that does not parse is hashed as it is. That is still the same
 	// answer every time for the same bytes, which is all a subject has to be.
 	normal, ok := withoutStoryFields(raw, storyBookkeeping...)
 	if !ok {
-		return gitx.TreeHash(ctx, s.root, also...)
+		return hash(ctx, s.root, also...)
 	}
-	return gitx.TreeHash(ctx, s.root, append([]gitx.Override{{Path: filepath.ToSlash(rel), Content: normal}}, also...)...)
+	return hash(ctx, s.root, append([]gitx.Override{{Path: filepath.ToSlash(rel), Content: normal}}, also...)...)
 }
 
 // BacklogSubject is the backlog as ReviewSubject measures it: its path from

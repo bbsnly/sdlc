@@ -2576,10 +2576,10 @@ func reviewRole(words []string) (string, bool) {
 }
 
 // runsSubcommand reports whether a command -- one from programsAt -- runs sdlc
-// with this subcommand.
+// with this subcommand, under any reading of its flags (subcommands).
 func runsSubcommand(words []string, sub string) bool {
 	args, ok := sdlcArgs(words)
-	return ok && (subcommand(args) == sub || subcommand(slices.DeleteFunc(slices.Clone(args), flagReadBothWays)) == sub)
+	return ok && slices.Contains(subcommands(args), sub)
 }
 
 // flagReadBothWays is a flag that came to take a value after the rules that read
@@ -2592,7 +2592,8 @@ func runsSubcommand(words []string, sub string) bool {
 // option or a choice worded as a person's command is refused with it.
 func flagReadBothWays(word string) bool {
 	switch word {
-	case "--model", "--effort", "--important", "--nits", "--finding", "--question", "--option", "--chosen", "--by":
+	case "--model", "--effort", "--important", "--nits", "--finding", "--needs-test-change",
+		"--question", "--option", "--chosen", "--by":
 		return true
 	}
 	return false
@@ -2605,7 +2606,7 @@ var ValueFlags = map[string]bool{
 	"--file": true, "--gate": true, "--message": true, "--note": true,
 	"--reason": true, "--reject": true, "--since": true, "--story": true, "--through": true,
 	"--usd": true, "--model": true, "--effort": true,
-	"--important": true, "--nits": true, "--finding": true,
+	"--important": true, "--nits": true, "--finding": true, "--needs-test-change": true,
 	"--question": true, "--option": true, "--chosen": true, "--by": true,
 }
 

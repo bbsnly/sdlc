@@ -51,6 +51,7 @@
 package hook
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -1087,12 +1088,13 @@ func reviewsFresh(pl place, story string, warn func(string), budget func() conte
 	if !fresh {
 		return unmeasured(pause, refusal, warn)
 	}
-	if stale := staleReviewers(reviews, cfg, record, tree); len(stale) > 0 {
+	stands := carriedTo(s, record, cmp.Or(trunkOf(pl), cfg.Git.TrunkBranch, config.Default().Git.TrunkBranch), budget)
+	if stale := staleReviewers(reviews, cfg, record, tree, stands); len(stale) > 0 {
 		return false, "the work has changed since " + strings.Join(stale, ", ") + " reviewed it, " +
 			"so this commit is not what was approved; have the change reviewed again and record " +
 			"those gates again"
 	}
-	if why := waitsIn(pause, record, tree); why != "" {
+	if why := waitsIn(pause, record, tree, stands); why != "" {
 		return false, why + "; hand it to a person with " +
 			"`sdlc escalate pre_commit_approval --message \"...\"` and stop"
 	}
@@ -1115,12 +1117,53 @@ func unmeasured(pause config.CommitPause, refusal freshnessAnswer, warn func(str
 }
 
 // waitsIn is why the commit of tree waits for a person, or "" where nothing
-// pauses it or a person approved it.
-func waitsIn(pause config.CommitPause, record *model.Record, tree string) string {
+// pauses it or a person approved it: for the tree, or for a change that stood
+// across a rebase to it.
+func waitsIn(pause config.CommitPause, record *model.Record, tree string, stands func(store.Change) bool) string {
 	if !pause.Pauses() {
 		return ""
 	}
-	return pause.WaitsIn(record, tree)
+	return pause.WaitsWhere(record, func(a model.Approval) bool {
+		return a.TreeHash == tree || stands(store.Change{Base: a.Base, Tree: a.TreeHash})
+	})
+}
+
+// carriedTo is the hook's half of the one rule for a change that stood across
+// a rebase (US-128 AC-4, AC-12), the rule cli's gates ask, so that the commit is
+// let through where the gate would pass it. Nothing is asked of git until a
+// stamp differs from the tree, so a commit whose stamps match costs what it
+// did. The change is measured once per call and each stamp judged once; a
+// change git cannot measure or judge carries nothing, which refuses, as a
+// differing tree did before. Once every gate has passed, the root CODEMAP.md
+// is left out, as cli leaves it out and route R1 lets it through.
+func carriedTo(s *store.Store, record *model.Record, trunk string, budget func() context.Context) func(store.Change) bool {
+	var now store.Change
+	measured, failed := false, false
+	answers := map[store.Change]bool{}
+	var also []string
+	if _, remaining := record.NextGate(); !remaining {
+		also = append(also, "CODEMAP.md")
+	}
+	return func(was store.Change) bool {
+		if was.Base == "" || failed {
+			return false
+		}
+		if got, ok := answers[was]; ok {
+			return got
+		}
+		if !measured {
+			var err error
+			now, err = s.MeasureChange(budget(), trunk)
+			measured, failed = true, err != nil
+			if failed {
+				slog.Debug("hook could not measure the change to judge a rebase", "err", err)
+				return false
+			}
+		}
+		got, err := s.CarriesWork(budget(), was, now, also...)
+		answers[was] = got && err == nil
+		return answers[was]
+	}
 }
 
 // hookPausedFiles is how many files the hook's refusal of a paused commit
@@ -1148,6 +1191,9 @@ type stampedReview struct {
 	role    string
 	by      string
 	subject string
+	// base is where HEAD met trunk when a review of the work was recorded,
+	// which a rebase is measured from.
+	base string
 }
 
 // stampedReviews are the reviews that stand at the two review gates, for every
@@ -1160,7 +1206,7 @@ func stampedReviews(team config.Team, record *model.Record) []stampedReview {
 	for _, gate := range []model.Gate{model.GateVerifierReview, model.GateCodeReview} {
 		for _, r := range team.ReviewersFor(gate) {
 			if latest, ok := record.StandingReview(gate, r.Role); ok {
-				reviews = append(reviews, stampedReview{gate, r.Role, latest.Role, latest.Subject})
+				reviews = append(reviews, stampedReview{gate, r.Role, latest.Role, latest.Subject, latest.Base})
 			}
 		}
 	}
@@ -1218,7 +1264,7 @@ func reviewedTree(s *store.Store, record *model.Record, project string,
 }
 
 // staleReviewers names the reviewers whose latest review is of another tree.
-func staleReviewers(reviews []stampedReview, cfg config.Config, record *model.Record, tree string) []string {
+func staleReviewers(reviews []stampedReview, cfg config.Config, record *model.Record, tree string, stands func(store.Change) bool) []string {
 	var stale []string
 	for _, r := range reviews {
 		// A reviewer the team or the staffing left out, that no changed path
@@ -1230,7 +1276,7 @@ func staleReviewers(reviews []stampedReview, cfg config.Config, record *model.Re
 		if cfg.Team.StoodDown(record, r.role) {
 			continue
 		}
-		if r.subject != tree {
+		if r.subject != tree && !stands(store.Change{Base: r.base, Tree: r.subject}) {
 			stale = append(stale, r.by+" ("+string(r.gate)+")")
 		}
 	}

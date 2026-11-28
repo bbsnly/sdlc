@@ -15,7 +15,9 @@ import (
 )
 
 // us129Golden was written from 37e3ac8 with US129_WRITE_GOLDEN=1, before the
-// freeze.
+// freeze. US-128 AC-14 rewrote the fixes of SDLC-E0025, SDLC-E0029,
+// SDLC-E0037, SDLC-E0043 and SDLC-E0046 in it, to the texts
+// personscommands_test.go and us128_test.go pin, and changed no other line.
 var us129Golden = filepath.Join("testdata", "us129_catalogue.golden")
 
 func us129Catalogue() string {

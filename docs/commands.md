@@ -1341,6 +1341,8 @@ sdlc approve [story] [flags]
 | Flag | What it does |
 | --- | --- |
 | `--reject` | send the work back instead, saying why |
+| `--unfreeze` | approve, start the story again and lift its freeze, in that order, in one act |
+| `--reason` | with `--unfreeze`, why the tests have to change, in one line |
 
 ```console
 $ sdlc approve AUTH-3
@@ -1359,6 +1361,17 @@ To send the work back, give the reason. Whoever does the work next reads it:
 ```console
 $ sdlc approve AUTH-3 --reject "the migration has no way back"
 ```
+
+**When the tests have to change.** Where the loop handed you the story
+because a finding can only be fixed by changing a frozen test, answer and lift
+the freeze in one act. `sdlc approve AUTH-3 --unfreeze --reason "AC-2 asks for
+the net total"` approves, starts the story again and lifts its freeze, each its
+own save and in that order, so the story is never unfrozen while unapproved.
+Where a step after the first fails, it says what was done and the commands left
+to run in that checkout: `sdlc start <ID>` and then `sdlc unfreeze --reason ...`
+where starting failed, `sdlc unfreeze --reason ...` alone where lifting the
+freeze did. `/sdlc:next` then resumes the story at Gate 3. Without `--unfreeze`,
+`--reason` is refused, and nothing is recorded.
 
 **What your answer covers.** Once a story has been committed in its worktree,
 your answer also records the commit the story's branch is at. Where the story
@@ -2082,13 +2095,28 @@ can stop the gate, and its latest verdict.
 | `on budget` | perf: it blocks only when a performance budget in the contract is breached |
 | `not reviewed` | the gate is still waiting for this review |
 | `left out by the staffing` | the story's staffing leaves this reviewer out, with its reason, and the gate does not wait for it |
-| `stale` | the reviewer looked at something that has changed since, and has to look again |
+| `stale` | the reviewer looked at something that has changed since, and has to look again; the row names what changed where it can tell: the story's fields, the test files, the plan's sections or the files of the work |
 
 A stale design review also names the revision of the plan it read, and the
 command that shows what changed since:
 
 ```text
   design_review   architect       blocking  block (round 1, stale -- what was reviewed has changed since; reviewed revision 40c9f6da7ea56d0ae851a7114f073945adaf8903e44383452f4111abcdb86a5d; see sdlc artifact diff plan --since architect)
+```
+
+Any other stale row names what changed since, where it can tell, which is all
+the reviewer reads again:
+
+```text
+  code_review     code-reviewer   blocking  approve (round 1, stale -- what was reviewed has changed since: "internal/session/session.go")
+```
+
+A review of the work that stands across a rebase, because the rebase left the
+story's change line for line as it was reviewed, says so, with the base it was
+reviewed on and the one the story is on now:
+
+```text
+  code_review     code-reviewer   blocking  approve (round 1, stands across a rebase (base 4f1c2a9e0b7d to 9a8b7c6d5e4f))
 ```
 
 **A gate that has gone to an arbiter.** Once a reviewer has blocked as often
@@ -2113,7 +2141,9 @@ none, and each entry in `reviews` has `gate`, `role`, `blocking`, `verdict` and
 `brought_back_by` for one a changed path brought back to the code review,
 `reviewed_subject`, the plan's hash, for a stale design review, `gone_to` for
 a gate that waits for an arbiter, and `reviewed_by` where the review is the
-arbiter's.
+arbiter's. A stale entry has `changed`, the list of what changed since, where
+it can tell, and a review of the work that stands across a rebase has
+`carried`, with `from` and `to`, the two bases.
 
 [When a reviewer blocks](guides/when-a-reviewer-blocks.md) shows how to read a
 block and what happens next.
@@ -2134,6 +2164,7 @@ sdlc review add GATE ROLE VERDICT [flags]
 | `--important` | how many important findings this review names |
 | `--nits` | how many nits this review found |
 | `--finding` | one finding; once for each finding the review counts, and left out at 0 |
+| `--needs-test-change` | one finding that only a change to a frozen test fixes, written as `--finding` is; it counts as one of the findings, and the loop hands it to a person once the rest of the rework is done |
 | `--story` | record against this story instead of the one being worked on. The id has to be in the backlog. |
 
 ```console
@@ -2212,6 +2243,16 @@ arbiter is the one refused. The arbiter's review is recorded like any other:
 $ sdlc review add design_review architect-arbiter approve < review.md
 AUTH-3  design_review  architect-arbiter  approve (round 1)
   .sdlc/stories/AUTH-3/reviews/design_review-architect-arbiter-1.md
+```
+
+**A block that converges.** A block that repeats none of the reviewer's
+earlier findings at that gate and names fewer important ones than its last
+block there does not count towards the limit, and the command says so on a
+line of its own. With `--json`, `converging` is true and `compared` has
+`important` and `previous`, the two counts compared:
+
+```text
+  this block repeats none of architect's earlier findings at design_review and names fewer important findings than its last (1 against 3), so it does not count towards loop.max_review_rounds
 ```
 
 The arbiter has the same limit. Its own block, recorded that many times,

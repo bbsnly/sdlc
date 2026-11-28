@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -43,6 +44,10 @@ type freezeAt struct {
 	// here.
 	sat string
 	own model.Fork
+	// base is the record's base where the caller holds HEAD to it, as a gate
+	// does before its commands: a HEAD that is still the base has nothing of
+	// the story's committed on it, whatever the hook saw.
+	base string
 }
 
 // heldState is the freeze as it stands for a story: the frozen files that are
@@ -52,6 +57,10 @@ type freezeAt struct {
 type heldState struct {
 	broken, unheld, taken []string
 	accepted              *model.TrunkTests
+	// causes says, of each broken file that trunk changed too, which part of
+	// the clean merge it failed, so that a person can tell a lock from before
+	// blob ids from a conflict resolved by hand (US-128 AC-2).
+	causes map[string]string
 	// files is every file the judgement listed, nil where it listed none.
 	files []string
 	// list is what the story's list of its own commits has to do with what is
@@ -212,6 +221,9 @@ func heldTests(ctx context.Context, s *store.Store, id string, lock *model.Lock,
 		return h, err
 	}
 	at, judged, err := settleFreezeAt(ctx, s, at)
+	if !judged && err == nil && broughtForward(ctx, s, id, at) {
+		judged = true
+	}
 	if judged {
 		h.takeTrunks(ctx, s, id, lock, at, differing)
 	}
@@ -219,6 +231,20 @@ func heldTests(ctx context.Context, s *store.Store, id string, lock *model.Lock,
 		err = h.readList(ctx, s, lock, at)
 	}
 	return h, err
+}
+
+// broughtForward reports whether the story's HEAD is a later trunk commit than
+// its cut, brought forward there with no commit of the story's own (US-128
+// AC-5). Trunk then holds the commit judged, which judges nothing in general:
+// with no commit of the story's to tell from trunk's, a test the story added
+// would read as trunk's. Where HEAD is the story's base, which a gate has held
+// it to, and neither the list nor the hook names a commit since the cut as the
+// story's, there is nothing of the story's to mistake, and a frozen test is
+// judged as the clean merge it is. A tip trunk was brought forward to holds a
+// commit past the base, and stays judged as nothing (US-088's G5).
+func broughtForward(ctx context.Context, s *store.Store, id string, at freezeAt) bool {
+	return at.on != "" && at.on == at.tip && at.tip == at.base && at.on != at.cut && len(at.forks) > 0 &&
+		at.own.From == "" && noCommitOfItsOwn(ctx, s, id, at.forks, at.cut, at.tip)
 }
 
 // takeTrunks takes out of what is refused the test files that are trunk's own,
@@ -239,7 +265,7 @@ func (h *heldState) takeTrunks(ctx context.Context, s *store.Store, id string, l
 	}
 	accepted := &model.TrunkTests{Commit: at.on}
 	h.unheld = slices.DeleteFunc(h.unheld, func(path string) bool { return c.acceptUnheld(ctx, accepted, path) })
-	h.broken = c.acceptDiffering(ctx, accepted, differing)
+	h.broken, h.causes = c.acceptDiffering(ctx, accepted, differing)
 	// A test file of trunk's that the story's commits took away is on neither
 	// list above: it is not on disk, and the freeze never held it.
 	for _, path := range testset.New(s.Config().Paths.Tests).Filter(storyChanged) {
@@ -247,8 +273,9 @@ func (h *heldState) takeTrunks(ctx context.Context, s *store.Store, id string, l
 			h.taken = append(h.taken, path)
 		}
 	}
-	if len(accepted.Files)+len(accepted.Gone) > 0 {
+	if len(accepted.Files)+len(accepted.Gone)+len(accepted.Merged) > 0 {
 		slices.Sort(accepted.Files)
+		slices.Sort(accepted.Merged)
 		h.accepted = accepted
 	}
 }
@@ -359,22 +386,169 @@ func (c trunkChange) acceptUnheld(ctx context.Context, accepted *model.TrunkTest
 }
 
 // acceptDiffering takes the frozen files that differ as trunk's where it is
-// trunk that changed them, and returns the ones that stay the refusal.
-func (c trunkChange) acceptDiffering(ctx context.Context, accepted *model.TrunkTests, differing []frozenFile) []string {
+// trunk that changed them, or as the clean merge of the freeze and trunk's
+// where both sides did, and returns the ones that stay the refusal, with the
+// part of the merge each failed where one was tried.
+func (c trunkChange) acceptDiffering(ctx context.Context, accepted *model.TrunkTests, differing []frozenFile) ([]string, map[string]string) {
 	var broken []string
+	causes := map[string]string{}
 	for _, f := range differing {
 		switch {
-		case !c.onlyTrunk(f.path) || !c.frozenAsCut(ctx, f.path):
-			broken = append(broken, f.String())
-		case f.gone && c.goneOnTrunk(ctx, f.path):
-			accepted.Gone = append(accepted.Gone, f.path)
-		case !f.gone && c.asTrunkHasIt(ctx, f.path):
-			accepted.Files = append(accepted.Files, f.path)
+		case c.onlyTrunk(f.path) && c.frozenAsCut(ctx, f.path):
+			switch {
+			case f.gone && c.goneOnTrunk(ctx, f.path):
+				accepted.Gone = append(accepted.Gone, f.path)
+			case !f.gone && c.asTrunkHasIt(ctx, f.path):
+				accepted.Files = append(accepted.Files, f.path)
+			default:
+				broken = append(broken, f.String())
+			}
+		case !f.gone && slices.Contains(c.trunkChanged, f.path):
+			if cause := c.cleanMerge(ctx, f.path); cause != "" {
+				broken = append(broken, f.String())
+				causes[f.String()] = cause
+				continue
+			}
+			accepted.Merged = append(accepted.Merged, f.path)
 		default:
 			broken = append(broken, f.String())
 		}
 	}
-	return broken
+	return broken, causes
+}
+
+// The causes cleanMerge gives, in the order it asks.
+const (
+	mergeNoBlob    = "tests.lock has no blob for it: it was frozen before blob ids were kept"
+	mergeNoCopy    = "its frozen copy is no longer in the repository as tests.lock names it"
+	mergeMode      = "its mode or file type differs"
+	mergeConflicts = "it conflicts with trunk's change"
+	mergeEndings   = "the checkout converts its line endings"
+	mergeDiffers   = "it differs from the clean merge"
+	mergeLosesRow  = "the merge loses a line the freeze added"
+)
+
+// cleanMerge is why the frozen file at path, which the story and trunk both
+// changed, is not the clean merge of its frozen copy and trunk's: "" where it
+// is (US-128 AC-1). The frozen copy is the blob tests.lock names, used only
+// where its bytes hash to the lock's SHA-256 (THREATS T-2), so a blob of
+// anything else, the story's later edit above all, is never the base of an
+// acceptance. The trunk side is the commit settleFreezeAt gives, which the
+// story's list of its own commits has lowered past any commit of the story's
+// (T-1). git merge-file reads no attribute, driver or merge setting, so a
+// union attribute or a resolution by hand is not a clean merge; the bytes on
+// disk are compared byte for byte, so a checkout that converts line endings
+// is not one either.
+func (c trunkChange) cleanMerge(ctx context.Context, path string) string {
+	root := c.s.Root()
+	id, ok := c.lock.Blobs[path]
+	if !ok {
+		return mergeNoBlob
+	}
+	frozen, err := gitx.Blob(ctx, root, id)
+	if sum := sha256.Sum256(frozen); err != nil || hex.EncodeToString(sum[:]) != c.lock.Files[path] {
+		return mergeNoCopy
+	}
+	if !c.sameRegularFile(ctx, path) {
+		return mergeMode
+	}
+	cut, cerr := gitx.FileAt(ctx, root, c.at.cut, path)
+	trunk, terr := gitx.FileAt(ctx, root, c.at.on, path)
+	if cerr != nil || terr != nil {
+		return mergeMode
+	}
+	merged, clean, err := gitx.MergeFile(ctx, root, cut, frozen, trunk)
+	if err != nil || !clean {
+		return mergeConflicts
+	}
+	disk, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(path)))
+	switch {
+	case err != nil:
+		return mergeDiffers
+	case !bytes.Equal(disk, merged):
+		if bytes.Equal(lfOnly(disk), lfOnly(merged)) {
+			return mergeEndings
+		}
+		return mergeDiffers
+	case !keepsAddedLines(cut, frozen, merged):
+		return mergeLosesRow
+	}
+	return ""
+}
+
+// sameRegularFile reports whether the cut, the trunk commit and the disk all
+// hold path as a regular file of one mode: a link, or a mode git is told not
+// to look at, is not the file the merge made.
+func (j judge) sameRegularFile(ctx context.Context, path string) bool {
+	root := j.s.Root()
+	cut, cerr := gitx.ModeAt(ctx, root, j.at.cut, path)
+	on, oerr := gitx.ModeAt(ctx, root, j.at.on, path)
+	if cerr != nil || oerr != nil || cut != on || cut != "100644" && cut != "100755" {
+		return false
+	}
+	info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(path)))
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	// Windows keeps no executable bit on disk to compare.
+	return runtime.GOOS == goosWindows || (info.Mode().Perm()&0o111 != 0) == (cut == "100755")
+}
+
+// lfOnly is b with each CRLF made LF.
+func lfOnly(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
+
+// keepsAddedLines reports whether every line the frozen copy added to the cut
+// is in the merge as many times as it was added: a merge that dropped one of
+// the story's rows is not the freeze held.
+func keepsAddedLines(cut, frozen, merged []byte) bool {
+	count := func(b []byte) map[string]int {
+		n := map[string]int{}
+		for line := range bytes.Lines(b) {
+			n[string(line)]++
+		}
+		return n
+	}
+	was, froze, now := count(cut), count(frozen), count(merged)
+	for line, n := range froze {
+		if now[line] < n-was[line] {
+			return false
+		}
+	}
+	return true
+}
+
+// refusedFreeze is SDLC-E0025 for the frozen files named, saying of each one
+// trunk changed too which part of the clean merge it failed.
+func (h *heldState) refusedFreeze(trunk string, names []string) *sdlcerr.Error {
+	e := brokenFreeze(names)
+	var parts []string
+	for _, name := range names {
+		if cause, ok := h.causes[name]; ok {
+			parts = append(parts, quote(name)+": "+cause)
+		}
+	}
+	if len(parts) > 0 {
+		// Trunk throughout, its branch named once: the causes speak of trunk's
+		// change, and a line saying main's and then trunk's read as two branches.
+		e.Why += "; a frozen test that trunk (" + trunk + ") changed too is taken only as the clean merge of its " +
+			"frozen copy and trunk's, and " + strings.Join(parts, "; ")
+	}
+	return e
+}
+
+// refuseChangedFreeze refuses a freeze whose files are not what was frozen,
+// judged as every gate judges them: a frozen file trunk changed alone, or that
+// is the clean merge of the freeze and trunk's, is not held against the story.
+// The tests are listed and git asked only where some frozen file differs.
+func refuseChangedFreeze(ctx context.Context, s *store.Store, id string, lock *model.Lock, at freezeAt) error {
+	if len(differingFrozen(s, lock)) == 0 {
+		return nil
+	}
+	h, err := heldTests(ctx, s, id, lock, at)
+	if len(h.broken) > 0 {
+		return h.list.explain(s, id, h.refusedFreeze(trunkName(s), h.list.here(h.broken)), unfreezeRouteAtAGate)
+	}
+	return err
 }
 
 // frozenFile is a frozen file that is not what was frozen, and whether it is
@@ -459,9 +633,10 @@ func (j judge) asTrunkHasIt(ctx context.Context, path string) bool {
 	return ok && err == nil && got == want
 }
 
-// acceptedLine says which test files were accepted as trunk's own, and the
-// trunk commit they were compared with. Each list is cut short at ten names;
-// the record's event names them all.
+// acceptedLine says which test files were accepted as trunk's own, and which
+// as the clean merge of the freeze and trunk's, and the trunk commit they were
+// compared with. Each list is cut short at ten names; the record's event names
+// them all.
 func acceptedLine(id, trunk string, t *model.TrunkTests, all bool) string {
 	list := quoteAll
 	if !all {
@@ -473,27 +648,36 @@ func acceptedLine(id, trunk string, t *model.TrunkTests, all bool) string {
 			return fmt.Sprintf("%s, and %d more", quoteAll(names[:shown]), len(names)-shown)
 		}
 	}
-	line := fmt.Sprintf("%s accepted as %s's, not held against %s (compared with %s at %s)",
-		countFiles(len(t.Files)+len(t.Gone)), trunk, id, trunk, t.Commit[:12])
-	if len(t.Files) > 0 {
-		line += ": " + list(t.Files)
+	var parts []string
+	if len(t.Files)+len(t.Gone) > 0 {
+		line := fmt.Sprintf("%s accepted as %s's, not held against %s (compared with %s at %s)",
+			countFiles(len(t.Files)+len(t.Gone)), trunk, id, trunk, t.Commit[:12])
+		if len(t.Files) > 0 {
+			line += ": " + list(t.Files)
+		}
+		if len(t.Gone) > 0 {
+			line += "; removed on " + trunk + ": " + list(t.Gone)
+		}
+		parts = append(parts, line)
 	}
-	if len(t.Gone) > 0 {
-		line += "; removed on " + trunk + ": " + list(t.Gone)
+	if len(t.Merged) > 0 {
+		parts = append(parts, fmt.Sprintf("%s taken as the clean merge of the freeze and %s's at %s, not held against %s: %s",
+			countFiles(len(t.Merged)), trunk, t.Commit[:12], id, list(t.Merged)))
 	}
-	return line
+	return strings.Join(parts, "; ")
 }
 
 // recordAccepted puts what was accepted as trunk's own on the record, with an
 // event where it is not what the record already says, and returns it. Where
 // nothing was accepted the record says nothing of any. The same is the same
-// trunk commit and the same two lists, name for name: takeTrunks writes both in
+// trunk commit and the same three lists, name for name: takeTrunks writes each in
 // path order with no path twice, so one acceptance is always one value, and a
 // record that names anything else gains the event.
 func recordAccepted(s *store.Store, id string, record *model.Record, t *model.TrunkTests) *model.TrunkTests {
 	was := record.TrunkTests
 	record.TrunkTests = t
-	if t != nil && (was == nil || was.Commit != t.Commit || !slices.Equal(was.Files, t.Files) || !slices.Equal(was.Gone, t.Gone)) {
+	if t != nil && (was == nil || was.Commit != t.Commit || !slices.Equal(was.Files, t.Files) || !slices.Equal(was.Gone, t.Gone) ||
+		!slices.Equal(was.Merged, t.Merged)) {
 		record.Append("trunk_tests", acceptedLine(id, trunkName(s), t, true), s.Now())
 	}
 	return t

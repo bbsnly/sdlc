@@ -828,7 +828,8 @@ Every command green.
       "verdict": "approve",
       "round": 1,
       "subject": "<hash>",
-      "file": ".sdlc/stories/US-001/reviews/verifier_review-verifier-1.md"
+      "file": ".sdlc/stories/US-001/reviews/verifier_review-verifier-1.md",
+      "base": "<hash>"
     },
     {
       "at": "<time>",
@@ -837,7 +838,8 @@ Every command green.
       "verdict": "approve",
       "round": 1,
       "subject": "<hash>",
-      "file": ".sdlc/stories/US-001/reviews/code_review-code-reviewer-1.md"
+      "file": ".sdlc/stories/US-001/reviews/code_review-code-reviewer-1.md",
+      "base": "<hash>"
     },
     {
       "at": "<time>",
@@ -846,7 +848,8 @@ Every command green.
       "verdict": "approve",
       "round": 1,
       "subject": "<hash>",
-      "file": ".sdlc/stories/US-001/reviews/code_review-security-1.md"
+      "file": ".sdlc/stories/US-001/reviews/code_review-security-1.md",
+      "base": "<hash>"
     },
     {
       "at": "<time>",
@@ -855,7 +858,8 @@ Every command green.
       "verdict": "approve",
       "round": 1,
       "subject": "<hash>",
-      "file": ".sdlc/stories/US-001/reviews/code_review-perf-1.md"
+      "file": ".sdlc/stories/US-001/reviews/code_review-perf-1.md",
+      "base": "<hash>"
     },
     {
       "at": "<time>",
@@ -864,7 +868,8 @@ Every command green.
       "verdict": "approve",
       "round": 1,
       "subject": "<hash>",
-      "file": ".sdlc/stories/US-001/reviews/code_review-human-advocate-1.md"
+      "file": ".sdlc/stories/US-001/reviews/code_review-human-advocate-1.md",
+      "base": "<hash>"
     }
   ]
 }

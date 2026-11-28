@@ -49,7 +49,8 @@ var (
 		{"that a nit in a file the story changes is fixed in the same rework pass or declined with a reason",
 			[][]string{fdNit, {"chang"}, {"same rework", "same pass", "rework pass"}, {"fix"}, {"declin"}, {"reason"}}},
 		{"that a wave with only nits is closed by the implementer and only the reviewers who raised them looking again",
-			[][]string{{"only nits", "nits only", "nit-only", "nits-only", "no important"}, {"implementer"}, {"raised"}, fdLookAgain,
+			// US-128: "again" alone, so that the runbook can say it in fewer bytes.
+			[][]string{{"only nits", "nits only", "nit-only", "nits-only", "no important"}, {"implementer"}, {"raised"}, {"again"},
 				{"not the whole", "only the reviewer", "only those"}}},
 		{"that nits past the policy's cap are a count and need no closing",
 			[][]string{{"cap"}, {"count"}, {"no closing", "need no clos", "needs no clos", "not closed", "nothing to close"}}},

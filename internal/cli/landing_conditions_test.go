@@ -191,9 +191,11 @@ func hcApprovedAndReplayed(t *testing.T) (main, wt, moved string, open func()) {
 // the very one that was reviewed, so no review is asked for again and none is
 // recorded: the reviewed tree the approval was given for is still the one the
 // record names. Only the tip says the work is not what the stop made. The
-// commit is made again with another message, or a person rebases the story by
-// hand onto a trunk that moved once more; either way the stop is refused with
-// SDLC-E0037, as rebased, and nothing lands on the approval the story had.
+// commit is made again with another message, and the stop is refused with
+// SDLC-E0037, as rebased, and nothing lands on the approval the story had: the
+// words of a commit are not its lines. A person's rebase by hand onto a trunk
+// that moved once more, which leaves the change line for line the one
+// approved, lands on that approval since US-128 AC-12, in us128_rebased_test.go.
 func TestAC1InATierThatWaitsTheApprovalDoesNotStandForATipTheReplayMarkDoesNotName(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -205,12 +207,6 @@ func TestAC1InATierThatWaitsTheApprovalDoesNotStandForATipTheReplayMarkDoesNotNa
 			t.Helper()
 			swGit(t, wt, "-c", "user.email=t@example.com", "-c", "user.name=Test", "commit", "--quiet", "--amend", "-m", "docs: map US-001, said another way")
 			return moved
-		}},
-		{"AC-1 rebased by hand onto a trunk that moved again", func(t *testing.T, main, wt, _ string) string {
-			t.Helper()
-			again := swCommitFile(t, main, "NOTES.md", "a second story's work\n", "a second story lands")
-			ldRebase(t, wt)
-			return again
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

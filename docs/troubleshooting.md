@@ -795,6 +795,13 @@ A few cases differ:
   the tests frozen again. One unfreeze and one freeze are enough, however many
   files are named.
 
+A frozen test that both the story and trunk changed is accepted where the file on disk is the
+clean merge of its frozen copy and trunk's, and the refusal's why line names each file that is
+not, with its cause. No merge driver or attribute shapes that merge, since `git merge-file` reads
+none. A conflict resolved by hand is still refused, as is a checkout that converts the file's line
+endings. Where the test is wrong and has to change, a person answers with one act,
+`sdlc approve <ID> --unfreeze --reason "<why>"`, which lifts the freeze.
+
 **Read more.**
 [When a frozen test was changed](guides/when-a-frozen-test-is-wrong.md#when-a-frozen-test-was-changed).
 
@@ -929,6 +936,12 @@ never causes it. The `fix` line says which of two cases you have:
   `sdlc stop` there again. Otherwise reopen the story, as
   [Reopen a finished story](guides/stopping-and-resuming-a-story.md#reopen-a-finished-story)
   shows.
+
+For a stale review, `sdlc review list` names the files that changed since it, or for a design
+review the plan's sections. A rebase that leaves the story's change line for line as it was keeps
+the reviews of the work, so they are not asked for again. An edit to the plan's
+`## Where each finding landed` section alone stales no design review while it holds only
+cross-references.
 
 **Read more.** [Why approvals go stale](the-loop.md#why-approvals-go-stale).
 
@@ -1156,7 +1169,7 @@ shows it as a `no pause` line.
 instead of answering for you:
 
 ```text
-a person reads the work and answers with "/sdlc:approve <ID>", or "sdlc approve <ID>", typing the first in Claude Code or running the second in their own terminal; once they have, the session commits the work they approved. An assistant does not answer for them: it hands the story to a person with "sdlc escalate pre_commit_approval --message 'ready for a person to approve before it is committed'" and stops
+a person reads the work and answers with "/sdlc:approve <ID>", or "sdlc approve <ID>", typing the first in Claude Code or running the second in their own terminal; once they have, the session commits the work they approved. A rebase that leaves the story's own change line for line the one a person approved keeps that approval, so this asks only for work that changed since. An assistant does not answer for them: it hands the story to a person with "sdlc escalate pre_commit_approval --message 'ready for a person to approve before it is committed'" and stops
 ```
 
 So read the story's changes in its worktree, then answer there. Type
@@ -1232,6 +1245,9 @@ An approval does not reach everything. It does not cover:
   not in your main checkout's or the worktree's own copy: the landing holds
   the story to its commits, and a commit gate run again does not;
 - a commit gate recorded by an older `sdlc`.
+
+A rebase that leaves the story's own change line for line the one a person approved keeps that
+approval, at the commit gate and at the stop.
 
 **Read more.**
 [The pause before the commit](guides/human-approval-gates.md#the-pause-before-the-commit).
@@ -1403,6 +1419,10 @@ At landing the choices are the same. To leave the files out, take them off the
 story's branch and run `sdlc stop` again. To keep them, reopen the story first,
 as [SDLC-E0025](#sdlc-e0025) shows.
 
+Where the freeze has to be lifted, a person answers with one act,
+`sdlc approve <ID> --unfreeze --reason "<why>"`. An unfreeze does not clear a test file the story
+renamed or took away, so restore it from trunk.
+
 **Read more.**
 [Adding a test file after the freeze](guides/when-a-frozen-test-is-wrong.md#adding-a-test-file-after-the-freeze).
 
@@ -1487,6 +1507,9 @@ $ sdlc start <ID>
 ```
 
 The story's own commit, made once its code review has passed, is not a move.
+
+A HEAD brought forward onto trunk in the story's own worktree, with no commit of the story's own,
+becomes the story's base at the next gate, and is not refused.
 
 **Read more.**
 [Take over from the loop](guides/stopping-and-resuming-a-story.md#take-over-from-the-loop).

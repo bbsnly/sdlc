@@ -16,6 +16,9 @@ package cli
 // between two runs is replaced: where the project is, the time, and the names of
 // commits and trees.
 //
+// US-128 AC-14 rewrote SDLC-E0029's fix in them, to the text
+// internal/sdlcerr/us128_test.go pins, and nothing else.
+//
 // US-112.4 added the test reviewer to them, and nothing else: its approve before
 // the freeze, its row in every review list, the thirteenth agent in the staffing,
 // and what the record and the log then hold of the three. The freeze itself prints

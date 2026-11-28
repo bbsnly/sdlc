@@ -75,8 +75,21 @@ follow it.
 
 ## Lift the freeze
 
-Lifting the freeze takes three commands, run in a terminal of your own from the
-story's worktree. The first two put the story back in your hands:
+Lifting the freeze takes one command, with your reason, run in a terminal of
+your own from the story's worktree:
+
+```console
+$ cd .sdlc/worktrees/AUTH-3
+$ sdlc approve AUTH-3 --unfreeze --reason "TestAC1 expects 401 for a token that expires in an hour; AC-1 rejects only an expiry in the past"
+```
+
+It answers the hand-over, starts the story again and lifts the freeze, in that
+order. If a step fails, it says what was done and prints the commands still to
+run: `sdlc start` and `sdlc unfreeze` if starting failed, `sdlc unfreeze` alone
+if lifting the freeze did.
+
+The same three steps can be run one at a time. The first two put the story
+back in your hands:
 
 ```console
 $ cd .sdlc/worktrees/AUTH-3

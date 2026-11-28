@@ -1986,6 +1986,44 @@ func subcommand(args []string) string {
 	return ""
 }
 
+// subcommands is every word some reading of args takes for the subcommand. A
+// value flag takes the next word, and one read both ways (flagReadBothWays)
+// may also leave it. A long flag of no known value, or a two-letter short one,
+// may take the next word or none: cobra's command lookup takes the word after
+// a flag the root does not know as its value, so `sdlc --unfreeze US-001
+// approve` ran approve while the word read as the subcommand was US-001
+// (security F-1 of US-128's design review), and `sdlc --replace US-001 remap`
+// ran remap the same way. Each flag is read both ways on its own, in one pass
+// over the words, each position reached once: `sdlc --json --unfreeze US-001
+// approve` mixes the two readings, and reading every flag one way or every
+// flag the other missed it (security F-6).
+func subcommands(args []string) []string {
+	reach := make([]bool, len(args)+2)
+	reach[0] = true
+	var out []string
+	for i, a := range args {
+		if !reach[i] {
+			continue
+		}
+		if !strings.HasPrefix(a, "-") {
+			if !slices.Contains(out, a) {
+				out = append(out, a)
+			}
+			continue
+		}
+		switch {
+		case ValueFlags[a]:
+			reach[i+2] = true
+			reach[i+1] = reach[i+1] || flagReadBothWays(a)
+		case a != "--" && !strings.Contains(a, "=") && (strings.HasPrefix(a, "--") || len(a) == 2):
+			reach[i+1], reach[i+2] = true, true
+		default:
+			reach[i+1] = true
+		}
+	}
+	return out
+}
+
 // gitCommand is the subcommand a git command runs, past git's own options, and
 // the directory a -C in front of it moves it to. The word `commit` anywhere
 // after git was a commit, so `git log --grep commit` met the commit gate.

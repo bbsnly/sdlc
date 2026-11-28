@@ -3,10 +3,9 @@ package cli
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -140,10 +139,35 @@ func (f *freezer) take() error {
 		f.files = files
 		return f.vet(id, false, hashes)
 	}
-	if err := f.s.SaveLock(model.NewLock(id, hashes, f.s.Now())); err != nil {
+	if err := f.saveLock(model.NewLock(id, hashes, f.s.Now())); err != nil {
 		return err
 	}
 	return f.sayFrozen(id, files, nil)
+}
+
+// saveLock saves the freeze with the git blob of each frozen file it names
+// none for yet (US-128 AC-3): the frozen copy, kept as an object whatever a
+// rebase does to the story's commits, from which a frozen test both sides
+// changed is merged again with trunk's. Written from the disk's bytes as the
+// lock hashes them, and used only where its bytes hash to the lock's SHA-256
+// (THREATS T-2), so a blob of bytes that changed in between is never taken.
+// A blob already named is kept: a frozen file's bytes may since be trunk's.
+func (f *freezer) saveLock(lock *model.Lock) error {
+	var missing []string
+	for _, p := range slices.Sorted(maps.Keys(lock.Files)) {
+		if _, ok := lock.Blobs[p]; !ok {
+			missing = append(missing, p)
+		}
+	}
+	blobs, err := gitx.WriteBlobs(f.cmd.Context(), f.s.Root(), missing)
+	if err != nil {
+		return err
+	}
+	if len(blobs) > 0 && lock.Blobs == nil {
+		lock.Blobs = map[string]string{}
+	}
+	maps.Copy(lock.Blobs, blobs)
+	return f.s.SaveLock(lock)
 }
 
 // testsToHold is the test files a first freeze would hold, with their hashes,
@@ -298,11 +322,32 @@ func forTheFreeze(err error) error {
 // carry the separator or a line break; beside its own hash, a rename or two
 // files' contents swapped is a change.
 func testsDigest(files []string, hashes map[string]string) string {
-	sum := sha256.New()
+	return store.ContentHash(testsManifest(files, hashes))
+}
+
+// testsManifest is the lines testsDigest is the hash of, which a review of the
+// tests keeps so that the files changed since it can be named (US-128 AC-7).
+func testsManifest(files []string, hashes map[string]string) []byte {
+	var b strings.Builder
 	for _, name := range slices.Sorted(slices.Values(files)) {
-		fmt.Fprintf(sum, "%q %s\n", name, hashes[name])
+		fmt.Fprintf(&b, "%q %s\n", name, hashes[name])
 	}
-	return hex.EncodeToString(sum.Sum(nil))
+	return []byte(b.String())
+}
+
+// manifestHashes is each file a tests manifest names, to its hash. A line that
+// does not read as one names nothing.
+func manifestHashes(manifest []byte) map[string]string {
+	hashes := map[string]string{}
+	for line := range strings.Lines(string(manifest)) {
+		quoted, err := strconv.QuotedPrefix(line)
+		if err != nil {
+			continue
+		}
+		name, _ := strconv.Unquote(quoted)
+		hashes[name] = strings.TrimSpace(line[len(quoted):])
+	}
+	return hashes
 }
 
 // refuseOrExtend is what a freeze that still stands means for a second
@@ -457,7 +502,7 @@ func (f *freezer) addToFreeze(id string, lock *model.Lock) (bool, error) {
 	if f.vetting() {
 		return true, f.vet(id, true, lock.Files)
 	}
-	if err := f.s.SaveLock(lock); err != nil {
+	if err := f.saveLock(lock); err != nil {
 		return true, err
 	}
 	return true, f.sayFrozen(id, lock.Paths(), added)
@@ -466,10 +511,18 @@ func (f *freezer) addToFreeze(id string, lock *model.Lock) (bool, error) {
 // pendingAdditions is the test files written since the freeze was taken, which
 // it does not yet hold, and every test file listed. A freeze whose own files
 // have changed gets nothing added: the new files would go in, and the change
-// would go through with them.
+// would go through with them. Changed is as every gate judges it, so a frozen
+// file that is trunk's, or the clean merge of the freeze and trunk's, does not
+// stop the freeze growing where the gates take it.
 func pendingAdditions(ctx context.Context, s *store.Store, lock *model.Lock) (added, listed []string, err error) {
-	if changed := verifyFreeze(s, lock); len(changed) > 0 {
-		return nil, nil, brokenFreeze(changed)
+	if len(differingFrozen(s, lock)) > 0 {
+		record, err := s.Record(lock.Story)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := refuseChangedFreeze(ctx, s, lock.Story, lock, freezeAt{cut: record.Cut, forks: forksOf(record)}); err != nil {
+			return nil, nil, err
+		}
 	}
 	listed, err = listedTests(ctx, s)
 	return unheldOf(lock, listed), listed, err
@@ -577,6 +630,13 @@ func runUnfreeze(cmd *cobra.Command, reason string) error {
 	if err != nil {
 		return err
 	}
+	return liftFreeze(cmd, s, id, lock, reason)
+}
+
+// liftFreeze lifts the freeze on id, under the lock the caller holds, once
+// everything that could refuse it has been asked: the lock goes, the reason
+// goes on the record, and Gate 3 and every gate after it are open again.
+func liftFreeze(cmd *cobra.Command, s *store.Store, id string, lock *model.Lock, reason string) error {
 	if err := s.ClearLock(); err != nil {
 		return err
 	}

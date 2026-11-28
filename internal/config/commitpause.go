@@ -195,8 +195,15 @@ func (p CommitPause) NoPause() string {
 // person decided, or was sent back, the files that pause it are named too, so
 // that every refusal of a path's pause says which.
 func (p CommitPause) WaitsIn(r *model.Record, tree string) string {
+	return p.WaitsWhere(r, func(a model.Approval) bool { return a.TreeHash == tree })
+}
+
+// WaitsWhere is WaitsIn with the work matched as match says, so that an
+// approval whose change stood across a rebase answers for the tree after it
+// (US-128 AC-12).
+func (p CommitPause) WaitsWhere(r *model.Record, match func(model.Approval) bool) string {
 	why := p.Why()
-	got := r.WaitsForApprovalBecause(why, tree)
+	got := r.WaitsForApprovalWhere(why, match)
 	if got == "" || got == why {
 		return got
 	}

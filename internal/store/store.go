@@ -286,18 +286,11 @@ func (s *Store) CommitPause(id string) (string, bool, error) {
 // in the backlog, without the status and updated fields the loop writes as the
 // story moves. Change what the story asks for, and a review of it is stale.
 func (s *Store) StorySubject(id string) (string, error) {
-	story, _, err := s.Story(id)
+	raw, err := s.StorySubjectContent(id)
 	if err != nil {
 		return "", err
 	}
-	subject := *story
-	subject.Status, subject.Updated = "", ""
-	raw, err := json.Marshal(subject)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:]), nil
+	return ContentHash(raw), nil
 }
 
 // Config is the project's configuration, as the store was opened with it.

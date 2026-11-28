@@ -712,6 +712,13 @@ func TestAFinishedStoryInItsWorktreeIsSaidToWaitToLand(t *testing.T) {
 // the cut, the change took those in, and the commit gate warned that the story
 // changes the loop's files where only trunk had. It is measured from the trunk
 // commit the story sits on, which leaves none of the story's commits out.
+//
+// US-128 AC-4 changes the second case on purpose: the reviews recorded before
+// that rebase stand, since the change measured from where the reviewed branch
+// met trunk is line for line the one reviewed, so the commit gate passes on
+// them with nothing reviewed again, and records the same base. Where trunk was
+// rewritten so that it no longer holds where the reviewed branch met it, the
+// reviews are recorded again, as before.
 func TestTheChangeIsRecordedAtTheCommitGateFromTheRightBase(t *testing.T) {
 	t.Parallel()
 	t.Run("D4 as cut", func(t *testing.T) {
@@ -728,7 +735,7 @@ func TestTheChangeIsRecordedAtTheCommitGateFromTheRightBase(t *testing.T) {
 			t.Error("a landing mark was written before any landing")
 		}
 	})
-	t.Run("D4 rebased onto a trunk that holds the cut", func(t *testing.T) {
+	t.Run("D4 and US-128 AC-4 rebased onto a trunk that holds the cut", func(t *testing.T) {
 		t.Parallel()
 		main, wt, cut := ldWalkedFrom(t, ldWalk{})
 		ldWork(t, wt)
@@ -736,8 +743,11 @@ func TestTheChangeIsRecordedAtTheCommitGateFromTheRightBase(t *testing.T) {
 		commitEverything(t, wt)
 		moved := ldMoveTrunk(t, main)
 		ldRebase(t, wt)
-		ldReviewAgain(t, wt)
-		wtMust(t, wt, ldSession, "", "gate", "commit", "pass", "--note", "committed after a rebase")
+		reviews := len(swRecord(t, main, "US-001").Reviews)
+		wtMust(t, wt, ldSession, "", "gate", "commit", "pass", "--note", "committed after a rebase, on the reviews it had")
+		if got := len(swRecord(t, main, "US-001").Reviews); got != reviews {
+			t.Errorf("the record has %d reviews, want the %d it had: AC-4 of US-128 asks for none again", got, reviews)
+		}
 		r := lxRecord(t, main)
 		if r["cut"] != cut {
 			t.Errorf("cut is %v, want the commit the branch was cut from, %s", r["cut"], cut)

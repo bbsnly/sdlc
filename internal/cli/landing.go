@@ -294,6 +294,10 @@ type landState struct {
 	marked           bool
 	change           string
 	rebased, changed bool
+	// byHand is a person's rebase the check found the story's commits made
+	// again by, one for one, which a replay of the stop's writes beside its
+	// own so that its chain can step over it (US-128 AC-12).
+	byHand *model.Replay
 	// accepted is the test files the freeze check took as trunk's own.
 	accepted *model.TrunkTests
 	// landingRun is what the landing ran and the tree it ran on, nil where
@@ -1200,6 +1204,9 @@ func (l *lander) changeChecks(ctx context.Context, st *landState) error {
 	// check before it had just passed. Every other tip is held to the change
 	// the commit gate recorded.
 	st.changed = !ownReplay(*st) && (st.record.Change == "" || change != st.record.Change)
+	if st.changed && l.carriedAtStop(ctx, *st, reference) {
+		st.changed = false
+	}
 	if st.changed {
 		if err := l.requireReviewsAgain(ctx, st); err != nil {
 			return err
@@ -1213,6 +1220,41 @@ func (l *lander) changeChecks(ctx context.Context, st *landState) error {
 	// Asked whether or not L8 was: an amended message or author leaves the
 	// change, and so everything above, exactly as it was.
 	return l.requireCommitsApproved(ctx, st)
+}
+
+// carriedAtStop reports whether a person's rebase left the change the commit
+// gate recorded, from reference, where it was measured, to the commit it
+// kept, line for line the change from S to the tip, in both directions and
+// with what the landing leaves out left out (US-128 AC-4, AC-12). Where it
+// did, the record says so, with both bases.
+func (l *lander) carriedAtStop(ctx context.Context, st landState, reference string) bool {
+	if st.record.Change == "" || st.record.Commit == "" {
+		return false
+	}
+	was := store.Change{Base: reference, Tree: st.record.Commit}
+	carried, err := l.s.Carries(ctx, was, store.Change{Base: st.from, Tree: st.tip}, leftOut...)
+	if err != nil || !carried {
+		return false
+	}
+	noteCarried(st.record, l.s.Now(), fmt.Sprintf("the reviews by %s and the approval of the change committed at %s "+
+		"stand across a rebase that left it line for line as it was: base %s to %s",
+		strings.Join(l.workReviewers(st.record), ", "), short(st.record.Commit), short(reference), short(st.from)))
+	return true
+}
+
+// workReviewers names, as role at gate, every review of the work that stands
+// on the record, for the stop's carried event: "the reviews" named nobody a
+// person could check (code-reviewer F-2 of the code review).
+func (l *lander) workReviewers(record *model.Record) []string {
+	var named []string
+	for _, gate := range []model.Gate{model.GateVerifierReview, model.GateCodeReview} {
+		for _, r := range l.s.Config().Team.ReviewersFor(gate) {
+			if latest, ok := record.StandingReview(gate, r.Role); ok {
+				named = append(named, latest.Role+" at "+string(gate))
+			}
+		}
+	}
+	return named
 }
 
 // diffDriversOverridable refuses where the configuration, as the story's
@@ -1370,13 +1412,23 @@ func (l *lander) requireApprovalAgain(ctx context.Context, st landState) error {
 	if err != nil {
 		return err
 	}
-	why := pause.WaitsIn(st.record, tree)
+	// A person's rebase is one onto a trunk commit the stop's replay did not
+	// put the story on. A tip made again on the very commit it did is no
+	// rebase, and asks again: the words of a commit are not its lines. The
+	// stop's own replay is asked of the tree the commit gate asked it of,
+	// never of an approval's own change, so a review recorded after the
+	// commit gate still leaves it no tree to read the approval against.
+	byPerson := !ownReplay(st) && (st.record.Replay == nil || st.record.Replay.Onto != st.from)
+	why := pause.WaitsWhere(st.record, l.approvalStands(ctx, st, tree, byPerson))
 	if why == "" {
 		return nil
 	}
 	since := " since it was rebased"
 	switch {
-	case ownReplay(st):
+	case ownReplay(st) || !st.changed && byPerson:
+		// A person's rebase onto another trunk commit that left the change the
+		// commit gate recorded line for line as it was, or exactly, is asked
+		// the same: of the tree the commit gate asked it of (US-128 AC-12).
 		// The stop's own replay is the reviewed change line for line, so the
 		// question is the one the commit gate asked, of the tree it asked it
 		// of: no tree after the replay is one a person saw.
@@ -1389,6 +1441,12 @@ func (l *lander) requireApprovalAgain(ctx context.Context, st landState) error {
 	case !st.rebased:
 		since = " since its change changed"
 	}
+	return sdlcerr.New(sdlcerr.ApprovalRequired, quote(l.id)+" has not been approved by a person"+since, why).
+		WithFix(l.approveAgainFix())
+}
+
+// approveAgainFix is the fix of an approval the stop asks for again.
+func (l *lander) approveAgainFix() string {
 	fix := `a person reads the work as it now is and answers with "/sdlc:approve ` + l.id + `", or "sdlc approve ` +
 		l.id + `", typing the first in Claude Code or running the second in their own terminal, in ` +
 		worktreeIn(l.id) + `; once they have, "sdlc stop" there lands it`
@@ -1397,8 +1455,33 @@ func (l *lander) requireApprovalAgain(ctx context.Context, st landState) error {
 		// written, the fix above ended at `sdlc escalate` refusing.
 		fix += `. Where ` + noIterationToHandOver(l.id) + `, and it is handed over there`
 	}
-	fix += `. ` + assistantHandsOver("the work changed since a person approved it", l.running)
-	return sdlcerr.New(sdlcerr.ApprovalRequired, quote(l.id)+" has not been approved by a person"+since, why).WithFix(fix)
+	return fix + `. ` + assistantHandsOver("the work changed since a person approved it", l.running)
+}
+
+// approvalStands is the match the stop asks of an approval: given for the
+// tree, or, after a person's rebase, for a change that stood across it.
+func (l *lander) approvalStands(ctx context.Context, st landState, tree string, byPerson bool) func(model.Approval) bool {
+	return func(a model.Approval) bool {
+		return a.TreeHash == tree || byPerson && l.approvalCarried(ctx, st, a)
+	}
+}
+
+// approvalCarried reports whether a, an approval with a base, was given for a
+// change that is line for line the one from S to the tip, with what the
+// landing leaves out left out (US-128 AC-12). Where it is, the record says so,
+// with both bases.
+func (l *lander) approvalCarried(ctx context.Context, st landState, a model.Approval) bool {
+	if a.Base == "" {
+		return false
+	}
+	carried, err := l.s.CarriesWork(ctx, store.Change{Base: a.Base, Tree: a.TreeHash},
+		store.Change{Base: st.from, Tree: st.tip}, codemap)
+	if err != nil || !carried {
+		return false
+	}
+	noteCarried(st.record, l.s.Now(), fmt.Sprintf("the approval given at %s stands across a rebase that left the "+
+		"change line for line as approved: base %s to %s", a.At, short(a.Base), short(st.from)))
+	return true
 }
 
 // pauseAtLanding is whether the stop waits for a person: for the story's risk
@@ -2060,6 +2143,9 @@ func (l *lander) ontoTrunk(ctx context.Context, st landState) (landState, error)
 	}
 	put := model.Replay{From: S, To: after, Onto: T}
 	r.Replay = &put
+	if st.byHand != nil && st.byHand.To == S {
+		r.Append(eventRebasedByHand, rebasedLine(l.id, trunk, *st.byHand), l.s.Now())
+	}
 	r.Append("replayed", replayedLine(l.id, trunk, put, true), l.s.Now())
 	if err := l.s.SaveRecord(r); err != nil {
 		return st, err
@@ -2179,4 +2265,14 @@ func (l *lander) notReplayed(ctx context.Context, st landState, cause error) err
 			`user.email, then sdlc stop in ` + wt + `. Where it is a conflict git names no file for, such as a ` +
 			`directory against a file: cd -- ` + wt + `; then git rebase ` + shellWord(trunk) + `; resolve it; then ` +
 			`sdlc stop. An assistant hands the story to a person with "sdlc escalate" and stops`).WithCause(cause)
+}
+
+// noteCarried records that a review or an approval stood across a rebase,
+// once: the stop asks its checks before a replay, after it and after the
+// commands, and the same finding said three times reads as three rebases.
+func noteCarried(record *model.Record, at time.Time, message string) {
+	if last, ok := newestEvent(record, model.EventCarried); ok && last == message {
+		return
+	}
+	record.Append(model.EventCarried, message, at)
 }

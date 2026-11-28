@@ -350,7 +350,7 @@ stderr:
 $ sdlc gate design_review pass --note nobody objected --json
 exit 1
 stdout:
-{"ok":false,"error":"design_review cannot pass until its reviews are in","why":"architect has not reviewed; red-team has not reviewed; security has not reviewed; perf has not reviewed; human-advocate has not reviewed","fix":"delegate to the reviewers this gate expects -- \"sdlc review list\" shows who is outstanding","code":"SDLC-E0029","docs":"https://github.com/bbsnly/sdlc/blob/main/docs/troubleshooting.md#sdlc-e0029"}
+{"ok":false,"error":"design_review cannot pass until its reviews are in","why":"architect has not reviewed; red-team has not reviewed; security has not reviewed; perf has not reviewed; human-advocate has not reviewed","fix":"delegate to the reviewers this gate expects -- \"sdlc review list\" shows who is outstanding and, for each stale review, the files or the PLAN.md sections that changed since it, which is all a resumed reviewer needs to read again. A rebase that leaves the story's own change line for line the one reviewed keeps the reviews, and so does an edit to PLAN.md's \"## Where each finding landed\" section alone","code":"SDLC-E0029","docs":"https://github.com/bbsnly/sdlc/blob/main/docs/troubleshooting.md#sdlc-e0029"}
 stderr:
 
 $ sdlc review add design_review architect block --important 1 --note AC-1 has no step --finding important AC-1 has no step --json
@@ -404,7 +404,7 @@ stderr:
 $ sdlc gate design_review pass --json
 exit 1
 stdout:
-{"ok":false,"error":"design_review cannot pass until its reviews are in","why":"human-advocate has not reviewed","fix":"delegate to the reviewers this gate expects -- \"sdlc review list\" shows who is outstanding","code":"SDLC-E0029","docs":"https://github.com/bbsnly/sdlc/blob/main/docs/troubleshooting.md#sdlc-e0029"}
+{"ok":false,"error":"design_review cannot pass until its reviews are in","why":"human-advocate has not reviewed","fix":"delegate to the reviewers this gate expects -- \"sdlc review list\" shows who is outstanding and, for each stale review, the files or the PLAN.md sections that changed since it, which is all a resumed reviewer needs to read again. A rebase that leaves the story's own change line for line the one reviewed keeps the reviews, and so does an edit to PLAN.md's \"## Where each finding landed\" section alone","code":"SDLC-E0029","docs":"https://github.com/bbsnly/sdlc/blob/main/docs/troubleshooting.md#sdlc-e0029"}
 stderr:
 
 $ sdlc review add design_review human-advocate approve --json
@@ -440,7 +440,7 @@ stderr:
 $ sdlc gate verifier_review pass --json
 exit 1
 stdout:
-{"ok":false,"error":"verifier_review cannot pass until its reviews are in","why":"verifier has not reviewed","fix":"delegate to the reviewers this gate expects -- \"sdlc review list\" shows who is outstanding","code":"SDLC-E0029","docs":"https://github.com/bbsnly/sdlc/blob/main/docs/troubleshooting.md#sdlc-e0029"}
+{"ok":false,"error":"verifier_review cannot pass until its reviews are in","why":"verifier has not reviewed","fix":"delegate to the reviewers this gate expects -- \"sdlc review list\" shows who is outstanding and, for each stale review, the files or the PLAN.md sections that changed since it, which is all a resumed reviewer needs to read again. A rebase that leaves the story's own change line for line the one reviewed keeps the reviews, and so does an edit to PLAN.md's \"## Where each finding landed\" section alone","code":"SDLC-E0029","docs":"https://github.com/bbsnly/sdlc/blob/main/docs/troubleshooting.md#sdlc-e0029"}
 stderr:
 
 $ sdlc review add verifier_review verifier approve --json
@@ -464,7 +464,7 @@ stderr:
 $ sdlc gate code_review pass --json
 exit 1
 stdout:
-{"ok":false,"error":"code_review cannot pass until its reviews are in","why":"security has not reviewed; perf has not reviewed; human-advocate has not reviewed","fix":"delegate to the reviewers this gate expects -- \"sdlc review list\" shows who is outstanding","code":"SDLC-E0029","docs":"https://github.com/bbsnly/sdlc/blob/main/docs/troubleshooting.md#sdlc-e0029"}
+{"ok":false,"error":"code_review cannot pass until its reviews are in","why":"security has not reviewed; perf has not reviewed; human-advocate has not reviewed","fix":"delegate to the reviewers this gate expects -- \"sdlc review list\" shows who is outstanding and, for each stale review, the files or the PLAN.md sections that changed since it, which is all a resumed reviewer needs to read again. A rebase that leaves the story's own change line for line the one reviewed keeps the reviews, and so does an edit to PLAN.md's \"## Where each finding landed\" section alone","code":"SDLC-E0029","docs":"https://github.com/bbsnly/sdlc/blob/main/docs/troubleshooting.md#sdlc-e0029"}
 stderr:
 
 $ sdlc review add code_review security note --json
@@ -482,7 +482,7 @@ stderr:
 $ sdlc gate code_review pass --json
 exit 1
 stdout:
-{"ok":false,"error":"code_review cannot pass until its reviews are in","why":"human-advocate has not reviewed","fix":"delegate to the reviewers this gate expects -- \"sdlc review list\" shows who is outstanding","code":"SDLC-E0029","docs":"https://github.com/bbsnly/sdlc/blob/main/docs/troubleshooting.md#sdlc-e0029"}
+{"ok":false,"error":"code_review cannot pass until its reviews are in","why":"human-advocate has not reviewed","fix":"delegate to the reviewers this gate expects -- \"sdlc review list\" shows who is outstanding and, for each stale review, the files or the PLAN.md sections that changed since it, which is all a resumed reviewer needs to read again. A rebase that leaves the story's own change line for line the one reviewed keeps the reviews, and so does an edit to PLAN.md's \"## Where each finding landed\" section alone","code":"SDLC-E0029","docs":"https://github.com/bbsnly/sdlc/blob/main/docs/troubleshooting.md#sdlc-e0029"}
 stderr:
 
 $ sdlc review add code_review human-advocate approve --json
@@ -998,7 +998,8 @@ stderr:
       "at": "<time>",
       "decision": "approved",
       "type": "spec_unclear",
-      "tree_hash": "<sha>"
+      "tree_hash": "<sha>",
+      "base": "<sha>"
     }
   ],
   "reviews": [
@@ -1074,7 +1075,8 @@ stderr:
       "verdict": "approve",
       "round": 1,
       "subject": "<sha>",
-      "file": ".sdlc/stories/US-001/reviews/verifier_review-verifier-1.md"
+      "file": ".sdlc/stories/US-001/reviews/verifier_review-verifier-1.md",
+      "base": "<sha>"
     },
     {
       "at": "<time>",
@@ -1083,7 +1085,8 @@ stderr:
       "verdict": "approve",
       "round": 1,
       "subject": "<sha>",
-      "file": ".sdlc/stories/US-001/reviews/code_review-code-reviewer-1.md"
+      "file": ".sdlc/stories/US-001/reviews/code_review-code-reviewer-1.md",
+      "base": "<sha>"
     },
     {
       "at": "<time>",
@@ -1092,7 +1095,8 @@ stderr:
       "verdict": "note",
       "round": 1,
       "subject": "<sha>",
-      "file": ".sdlc/stories/US-001/reviews/code_review-security-1.md"
+      "file": ".sdlc/stories/US-001/reviews/code_review-security-1.md",
+      "base": "<sha>"
     },
     {
       "at": "<time>",
@@ -1101,7 +1105,8 @@ stderr:
       "verdict": "approve",
       "round": 1,
       "subject": "<sha>",
-      "file": ".sdlc/stories/US-001/reviews/code_review-perf-1.md"
+      "file": ".sdlc/stories/US-001/reviews/code_review-perf-1.md",
+      "base": "<sha>"
     },
     {
       "at": "<time>",
@@ -1110,7 +1115,8 @@ stderr:
       "verdict": "approve",
       "round": 1,
       "subject": "<sha>",
-      "file": ".sdlc/stories/US-001/reviews/code_review-human-advocate-1.md"
+      "file": ".sdlc/stories/US-001/reviews/code_review-human-advocate-1.md",
+      "base": "<sha>"
     }
   ],
   "security_sensitive": false,

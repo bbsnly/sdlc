@@ -94,12 +94,13 @@ func (r *Record) LiftedForMaturity(rev Review) bool {
 }
 
 // StoppingBlocksSinceDecision is SinceDecision's count of a role's blocks at a
-// gate, less those lifted for maturity. Each block event is written with its
-// review, so the last n block reviews of the role at the gate are the n events.
+// gate, less those lifted for maturity and those that converge (US-128 AC-9),
+// each taken away once. Each block event is written with its review, so the
+// last n block reviews of the role at the gate are the n events.
 func (r *Record) StoppingBlocksSinceDecision(g Gate, role string) int {
 	n := r.SinceDecision(EventReview, ReviewEvent(g, role, VerdictBlock))
 	stopping, seen := n, 0
-	for _, rev := range slices.Backward(r.Reviews) {
+	for i, rev := range slices.Backward(r.Reviews) {
 		if seen == n {
 			break
 		}
@@ -107,7 +108,7 @@ func (r *Record) StoppingBlocksSinceDecision(g Gate, role string) int {
 			continue
 		}
 		seen++
-		if r.LiftedForMaturity(rev) {
+		if converges, _, _ := r.Converges(i); converges || r.LiftedForMaturity(rev) {
 			stopping--
 		}
 	}

@@ -313,12 +313,18 @@ func (g *gateRun) unmovedSince(head string, began map[model.Gate]model.GateResul
 	if !sameFreeze(frozen, lock) {
 		return nil, moved("the freeze was taken again or lifted")
 	}
+	// The commands may have moved what git answers, so nothing it said before
+	// them is taken for now.
+	gitx.Forget(g.cmd.Context())
 	if lock != nil {
-		if changed := verifyFreeze(s, lock); len(changed) > 0 {
-			return nil, brokenFreeze(changed)
+		// Judged as the gate judged it before the commands: compared raw, a
+		// frozen file the gate had accepted as trunk's, or as the clean merge,
+		// was refused here once its commands had passed.
+		at := freezeAt{cut: record.Cut, forks: forksOf(record), tip: head, base: g.record.Base}
+		if err := refuseChangedFreeze(g.cmd.Context(), s, id, lock, at); err != nil {
+			return nil, err
 		}
 	}
-	gitx.Forget(g.cmd.Context())
 	if now, err := gitx.Head(g.cmd.Context(), s.Root()); err != nil {
 		return nil, err
 	} else if now != head {

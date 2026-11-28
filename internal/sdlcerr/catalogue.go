@@ -66,7 +66,7 @@ var (
 	// fixes for this code end with: sdlcerr cannot import cli, so the two are
 	// kept together by hand.
 	ApprovalRequired = register("SDLC-E0037",
-		`a person reads the work and answers with "/sdlc:approve <ID>", or "sdlc approve <ID>", typing the first in Claude Code or running the second in their own terminal; once they have, the session commits the work they approved. An assistant does not answer for them: it hands the story to a person with "sdlc escalate pre_commit_approval --message 'ready for a person to approve before it is committed'" and stops`)
+		`a person reads the work and answers with "/sdlc:approve <ID>", or "sdlc approve <ID>", typing the first in Claude Code or running the second in their own terminal; once they have, the session commits the work they approved. A rebase that leaves the story's own change line for line the one a person approved keeps that approval, so this asks only for work that changed since. An assistant does not answer for them: it hands the story to a person with "sdlc escalate pre_commit_approval --message 'ready for a person to approve before it is committed'" and stops`)
 
 	NotOnTrunk = register("SDLC-E0038",
 		`switch to the branch named by git.trunk_branch in .sdlc/config.json, then start again`)
@@ -81,7 +81,7 @@ var (
 		`fix trunk, or revert what broke it, then start again — commands.smoke in .sdlc/config.json is the check that failed`)
 
 	UnfrozenTests = register("SDLC-E0043",
-		`remove the test files the freeze does not hold, or have a person run "/sdlc:unfreeze", or "sdlc unfreeze --reason ..." in their own terminal and freeze again, so they are frozen with the rest; in a story's own worktree a test file that only trunk changed since the story was cut is not held against the story, and one of trunk's that the story changed or took away is put back as trunk has it`)
+		`remove the test files the freeze does not hold, or have a person run "/sdlc:unfreeze", or "sdlc unfreeze --reason ..." in their own terminal and freeze again, so they are frozen with the rest; where the story waits for a person, they answer and lift the freeze in one act with "/sdlc:approve <ID> --unfreeze --reason ...", or "sdlc approve <ID> --unfreeze --reason ...". In a story's own worktree a test file that only trunk changed since the story was cut is not held against the story, and one of trunk's that the story changed or took away is put back as trunk has it: an unfreeze does not clear one the story renamed or took away, as the freeze holds only the files the worktree has, so restore it from trunk. An assistant does not lift the freeze: it hands the story to a person with "sdlc escalate" and stops`)
 
 	NoAcceptanceCriteria = register("SDLC-E0044",
 		`write the story's acceptance_criteria in the backlog, each an observable behaviour — or record "sdlc gate dor fail" and hand the question to a person with "sdlc escalate spec_unclear --message ..."`)
@@ -111,7 +111,7 @@ var (
 		`write the acceptance tests first, or widen paths.tests in .sdlc/config.json so it finds them`)
 
 	FreezeBroken = register("SDLC-E0025",
-		`restore the frozen tests, or have a person run "/sdlc:unfreeze", or "sdlc unfreeze --reason ..." in their own terminal and freeze again, so the change is on the record`)
+		`restore the frozen tests as they were frozen, or have a person run "/sdlc:unfreeze", or "sdlc unfreeze --reason ..." in their own terminal and freeze again, so the change is on the record; where the story waits for a person, they answer and lift the freeze in one act with "/sdlc:approve <ID> --unfreeze --reason ...", or "sdlc approve <ID> --unfreeze --reason ...". A frozen test that trunk changed too is not refused where it is, byte for byte, the clean merge of the frozen copy and trunk's, made with no merge driver or attribute; a conflict resolved by hand, or any other byte, is. An assistant does not lift the freeze: it hands the story to a person with "sdlc escalate frozen_test_wrong" and stops`)
 
 	ReasonRequired = register("SDLC-E0026",
 		`pass --reason with the one line that explains why the tests have to change`)
@@ -123,7 +123,7 @@ var (
 		`use one of: approve, block, note`)
 
 	ReviewsMissing = register("SDLC-E0029",
-		`delegate to the reviewers this gate expects -- "sdlc review list" shows who is outstanding`)
+		`delegate to the reviewers this gate expects -- "sdlc review list" shows who is outstanding and, for each stale review, the files or the PLAN.md sections that changed since it, which is all a resumed reviewer needs to read again. A rebase that leaves the story's own change line for line the one reviewed keeps the reviews, and so does an edit to PLAN.md's "## Where each finding landed" section alone`)
 
 	ReviewBlocks = register("SDLC-E0030",
 		`fix what the reviewer found, then have the same reviewer look again`)
@@ -150,7 +150,7 @@ var (
 		`change the settings the message names in .sdlc/config.json — docs/configuration.md says what each one takes; for a newer version, upgrade sdlc`)
 
 	TrunkMoved = register("SDLC-E0046",
-		`record the gate as failed, hand the story to a person with "sdlc escalate", and stop; a person keeps the commits or reverts them, and answers with "/sdlc:approve <ID>", or "sdlc approve <ID>", after which "sdlc start" picks the story up from where trunk is then`)
+		`record the gate as failed, hand the story to a person with "sdlc escalate", and stop; a person keeps the commits or reverts them, and answers with "/sdlc:approve <ID>", or "sdlc approve <ID>", after which "sdlc start" picks the story up from where trunk is then. A HEAD brought forward onto trunk in the story's own worktree, with no commit of the story's own, is not refused: the next gate takes it as the story's base`)
 
 	AcknowledgedUnknown = register("SDLC-E0047",
 		`run "/sdlc:ack", or "sdlc ack --through <commit>" in your own terminal to acknowledge a commit git has, or remove .sdlc/state/acknowledged to list every story; meanwhile "sdlc log --since <commit>" starts after a commit you name, and "sdlc log --all" lists every story`)

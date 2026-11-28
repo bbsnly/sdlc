@@ -477,6 +477,11 @@ type Lock struct {
 	Story  string            `json:"story"`
 	At     string            `json:"at"`
 	Files  map[string]string `json:"files"` // repository-relative path -> sha256
+	// Blobs is the git object holding each frozen file's bytes as they were
+	// frozen (US-128 AC-3), so the frozen copy can be rebuilt after the
+	// story's commits are rebased. A lock written before them has none, and is
+	// judged by the rule that held then.
+	Blobs map[string]string `json:"blobs,omitempty"`
 }
 
 // NewLock records a freeze.
@@ -854,6 +859,11 @@ type Review struct {
 	Nits      *int `json:"nits,omitempty"`
 	// Findings are what the review lists, each numbered F-n by AddReview.
 	Findings []Finding `json:"findings,omitempty"`
+	// Base is where HEAD met trunk when a review of the work was recorded,
+	// with Subject the tree it read: together, the change it reviewed, which a
+	// later rebase is measured against (US-128 AC-4). Empty on a review of
+	// anything else, and on one an older sdlc recorded.
+	Base string `json:"base,omitempty"`
 }
 
 // GateStatus is the outcome recorded for a gate.
@@ -1010,6 +1020,10 @@ type Approval struct {
 	// on the answer given before the story was first committed, when there is
 	// no commit of the story to name, and on one an older sdlc recorded.
 	Commit string `json:"commit,omitempty"`
+	// Base is where HEAD met trunk when the answer was given: with TreeHash,
+	// the change a person answered, which a later rebase is measured against
+	// (US-128 AC-12). Empty on an answer an older sdlc recorded.
+	Base string `json:"base,omitempty"`
 }
 
 // The kinds of hand-over the team adds. An approval of either is a person
@@ -1319,11 +1333,15 @@ type Fork struct {
 
 // TrunkTests is what a story accepted as trunk's own among its test files:
 // Commit is the trunk commit they were compared with, Files the ones there as
-// trunk has them, and Gone the frozen ones trunk removed.
+// trunk has them, Gone the frozen ones trunk removed, and Merged the frozen
+// ones both sides changed that are, byte for byte, the clean merge of the
+// frozen copy and trunk's (US-128 AC-1). The list is a report: every gate
+// judges the files again from the objects.
 type TrunkTests struct {
 	Commit string   `json:"commit"`
 	Files  []string `json:"files,omitempty"`
 	Gone   []string `json:"gone,omitempty"`
+	Merged []string `json:"merged,omitempty"`
 }
 
 // Spend is one amount recorded against the story, in US dollars.
@@ -1549,6 +1567,12 @@ const (
 	// landing, where nothing paused the story for a person: what `sdlc log`
 	// shows a person whose sign-off was not asked for (US-133).
 	EventLandedWithoutPause = "landed_without_pause"
+	// EventBaseMoved is a HEAD brought forward onto trunk, with no commit of
+	// the story's own, taken as the story's base (US-128 AC-5).
+	EventBaseMoved = "base_moved"
+	// EventCarried is a review or an approval that stood across a rebase which
+	// left the change line for line as it was (US-128 AC-4, AC-12).
+	EventCarried = "carried"
 )
 
 // EventBudget is a notice about cost: a story's per-story alert, or the one
@@ -1658,8 +1682,14 @@ func (r *Record) LatestDecision() (Approval, bool) {
 // before it still stands, and holds no answer of its own: otherwise approving
 // a failing agent's hand-over would approve the work for commit.
 func (r *Record) DecisionFor(tree string) (Approval, bool) {
+	return r.DecisionWhere(func(a Approval) bool { return a.TreeHash == tree })
+}
+
+// DecisionWhere is DecisionFor where the work is matched as match says: by its
+// tree, or by a change that stood across a rebase (US-128 AC-12).
+func (r *Record) DecisionWhere(match func(Approval) bool) (Approval, bool) {
 	for _, v := range slices.Backward(r.Approvals) {
-		if v.TreeHash == tree && v.AnswersCommit() {
+		if v.AnswersCommit() && match(v) {
 			return v, true
 		}
 	}
@@ -1684,7 +1714,13 @@ func TierWaits(tier string) string {
 // because: where no person has decided on any work of the story, that cause is
 // the answer.
 func (r *Record) WaitsForApprovalBecause(because, tree string) string {
-	if d, ok := r.DecisionFor(tree); ok {
+	return r.WaitsForApprovalWhere(because, func(a Approval) bool { return a.TreeHash == tree })
+}
+
+// WaitsForApprovalWhere is WaitsForApprovalBecause with the work matched as
+// DecisionWhere matches it.
+func (r *Record) WaitsForApprovalWhere(because string, match func(Approval) bool) string {
+	if d, ok := r.DecisionWhere(match); ok {
 		if d.Decision == DecisionApproved {
 			return ""
 		}

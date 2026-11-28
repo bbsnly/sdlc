@@ -1563,11 +1563,90 @@ func requireUnmoved(ctx context.Context, rd *reading, record *model.Record) erro
 	if head == record.Base {
 		return nil
 	}
+	brought, notBrought := broughtOntoTrunk(ctx, rd.s, record, head)
+	if brought {
+		record.Append(model.EventBaseMoved, fmt.Sprintf("HEAD brought forward onto %s with no commit of the story's own: "+
+			"the base is now %s, was %s", trunkName(rd.s), head[:12], record.Base[:min(len(record.Base), 12)]), rd.s.Now())
+		record.Base = head
+		return nil
+	}
 	return sdlcerr.New(sdlcerr.TrunkMoved,
 		fmt.Sprintf("HEAD has moved since the story started, from %s to %s",
 			record.Base[:min(len(record.Base), 12)], head[:min(len(head), 12)]),
 		"the story's work is committed at the commit gate, so a commit before it reached trunk "+
-			"with no gate passed, and the reviewers read the change against a HEAD that holds it")
+			"with no gate passed, and the reviewers read the change against a HEAD that holds it; it was not "+
+			"taken as HEAD brought forward onto trunk because "+notBrought)
+}
+
+// broughtOntoTrunk reports whether HEAD moved from the story's base only by
+// being brought forward onto trunk, which the next gate takes as the base
+// (US-128 AC-5). Every part has to hold, and anything git cannot answer is a
+// no, which leaves SDLC-E0046, and the first part that did not hold is what it
+// says: a person who rebased onto trunk and was still refused could not tell
+// which (human-advocate F-8 of the code review):
+//   - the story is in its own worktree, on its own branch. With git.worktrees
+//     off HEAD is trunk itself, and a commit made by a route the hook cannot
+//     read would meet every other part (THREATS T-5);
+//   - HEAD descends from the base, and trunk's tip, as the main checkout names
+//     trunk, descends from HEAD;
+//   - no commit between the base and HEAD is one the hook watched the story's
+//     session make, or one the story's list of its own commits names.
+func broughtOntoTrunk(ctx context.Context, s *store.Store, record *model.Record, head string) (bool, string) {
+	id, root := record.Story, s.Root()
+	if record.Base == gitx.NoCommits || head == gitx.NoCommits {
+		return false, "there was no commit to measure from"
+	}
+	if !inItsWorktree(s, id) {
+		return false, "the story is not in its own worktree"
+	}
+	if branch, err := gitx.Branch(ctx, root); err != nil || branch != store.StoryBranch(id) {
+		return false, "HEAD is not on " + store.StoryBranch(id)
+	}
+	m, err := mainSettingsOf(s)
+	if err != nil {
+		return false, "trunk's tip could not be read"
+	}
+	tip, err := gitx.BranchTip(ctx, root, m.trunk)
+	if err != nil {
+		return false, "trunk's tip could not be read"
+	}
+	fromBase, berr := gitx.IsAncestor(ctx, root, record.Base, head)
+	onTrunk, terr := gitx.IsAncestor(ctx, root, head, tip)
+	switch {
+	case berr != nil || terr != nil:
+		return false, "git could not say how HEAD, the base and trunk's tip are related"
+	case !fromBase:
+		return false, "HEAD does not descend from the story's base"
+	case !onTrunk:
+		return false, "trunk's tip does not descend from HEAD"
+	case !noCommitOfItsOwn(ctx, s, id, forksOf(record), record.Base, head):
+		return false, "a commit since the base is the story's own, or the story's commits could not be read"
+	}
+	return true, ""
+}
+
+// noCommitOfItsOwn reports whether no commit after from up to head is the
+// story's: one the hook watched its session make, or one its list of its own
+// commits names. What cannot be read is a no.
+func noCommitOfItsOwn(ctx context.Context, s *store.Store, id string, forks []model.Fork, from, head string) bool {
+	commits, err := gitx.CommitsBetween(ctx, s.Root(), from, head)
+	if err != nil {
+		return false
+	}
+	// A watched head is the one a commit was made on, so it names the commit
+	// whose first parent it is, as watchedRange reads it; the list names the
+	// story's first commit itself.
+	watched, err := s.ObservedCommits(ctx, id)
+	if err != nil {
+		return false
+	}
+	var own []string
+	for _, f := range forks {
+		own = append(own, f.First)
+	}
+	return !slices.ContainsFunc(commits, func(c gitx.Commit) bool {
+		return slices.Contains(watched, c.Parent) || slices.Contains(own, c.Hash)
+	})
 }
 
 // requireOrder keeps the loop a loop.
@@ -1623,12 +1702,27 @@ func requireApproval(ctx context.Context, rd *reading, id string, record *model.
 	if err != nil {
 		return err
 	}
-	why := pause.WaitsIn(record, tree)
+	stands := rd.approvalStands(ctx, record, tree)
+	why := pause.WaitsWhere(record, stands)
 	if why == "" {
+		noteCarriedApproval(rd, record, tree, stands)
 		return requireSameCommits(ctx, rd, id, record)
 	}
 	return sdlcerr.New(sdlcerr.ApprovalRequired,
 		quote(id)+" has not been approved by a person for committing", why)
+}
+
+// noteCarriedApproval puts on the record, where the approval that answers the
+// commit was given for a tree before a rebase, that it stood across it and
+// between which bases, so that a person reading the record sees what their
+// answer was taken for (US-128 AC-12).
+func noteCarriedApproval(rd *reading, record *model.Record, tree string, stands func(model.Approval) bool) {
+	d, ok := record.DecisionWhere(stands)
+	if !ok || d.TreeHash == tree || !rd.nowOK || d.Base == rd.now.Base {
+		return
+	}
+	record.Append(model.EventCarried, fmt.Sprintf("the approval given at %s stands across a rebase that left the change "+
+		"line for line as approved: base %s to %s", d.At, short(d.Base), short(rd.now.Base)), rd.s.Now())
 }
 
 // requireIntactFreeze is the freeze, checked again, at a gate: the story's test
@@ -1644,7 +1738,7 @@ func (r *reading) requireIntactFreeze(ctx context.Context, id string, record *mo
 // command has asked for already or asks for once here, and only where a test
 // file could be trunk's own.
 func (r *reading) freezeAt(ctx context.Context, id string, record *model.Record) freezeAt {
-	at := freezeAt{cut: record.Cut, forks: forksOf(record)}
+	at := freezeAt{cut: record.Cut, forks: forksOf(record), base: record.Base}
 	if at.cut != "" && inItsWorktree(r.s, id) {
 		at.tip, _ = r.headOf(ctx)
 	}
@@ -1667,6 +1761,10 @@ func requireIntactFreeze(ctx context.Context, s *store.Store, id string, at free
 	return requireHeldTests(ctx, s, id, lock, at)
 }
 
+// unfreezeRouteAtAGate is how a person has the tests frozen again from a gate.
+const unfreezeRouteAtAGate = `"/sdlc:unfreeze", or "sdlc unfreeze --reason ..." in their own terminal, which sends the story back to Gate 3, where ` +
+	`"sdlc freeze" takes the test files as they are then`
+
 // requireHeldTests refuses a freeze that no longer describes the tests: a
 // frozen file that changed or went, or a test file it never held.
 //
@@ -1685,11 +1783,9 @@ func requireIntactFreeze(ctx context.Context, s *store.Store, id string, at free
 // (listed.explain), with the way to freeze again that a gate has.
 func requireHeldTests(ctx context.Context, s *store.Store, id string, lock *model.Lock, at freezeAt) (heldState, error) {
 	h, err := heldTests(ctx, s, id, lock, at)
-	const route = `"/sdlc:unfreeze", or "sdlc unfreeze --reason ..." in their own terminal, which sends the story back to Gate 3, where ` +
-		`"sdlc freeze" takes the test files as they are then`
 	switch {
 	case len(h.broken) > 0:
-		return h, h.list.explain(s, id, brokenFreeze(h.list.here(h.broken)), route)
+		return h, h.list.explain(s, id, h.refusedFreeze(trunkName(s), h.list.here(h.broken)), unfreezeRouteAtAGate)
 	case err != nil:
 		return h, err
 	case len(h.unheld)+len(h.taken) == 0:
@@ -1707,7 +1803,7 @@ func requireHeldTests(ctx context.Context, s *store.Store, id string, lock *mode
 		"there are test files the freeze does not hold", strings.Join(why, "; "))
 	switch {
 	case h.list.is():
-		return h, h.list.explain(s, id, refusal, route)
+		return h, h.list.explain(s, id, refusal, unfreezeRouteAtAGate)
 	case len(h.taken) > 0:
 		return h, refusal.WithFix(takenFix(s, id, h.taken[0]) + `; or, to change the tests, they reopen the story in Claude Code or in their own terminal: ` +
 			`"/sdlc:unfreeze", or "sdlc unfreeze --reason ...", which is theirs alone`)
@@ -1747,6 +1843,7 @@ func requireFreshReviews(ctx context.Context, rd *reading, id string, record *mo
 		why = append(why, known.Why)
 	}
 	if len(stale) == 0 {
+		noteCarriedReviews(ctx, rd, id, record)
 		return nil
 	}
 	// Both gates, not the first one found: a change to the tree makes every
@@ -1757,6 +1854,36 @@ func requireFreshReviews(ctx context.Context, rd *reading, id string, record *mo
 		strings.Join(why, "; ")).
 		WithFix("send it back to " + strings.Join(stale, " and ") +
 			": what changed after they approved has been reviewed by nobody")
+}
+
+// noteCarriedReviews puts on the record, once, each review of the work that
+// stands only because its change stood across a rebase, by reviewer, with the
+// base it was recorded on and the one the story is on now (US-128 AC-4, plan
+// step 11). Only the approval was noted, so a commit gate that took both
+// reviews across a rebase left a person nothing to read later (code-reviewer
+// F-2 of the code review).
+func noteCarriedReviews(ctx context.Context, rd *reading, id string, record *model.Record) {
+	var named []string
+	for _, gate := range []model.Gate{model.GateVerifierReview, model.GateCodeReview} {
+		subject, err := gateSubject(ctx, rd, id, gate)
+		if err != nil {
+			return
+		}
+		for _, r := range rd.s.Config().Team.ReviewersFor(gate) {
+			latest, ok := record.StandingReview(gate, r.Role)
+			if !ok || isStale(ctx, rd, record, id, latest, subject) {
+				continue
+			}
+			if c := carriedOf(rd, latest, subject, false); c != nil {
+				named = append(named, latest.Role+" at "+string(gate)+" from base "+c.From)
+			}
+		}
+	}
+	if len(named) == 0 {
+		return
+	}
+	noteCarried(record, rd.s.Now(), "the reviews by "+strings.Join(named, ", ")+" stand across a rebase that left "+
+		"the change line for line as each reviewed it: to base "+short(rd.now.Base))
 }
 
 // requireCommitted holds the commit gate to its own name.

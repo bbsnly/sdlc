@@ -64,6 +64,12 @@ func Files(ctx context.Context, root string) ([]string, error) {
 // a caller leaves out what in a file is not the work. It stands in only for a
 // file the tree already has: one git ignores, or one under .sdlc/, stays out.
 func TreeHash(ctx context.Context, root string, overrides ...Override) (string, error) {
+	return treeHash(ctx, root, false, overrides)
+}
+
+// treeHash is TreeHash, with the tree's objects written where write says, by
+// git's own write-tree, rather than hashed here.
+func treeHash(ctx context.Context, root string, write bool, overrides []Override) (string, error) {
 	// The directory is created, the index file inside it is not: git writes the
 	// index itself and refuses to read an empty file as one.
 	dir, err := os.MkdirTemp("", "sdlc-index-")
@@ -85,8 +91,10 @@ func TreeHash(ctx context.Context, root string, overrides ...Override) (string, 
 		"add", "-A", "--", ".", ":(exclude).sdlc"); err != nil {
 		return "", err
 	}
-	if tree, ok, err := treeFromIndex(ctx, root, env, index, overrides); err != nil || ok {
-		return tree, err
+	if !write {
+		if tree, ok, err := treeFromIndex(ctx, root, env, index, overrides); err != nil || ok {
+			return tree, err
+		}
 	}
 	for _, o := range overrides {
 		if err := applyOverride(ctx, root, env, o); err != nil {

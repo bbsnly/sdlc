@@ -493,30 +493,6 @@ func TestAC10TheSameLinesSomewhereElseAreNotTheReviewedChange(t *testing.T) {
 	}
 }
 
-// AC-10 (architect B3): the approval of a story in a tier that pauses stands
-// across the stop's own putting of the story onto trunk, and across nothing
-// else. Rebased by hand, the story is refused with SDLC-E0037 until a person
-// approves the work as it now is, as before this story.
-func TestAC10AStoryInATierThatPausesRebasedByHandIsNotLandedOnTheApprovalItHad(t *testing.T) {
-	t.Parallel()
-	main, wt, _ := otWalked(t, ldWalk{tier: "high"})
-	ldWork(t, wt)
-	swPass(t, wt, ldSession, model.GateImplementation, model.GateCommit)
-	ldApproved(t, wt)
-	swPass(t, wt, ldSession, model.GateCommit, "")
-	ldBookkeeping(t, wt)
-	moved := ldMoveTrunk(t, main)
-	ldRebase(t, wt)
-
-	out := swRefused(t, ldNotApproved, wt, ldSession, "stop")
-	_, fix := ldRefusal(t, out, ldNotApproved)
-	suSays(t, fix, `"sdlc approve US-001"`, worktreeIn("US-001"))
-	if got := ldTrunk(t, main); got != moved {
-		t.Errorf("trunk moved to %s on an approval of the work before somebody rebased it", got)
-	}
-	ldStillHeld(t, main, wt)
-}
-
 // AC-10 (security 5): the approval that lets a story in a tier that pauses
 // land is the one a person gave of the reviewed work before its commit. An
 // approval that answered an earlier question -- here, which of two readings

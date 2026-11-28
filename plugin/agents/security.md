@@ -104,7 +104,12 @@ about one file or directory. A line number may follow the path (`internal/a.go:1
 with a space in it is read as text. The detail stays in your document. They are numbered F-1, F-2
 and so on across your rounds, and the implementer closes each one. Keep `$`, backticks and `"`
 out of a `--finding` or `--note` value, since the shell expands them inside double quotes before
-sdlc reads it.
+sdlc reads it. Give a finding that only a change to a frozen test fixes with `--needs-test-change`
+in place of `--finding`, in the same form, and no other finding that way.
+
+Read the plan's `## Where each finding landed` section too, and block on anything in it but
+`<role> F-n` cross-references, since an edit to that section alone leaves every design review
+standing, and plan written there is plan nobody reviewed.
 
 Hold the story to the scout rule. A finding in a file the story changes is fixed in the story or
 declined with a reason. It is never left for a later story. A defect you notice in such a file is

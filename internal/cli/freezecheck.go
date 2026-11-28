@@ -97,7 +97,7 @@ func (f *freezer) vet(id string, extending bool, before map[string]string) error
 // frozenWithNothingToRun takes the freeze where neither the check nor the
 // narrow run has anything to run.
 func (f *freezer) frozenWithNothingToRun(id string, before map[string]string) error {
-	if err := f.s.SaveLock(model.NewLock(id, before, f.s.Now())); err != nil {
+	if err := f.saveLock(model.NewLock(id, before, f.s.Now())); err != nil {
 		return err
 	}
 	return f.sayFrozen(id, slices.Sorted(maps.Keys(before)), nil)

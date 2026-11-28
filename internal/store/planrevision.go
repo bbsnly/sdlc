@@ -62,13 +62,19 @@ func planRevisionPath(storyDir, hash string) string {
 // inside it put the plan's bytes, when a reviewer tried one, in a directory the
 // hook protects because a session loads what is in it.
 func (s *Store) keepPlanRevision(storyDir string, content []byte) error {
-	plans := filepath.Join(storyDir, plansDir)
-	if info, err := os.Lstat(plans); err == nil && !info.IsDir() {
-		return sdlcerr.New(sdlcerr.StateUnwritable, relative(s.rootOf(plans), plans)+couldNotBeWritten,
-			"it is a link or a file, and a plan's revisions are kept only in a directory of that name").
-			WithFix("take away what stands there and store the plan again; sdlc makes the directory")
+	return s.keepByHash(filepath.Join(storyDir, plansDir), ".md", "a plan's revisions are kept", "store the plan again", content)
+}
+
+// keepByHash writes content into dir under its hash and suffix, refusing
+// where dir is a link or a file, as keepPlanRevision says why; kept says what
+// dir keeps and again what to do once it is taken away.
+func (s *Store) keepByHash(dir, suffix, kept, again string, content []byte) error {
+	if info, err := os.Lstat(dir); err == nil && !info.IsDir() {
+		return sdlcerr.New(sdlcerr.StateUnwritable, relative(s.rootOf(dir), dir)+couldNotBeWritten,
+			"it is a link or a file, and "+kept+" only in a directory of that name").
+			WithFix("take away what stands there and " + again + "; sdlc makes the directory")
 	}
-	return s.writeFile(planRevisionPath(storyDir, ContentHash(content)), content)
+	return s.writeFile(filepath.Join(dir, ContentHash(content)+suffix), content)
 }
 
 // PlanRevision is the plan a review was stamped with, read back from its kept

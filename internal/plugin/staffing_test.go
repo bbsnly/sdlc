@@ -216,9 +216,18 @@ func TestAC6TheRunbookSendsTheStaffingBackToTheProjectManagerAndNeverWritesItIts
 	if gate2 < 0 || !strings.Contains(runbook[gate2:], "`sdlc:"+projectManager+"`") {
 		t.Error("the runbook does not go back to the project manager once the analysis is recorded")
 	}
+	// Once the analysis is recorded, held as the words that carry it in one
+	// sentence, so that US-128 could cut the runbook to its cap.
+	confirms := rpDuty{"that the project manager confirms or amends it", [][]string{{"confirm"}, {projectManager, "project manager"}, {"amend", "analysis"}}}
+	held := false
+	for _, sentence := range rpSentences(runbook) {
+		held = held || confirms.holds(sentence)
+	}
+	if !held {
+		t.Errorf("no one sentence of the runbook says %s", confirms.name)
+	}
 	for _, phrase := range []string{
-		"confirm or amend", // once the analysis is recorded
-		"falls short",      // whenever an agent's run does
+		"falls short", // whenever an agent's run does
 	} {
 		if !strings.Contains(runbook, phrase) {
 			t.Errorf("the runbook does not say %q", phrase)

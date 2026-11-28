@@ -146,13 +146,15 @@ func TestTheRunbookStopsWhenStartRecordsNoSession(t *testing.T) {
 		body := strings.Join(strings.Fields(s.Body), " ")
 		for _, phrase := range []string{
 			"Check its `session` as Gate 1 says",
-			"If it succeeds and `session` in the output is empty",
 			"Then stop. Do not work the story without it.",
 		} {
 			if !strings.Contains(body, phrase) {
 				t.Errorf("the next runbook no longer says %q", phrase)
 			}
 		}
+		// US-128 held the runbook under its cap: the words that carry the rule,
+		// in one sentence, and not the sentence as it was.
+		rpSaysIn(t, "the story's start", body, rpDuty{"that an empty `session` is told", [][]string{{"`session`"}, {"empty"}}})
 		return
 	}
 	t.Fatal("there is no next skill")
@@ -211,7 +213,10 @@ func TestTheRunbookEndsWithTheSectionTheStopHookNames(t *testing.T) {
 // says it, with the line breaks folded away. A phrase rather than a pattern,
 // because a pattern that allowed the wording to drift would allow the meaning
 // to drift with it; rewording one of these means rewording the promise, and
-// that is worth a failing test.
+// that is worth a failing test. One promise is held otherwise: US-128 cut the
+// next runbook to the bytes compaction keeps, so the brief given again is held
+// as every word that carries it, each in the one sentence, and no word another
+// sentence holds counts for it.
 func TestAHumanOnlySkillKeepsWhatItPromises(t *testing.T) {
 	skills, err := Skills(pluginDir)
 	if err != nil {
@@ -222,7 +227,6 @@ func TestAHumanOnlySkillKeepsWhatItPromises(t *testing.T) {
 			"Only a person starts this loop, by typing `/sdlc:next`",
 			"tell the person to type `/sdlc:next` again, which picks the story up where it is, and stop",
 			"Begin every brief you give an agent with `" + briefHeader + ", story <ID>`",
-			"if one says so, give it the brief again with that line first",
 			"Do not run `sdlc approve` yourself",
 		},
 		"trunk-review": {
@@ -244,6 +248,12 @@ func TestAHumanOnlySkillKeepsWhatItPromises(t *testing.T) {
 			"Apply it only on a yes, and only that one",
 			"A proposal that loosens a check says so first",
 		},
+	}
+	for _, s := range skills {
+		if s.Name == "next" {
+			rpSaysIn(t, "the brief", s.Body, rpDuty{"that an agent that stops is given the brief again with its line first",
+				[][]string{{"brief"}, {"again"}, {"first"}, {"line", briefHeader}}})
+		}
 	}
 	for _, s := range personsSkills {
 		promises[s.name] = personsSkillPromises(s)

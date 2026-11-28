@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -35,6 +36,18 @@ type reviewPayload struct {
 	// Arbiter is the <role>-arbiter the gate goes to, on the reviewer's
 	// limit-th stopping block (US-131 AC-6).
 	Arbiter string `json:"arbiter,omitempty"`
+	// Converging is a stopping block that repeats none of the reviewer's
+	// earlier findings and names fewer important findings than its last, so
+	// it does not count towards the limit; Compared is the two counts
+	// (US-128 AC-9). Said, so that a later hand-over is not a surprise.
+	Converging bool              `json:"converging,omitempty"`
+	Compared   *convergingCounts `json:"compared,omitempty"`
+}
+
+// convergingCounts is what a converging block was compared on.
+type convergingCounts struct {
+	Important int `json:"important"`
+	Previous  int `json:"previous"`
 }
 
 type reviewListPayload struct {
@@ -61,6 +74,13 @@ type reviewInfo struct {
 	// stamped with, where its subject could name one: what a reviewer asked to
 	// look again diffs from.
 	ReviewedSubject string `json:"reviewed_subject,omitempty"`
+	// Changed is what changed since a stale review, where that can be told
+	// (US-128 AC-7), so that the reviewer resumed reads only that: the story's
+	// fields, the test files, the plan's sections, or the files of the work.
+	Changed []string `json:"changed,omitempty"`
+	// Carried is a review of the work that stands across a rebase: the base it
+	// was recorded on and the one the story is on now (US-128 AC-4).
+	Carried *carriedBases `json:"carried,omitempty"`
 	// LeftOut is a reviewer the story's staffing says it does not need, which
 	// the gate does not wait for; Reason is the staffing's reason. BroughtBackBy
 	// is the changed path that has the code review wait for it all the same.
@@ -101,7 +121,7 @@ func newReviewCmd() *cobra.Command {
 func newReviewAddCmd() *cobra.Command {
 	var storyID, file, note string
 	var important, nits int
-	var findings []string
+	var findings, testChanges []string
 	cmd := &cobra.Command{
 		Use:   "add GATE ROLE VERDICT",
 		Short: "Record one reviewer's conclusion",
@@ -113,9 +133,11 @@ func newReviewAddCmd() *cobra.Command {
 			"A block names at least one important finding, counted with --important: a\n" +
 			"review with only nits is an approve. The counts are the reviewer's own; at\n" +
 			"design_review and code_review, --finding lists what they count, one flag\n" +
-			"for each, numbered F-1, F-2 and so on across the reviewer's rounds. A path\n" +
-			"with a space in it is read as text. Keep $, backticks and double quotes out\n" +
-			"of a finding and a note: the shell expands them.\n\n" +
+			"for each, numbered F-1, F-2 and so on across the reviewer's rounds. A finding\n" +
+			"only a change to a frozen test fixes is given with --needs-test-change in its\n" +
+			"place, in the same form: it only marks the finding, and a person lifts the\n" +
+			"freeze. A path with a space in it is read as text. Keep $, backticks and\n" +
+			"double quotes out of a finding and a note: the shell expands them.\n\n" +
 			"The document comes from standard input, or from --file.",
 		Example: "  sdlc review add design_review architect block --important 1 \\\n" +
 			"      --finding \"important the plan: AC-3 has no step\" < review.md\n" +
@@ -125,7 +147,8 @@ func newReviewAddCmd() *cobra.Command {
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runReviewAdd(cmd, args, reviewFlags{story: storyID, file: file, note: note,
-				important: givenCount(cmd, flagImportant, important), nits: givenCount(cmd, flagNits, nits), findings: findings})
+				important: givenCount(cmd, flagImportant, important), nits: givenCount(cmd, flagNits, nits),
+				findings: findings, testChanges: testChanges})
 		},
 	}
 	cmd.Flags().StringVar(&file, "file", "", "read the review from this path instead of standard input")
@@ -137,6 +160,8 @@ func newReviewAddCmd() *cobra.Command {
 	// finding's text has them.
 	cmd.Flags().StringArrayVar(&findings, flagFinding, nil,
 		`one finding, as "<important|nit> [path]: <text>"; once for each finding the review counts, and left out at 0`)
+	cmd.Flags().StringArrayVar(&testChanges, flagNeedsTestChange, nil,
+		`one finding only a change to a frozen test fixes, in the form --finding takes; counted with the others`)
 	return cmd
 }
 
@@ -198,6 +223,9 @@ type reviewFlags struct {
 	story, file, note string
 	important, nits   *int
 	findings          []string
+	// testChanges are findings only a change to a frozen test fixes (US-128
+	// AC-10), listed after the others and marked so.
+	testChanges []string
 }
 
 // readReviewArgs reads what the command line says of the review, before
@@ -276,10 +304,11 @@ func runReviewAdd(cmd *cobra.Command, args []string, f reviewFlags) error {
 	if err := refuseOutOfTurn(s, record, gate, reviewer.Role); err != nil {
 		return err
 	}
-	subject, err := gateSubject(cmd.Context(), readingOf(s), id, gate)
+	stamp, err := stampOf(cmd.Context(), readingOf(s), id, gate)
 	if err != nil {
 		return err
 	}
+	subject := stamp.Subject
 
 	// The document is written with the record and not before it: a
 	// block whose hand-over is refused leaves no file the record does
@@ -290,7 +319,7 @@ func runReviewAdd(cmd *cobra.Command, args []string, f reviewFlags) error {
 	path := store.ReviewPath(id, gate, reviewer.Role, doc.Round)
 	rev := record.AddReview(model.Review{
 		Gate: gate, Role: reviewer.Role, Verdict: verdict,
-		Subject: subject, File: path, Note: f.note, Important: f.important, Nits: f.nits, Findings: findings,
+		Subject: subject, Base: stamp.Base, File: path, Note: f.note, Important: f.important, Nits: f.nits, Findings: findings,
 	}, s.Now())
 	record.Append(model.EventReview, model.ReviewEvent(gate, reviewer.Role, verdict), s.Now())
 	noteListedFindings(record, rev, s.Now())
@@ -299,16 +328,19 @@ func runReviewAdd(cmd *cobra.Command, args []string, f reviewFlags) error {
 	if err != nil {
 		return err
 	}
+	compared := convergingTrace(s, record, reviewer, verdict)
 
 	if wantJSON(cmd) {
 		return emitJSON(cmd.OutOrStdout(), reviewPayload{
 			OK: true, Story: id, Gate: string(gate), Role: reviewer.Role,
 			Verdict: string(verdict), Round: rev.Round, Path: path, Subject: subject,
 			HandedOver: saved.handedOver, Arbiter: saved.arbiter, Important: f.important, Nits: f.nits,
+			Converging: compared != nil, Compared: compared,
 		})
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "%s  %s  %s  %s (round %d)\n  %s\n",
 		id, gate, reviewer.Role, verdict, rev.Round, path)
+	sayConverging(cmd.OutOrStdout(), s, reviewer, compared)
 	switch {
 	case saved.handedOver != "":
 		sayHandedOver(cmd.OutOrStdout(), id, saved.message)
@@ -320,6 +352,32 @@ func runReviewAdd(cmd *cobra.Command, args []string, f reviewFlags) error {
 		fmt.Fprintf(cmd.OutOrStdout(), "  %s\n", saved.liftable)
 	}
 	return nil
+}
+
+// convergingTrace is the two counts a stopping block just saved was judged
+// converging on, or nil where it does not converge (US-128 AC-9).
+func convergingTrace(s *store.Store, record *model.Record, reviewer model.Reviewer, verdict model.Verdict) *convergingCounts {
+	if !reviewer.Stops(reviewPolicy(s, record), verdict) {
+		return nil
+	}
+	converges, now, before := record.Converges(len(record.Reviews) - 1)
+	if !converges {
+		return nil
+	}
+	return &convergingCounts{Important: now, Previous: before}
+}
+
+// sayConverging is the line that says a block does not count towards the
+// limit, and why, so that a later hand-over is no surprise (human-advocate F-3
+// of the design review).
+func sayConverging(w io.Writer, s *store.Store, reviewer model.Reviewer, compared *convergingCounts) {
+	if compared == nil {
+		return
+	}
+	_, setting := reviewLimit(s.Config(), reviewer.Role)
+	fmt.Fprintf(w, "  this block repeats none of %s's earlier findings at %s and names fewer important "+
+		"findings than its last (%d against %d), so it does not count towards %s\n",
+		reviewer.Role, reviewer.Gate, compared.Important, compared.Previous, setting)
 }
 
 // refuseUnwaited refuses a review the gate does not wait for, before anything
@@ -491,10 +549,16 @@ func arbiterDue(s *store.Store, record *model.Record, reviewer model.Reviewer, s
 // findings can be declined before it is saved, and counted, a block at poc
 // reached the arbiter before anyone could decline it (architect F-4). Once the
 // reviewer's next review is saved it counts, unless it has been lifted by then.
+//
+// A block that converges is already left out of the count, so it is not taken
+// away a second time here.
 func stoppingBlocks(record *model.Record, reviewer model.Reviewer, saving bool) int {
 	blocks := record.StoppingBlocksSinceDecision(reviewer.Gate, reviewer.Role)
-	if saving && len(record.Reviews) > 0 && record.LiftableForMaturity(record.Reviews[len(record.Reviews)-1]) {
-		blocks--
+	last := len(record.Reviews) - 1
+	if saving && last >= 0 && record.LiftableForMaturity(record.Reviews[last]) {
+		if converges, _, _ := record.Converges(last); !converges {
+			blocks--
+		}
 	}
 	return blocks
 }
@@ -722,7 +786,7 @@ func describeReviewer(ctx context.Context, rd *reading, record *model.Record, id
 		} else if gone(rd.s, record, r) {
 			info.GoneTo = model.ArbiterName(r.Role)
 		}
-		info.Stale = latest.Subject != subject
+		info.Stale, info.Changed, info.Carried = standingOf(ctx, rd, record, id, latest, subject)
 		if info.Stale && r.Gate == model.GateDesignReview && store.IsPlanRevision(latest.Subject) {
 			info.ReviewedSubject = latest.Subject
 		}
@@ -791,13 +855,119 @@ func describeReviewState(i reviewInfo) string {
 	case i.ReviewedSubject != "":
 		// The role is the reviewers' table's, and the subject has passed the check
 		// that it is a hash: neither is free text from the record.
-		return verdict + round + ", stale -- what was reviewed has changed since; reviewed revision " +
-			i.ReviewedSubject + "; see sdlc artifact diff plan --since " + cmp.Or(i.ReviewedBy, i.Role) + end
+		return verdict + round + ", stale -- what was reviewed has changed since" + namedAsChanged(i.Changed) +
+			"; reviewed revision " + i.ReviewedSubject + "; see sdlc artifact diff plan --since " +
+			cmp.Or(i.ReviewedBy, i.Role) + end
 	case i.Stale:
-		return verdict + round + ", stale -- what was reviewed has changed since" + end
+		return verdict + round + ", stale -- what was reviewed has changed since" + namedAsChanged(i.Changed) + end
+	case i.Carried != nil:
+		// Both are commit ids the reading measured, not free text.
+		return verdict + round + ", stands across a rebase (base " + i.Carried.From + " to " + i.Carried.To + ")" + end
 	default:
 		return verdict + round + end
 	}
+}
+
+// namedAsChanged is what a stale review's row says changed since it. Each name is
+// a model's text, a plan heading or a path, so each is quoted: one holding a
+// terminal control or a line break is shown as text and cannot pose as a line
+// of sdlc's own (THREATS T-6).
+func namedAsChanged(changed []string) string {
+	if len(changed) == 0 {
+		return ""
+	}
+	quoted := make([]string, len(changed))
+	for i, c := range changed {
+		quoted[i] = quote(c)
+	}
+	return ": " + strings.Join(quoted, ", ")
+}
+
+// reviewStale is the one rule for whether a review no longer stands for what
+// its gate reviews now, whose subject is subject, and what changed since where
+// that can be told. Every reader asks it: review list, the gate, and the
+// gate gone to an arbiter. A design review stands across an edit to the plan's
+// findings section alone (US-128 AC-6), and a review of the work across a
+// rebase that left the story's change line for line the one reviewed (AC-4).
+func reviewStale(ctx context.Context, rd *reading, record *model.Record, id string, latest model.Review, subject string) (stale bool, changed []string) {
+	switch {
+	case latest.Gate == model.GateDesignReview:
+		stands, changed := designReviewStands(rd.s, id, latest, subject)
+		return !stands, changed
+	case latest.Subject == subject:
+		return false, nil
+	case reviewsWork(latest.Gate) && rd.carries(ctx, record, store.Change{Base: latest.Base, Tree: latest.Subject}):
+		return false, nil
+	}
+	return true, nil
+}
+
+// stampOf is what a review of gate is stamped with: its subject, and for a
+// review of the work, the tree written into the repository and where HEAD met
+// trunk, so that a later rebase can be measured against the change it saw.
+// What a review of the story or of its tests read is kept under its subject,
+// so that what changed since either can be named (US-128 AC-7).
+func stampOf(ctx context.Context, rd *reading, id string, gate model.Gate) (model.Review, error) {
+	if reviewsWork(gate) {
+		now, err := rd.change(ctx)
+		return model.Review{Subject: now.Tree, Base: now.Base}, err
+	}
+	subject, err := gateSubject(ctx, rd, id, gate)
+	if err != nil {
+		return model.Review{}, err
+	}
+	kept := rd.manifest
+	if gate == model.GateDoR {
+		kept, err = rd.s.StorySubjectContent(id)
+	}
+	if err == nil && (gate == model.GateDoR || gate == model.GateTestsFrozen) {
+		err = rd.s.KeepSubject(id, kept)
+	}
+	return model.Review{Subject: subject}, err
+}
+
+// reviewsWork reports whether gate's reviews are of the work, stamped with the
+// tree and where HEAD met trunk.
+func reviewsWork(gate model.Gate) bool {
+	return gate == model.GateVerifierReview || gate == model.GateCodeReview
+}
+
+// carriedBases is where a review of the work that stands across a rebase was
+// recorded and where the story is now, by the commits HEAD met trunk at.
+type carriedBases struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// standingOf is how a listed review stands: stale or not, what changed since
+// where that can be told, and the two bases where it stands across a rebase.
+// What changed since a review of the work, the tests or the story is asked
+// here and not in reviewStale, which every gate asks: only a listing names it
+// (US-128 AC-7). Named at the reviews of the plan and of the work alone, a
+// stale test review resumed after an unfreeze was given nothing to read again
+// (verifier F-1).
+func standingOf(ctx context.Context, rd *reading, record *model.Record, id string, latest model.Review,
+	subject string) (stale bool, changed []string, carried *carriedBases) {
+	stale, changed = reviewStale(ctx, rd, record, id, latest, subject)
+	switch {
+	case !stale:
+	case reviewsWork(latest.Gate):
+		changed = rd.changedSince(ctx, record, store.Change{Base: latest.Base, Tree: latest.Subject})
+	case latest.Gate == model.GateDoR || latest.Gate == model.GateTestsFrozen:
+		changed = rd.changedParts(ctx, id, latest)
+	}
+	return stale, changed, carriedOf(rd, latest, subject, stale)
+}
+
+// carriedOf is the two bases of a review of the work that stands only because
+// its change stood across a rebase, and nil for any other. A finished story's
+// review that stands on the same base stood for the bookkeeper's CODEMAP.md
+// alone, and no rebase is named.
+func carriedOf(rd *reading, latest model.Review, subject string, stale bool) *carriedBases {
+	if stale || !reviewsWork(latest.Gate) || latest.Subject == subject || !rd.nowOK || latest.Base == rd.now.Base {
+		return nil
+	}
+	return &carriedBases{From: short(latest.Base), To: short(rd.now.Base)}
 }
 
 // gateSubject is what a reviewer of this gate is looking at, by content.
@@ -876,9 +1046,10 @@ func requireReviews(ctx context.Context, rd *reading, id string, gate model.Gate
 			// reviewer look again" sent the runbook to a refusal (red-team
 			// F-13 of the design review). Asked before staleness, which named
 			// the refused reviewer too once the work changed (verifier F-9).
-			why, fix := goneToArbiter(gate, latest, latest.Subject != subject)
+			stale, _ := reviewStale(ctx, rd, record, id, latest, subject)
+			why, fix := goneToArbiter(gate, latest, stale)
 			blocked, ruling = append(blocked, why), append(ruling, fix)
-		case latest.Subject != subject:
+		case isStale(ctx, rd, record, id, latest, subject):
 			outstanding = append(outstanding, by+" reviewed something that has changed since"+back[r.Role])
 		case record.LiftedForMaturity(latest):
 			// Every important finding the block lists is declined for the story's
@@ -899,6 +1070,12 @@ func requireReviews(ctx context.Context, rd *reading, id string, gate model.Gate
 			strings.Join(outstanding, "; "))
 	}
 	return nil
+}
+
+// isStale is reviewStale's answer alone.
+func isStale(ctx context.Context, rd *reading, record *model.Record, id string, latest model.Review, subject string) bool {
+	stale, _ := reviewStale(ctx, rd, record, id, latest, subject)
+	return stale
 }
 
 // goneToArbiter is requireReviews' why and fix for a reviewer whose block

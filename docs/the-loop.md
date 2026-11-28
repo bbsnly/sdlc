@@ -793,6 +793,46 @@ since the verifier and the code reviewers approved, and so is the landing.
 [Why the other reviewers look again](guides/when-a-reviewer-blocks.md#why-the-other-reviewers-look-again)
 shows a stale review as you will see it.
 
+## When trunk moves, and when a test has to change
+
+A frozen test that both the story and trunk changed is accepted where the file is the clean merge
+of its frozen copy and trunk's, and the record lists it as merged, beside the files accepted as
+trunk's. A conflict resolved by hand, or a checkout that converts line endings, is not that merge,
+and still needs a person.
+
+A rebase that leaves the story's change line for line as it was keeps the reviews of the work, and
+`sdlc review list` says each such review was carried, from the base it was reviewed on to the one
+the story is on now. The commit gate, or the stop, puts a `carried` event on the record that names
+each such reviewer, with the bases. A line-for-line rebase keeps a person's approval too, so
+neither the commit gate nor the stop asks for it again, and the record says so in a `carried`
+event. A line moved within its file, or one slipped in beside trunk's, is not line for line.
+
+A HEAD brought forward onto trunk before the commit gate, with no commit of the story's own,
+becomes the story's base at the next gate.
+
+The design reviews leave the plan's `## Where each finding landed` section out of what they are
+of while it holds only cross-references, so an edit to that section alone stales none of them.
+
+For a stale review at any gate, `sdlc review list` names what changed since it, the story's fields,
+the test files, the plan's sections or the files of the work, which is all a resumed reviewer reads
+again.
+
+A gate that a rebase or an unfreeze reopened, with no review outstanding and none stale, is
+recorded again without delegating to any agent.
+
+A block that repeats none of the reviewer's earlier findings at that gate and names fewer important
+ones than its last block there does not count towards the limit. `sdlc review add` says such a block
+is converging when it records it, in its line and as `converging` and `compared` in `--json`. The
+record holds no word for it, only the block with its findings and counts, from which the same
+comparison is made each time the limit is counted. A finding the reviewer raised at another gate is
+not compared: findings are numbered by gate and reviewer, and the limit is the reviewer's at the
+gate.
+
+A reviewer gives a finding that only a change to a frozen test fixes with `--needs-test-change`.
+Once every other finding is dealt with, those findings go to a person once, in one
+`frozen_test_wrong` hand-over. The person answers with one act, `sdlc approve <ID> --unfreeze
+--reason "..."`, which approves the story, takes it up again and lifts the freeze.
+
 ## More than one checkout
 
 Each story is worked in a checkout of its own, so that your own checkout is
@@ -1041,6 +1081,7 @@ story leaves behind is under `.sdlc/` in your project, as plain text:
       freeze-run.log             what the tests printed when they were frozen
       PLAN.md                    Gate 4
       plans/                     each revision of the plan that was stored
+      subjects/                  the story and the test files as each review of them read them
       reviews/
         tests_frozen-test-reviewer-1.md
         design_review-architect-1.md

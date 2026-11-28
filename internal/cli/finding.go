@@ -20,27 +20,46 @@ import (
 	"github.com/bbsnly/sdlc/internal/store"
 )
 
-const flagFinding = "finding"
+const (
+	flagFinding = "finding"
+	// flagNeedsTestChange is a finding only a change to a frozen test fixes (US-128 AC-10).
+	flagNeedsTestChange = "needs-test-change"
+)
 
 // findingExample is a finding as --finding takes it, for a refusal to show.
 const findingExample = `write it as --finding "important internal/a.go: the zero case is not tested", ` +
 	`or with no path, as --finding "nit the plan: step 2 is vague"`
 
+// findingFlagsGiven names the flags the cap counted. Counted together, they
+// are named together: a reviewer told only of --finding gave it fewer times
+// than the count said (code-reviewer F-4 of the code review).
+func findingFlagsGiven(testChanges bool) string {
+	if testChanges {
+		return "--" + flagFinding + " and --" + flagNeedsTestChange + " were"
+	}
+	return "--" + flagFinding + " was"
+}
+
 // readFindings is what --finding gave, read and held to the review's counts
 // before anything else is read or recorded. A value is named by its place and
 // never echoed: it is a reviewer's free text, and a refusal is read as sdlc's.
 func readFindings(gate model.Gate, f reviewFlags) ([]model.Finding, error) {
+	marked := len(f.findings)
+	f.findings = append(slices.Clip(f.findings), f.testChanges...)
 	if len(f.findings) > model.MaxFindingsPerReview {
 		return nil, sdlcerr.New(sdlcerr.BadArgument,
-			"--finding was given "+strconv.Itoa(len(f.findings))+" times",
+			findingFlagsGiven(len(f.testChanges) > 0)+" given "+strconv.Itoa(len(f.findings))+" times",
 			"a review lists at most "+strconv.Itoa(model.MaxFindingsPerReview)+" findings").
 			WithFix("list the findings that matter most, and put the rest in the review's document")
 	}
 	var out []model.Finding
 	for i, v := range f.findings {
 		which := "--" + flagFinding
+		if i >= marked {
+			which = "--" + flagNeedsTestChange
+		}
 		if len(f.findings) > 1 {
-			which = fmt.Sprintf("--finding %d of %d", i+1, len(f.findings))
+			which = fmt.Sprintf("%s %d of %d", which, i+1, len(f.findings))
 		}
 		if err := refuseFreeText(which, v); err != nil {
 			return nil, err
@@ -49,6 +68,7 @@ func readFindings(gate model.Gate, f reviewFlags) ([]model.Finding, error) {
 		if err != nil {
 			return nil, sdlcerr.New(sdlcerr.BadArgument, which+" cannot be read", err.Error()).WithFix(findingExample)
 		}
+		parsed.NeedsTestChange = i >= marked
 		out = append(out, parsed)
 	}
 	rev := model.Review{Gate: gate, Important: f.important, Nits: f.nits, Findings: out}
@@ -642,6 +662,9 @@ type findingInfo struct {
 	State      string          `json:"state"`
 	Reason     string          `json:"reason,omitempty"`
 	Closings   []model.Closing `json:"closings,omitempty"`
+	// NeedsTestChange is the reviewer's mark on a finding only a change to a
+	// frozen test fixes (US-128 AC-10).
+	NeedsTestChange bool `json:"needs_test_change,omitempty"`
 }
 
 const findingOpen = "open"
@@ -653,7 +676,8 @@ func findingsOf(record *model.Record) []findingInfo {
 	for _, rev := range record.Reviews {
 		for _, f := range rev.Findings {
 			i := findingInfo{Gate: string(rev.Gate), Role: rev.Role, Round: rev.Round, Subject: rev.Subject, ID: f.ID,
-				Importance: f.Importance, Path: f.Path, Text: f.Text, State: findingOpen, Closings: f.Closings}
+				Importance: f.Importance, Path: f.Path, Text: f.Text, State: findingOpen, Closings: f.Closings,
+				NeedsTestChange: f.NeedsTestChange}
 			if n := len(f.Closings); n > 0 {
 				i.State, i.Reason = f.Closings[n-1].As, f.Closings[n-1].Reason
 			}

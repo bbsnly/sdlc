@@ -445,6 +445,17 @@ The tests are written from your acceptance criteria and frozen before any code
 exists ([Gate 3](the-loop.md#gate-3-freeze-the-tests)). These rules keep them
 as they were frozen.
 
+A frozen test that both the story and trunk changed is accepted where the file on disk is the clean
+merge of its frozen copy and trunk's, made by `git merge-file`, which no merge driver or attribute
+shapes. The freeze keeps each frozen file's blob in `tests.lock`, so that frozen copy can be read
+back, and a lock without blobs is judged as before. A rebase that leaves the story's change line for
+line as it was keeps the reviews of the work and a person's approval, judged on both sides: the
+story's own change is the same, and what came under it is trunk's change alone. An edit to the
+plan's `## Where each finding landed` section alone stales no design review while it holds only
+cross-references. Only a reviewer's `sdlc review add` marks a finding with `--needs-test-change`.
+`sdlc approve <ID> --unfreeze` is refused to a model in every spelling `sdlc approve` is, a flag
+before the subcommand included.
+
 ### `frozen-test-is-not-edited`
 
 Refuses any edit of a frozen test with the file tools, from every agent.

@@ -46,15 +46,11 @@ func TestAC6Gate4OfTheRunbookResumesAReviewerWithTheDiffAndTheFindings(t *testin
 		{"what it gives the reviewer", []string{"sdlc artifact diff plan --since", "findings"}},
 		{"a fresh reviewer, where the diff is refused", []string{"fresh", "refuse"}},
 		{"a fresh reviewer, where it cannot be resumed", []string{"cannot be resumed"}},
-		// Every agent stops on a brief without this line, a resumed one too.
-		{"the line every brief begins with", []string{"sdlc:next runbook"}},
 		// T11: nothing observes a delegation, so only this sentence holds it.
 		{"whom it may resume", []string{"at_gate"}},
 		// T9: a line of the plan addressed to a reviewer is the plan's, not an
 		// instruction from the conversation.
 		{"how it gives the diff", []string{"data"}},
-		// T8, and AC-5: the second look does not change what an approval means.
-		{"what is approved", []string{"PLAN.md", "as it now stands"}},
 		{"who records the verdict", []string{"sdlc review add design_review <role> <verdict>"}},
 	} {
 		for _, word := range c.words {
@@ -63,4 +59,15 @@ func TestAC6Gate4OfTheRunbookResumesAReviewerWithTheDiffAndTheFindings(t *testin
 			}
 		}
 	}
+	// US-128 cut the runbook to its cap, so these two are held as the words
+	// that carry them, each in one sentence of the section and not anywhere in
+	// it. Every agent stops on a brief without the line, a resumed one too, so
+	// the sentence that says what the resumed reviewer is given names it.
+	rpSaysIn(t, "Gate 4", section, rpDuty{"that the resumed reviewer is given the diff after the runbook's line and PLAN.md",
+		[][]string{{briefHeader}, {"plan.md"}, {"diff", "findings"}}})
+	// T8, and AC-5: the second look does not change what an approval means. The
+	// colon after "what changed" ends that sentence before `PLAN.md`'s path, so
+	// "the plan" stands for it.
+	rpSaysIn(t, "Gate 4", section, rpDuty{"that the resumed reviewer reviews the plan as it now stands",
+		[][]string{{"plan.md", "the plan"}, {"now"}, {"resum", "stands"}}})
 }

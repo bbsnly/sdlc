@@ -637,6 +637,20 @@ const u129HashesTheTree = 2
 // freeze ask for it.
 const u129FindsNewTests = 2
 
+// u129WritesFrozenBlobs is what the freeze starts beyond that since US-128: the
+// one `hash-object -w` that stores the frozen files' bytes as blobs, which
+// tests.lock names so that the clean merge of a frozen test both sides changed
+// can be rebuilt later (US-128 D-3, AC-3). Measured by this file's walk on the
+// implemented tree.
+const u129WritesFrozenBlobs = 1
+
+// u129StampsTheChange is what a review of the work at Gate 6 or 7 starts beyond
+// that since US-128: the tree it is stamped with, written as objects, and the
+// merge base of HEAD and trunk it records, so that the review can stand across
+// a rebase that leaves the change line for line as reviewed (US-128 AC-4).
+// Measured by this file's walk on the implemented tree.
+const u129StampsTheChange = 4
+
 // u129LandingRunsCommands is what a stop at 3ca3e83 starts beyond the walk's
 // own when it runs the configured commands, as it does on a story rebased or
 // changed: runLandingCommands, from its check that nothing is left
@@ -658,7 +672,7 @@ var u129BaseGitCounts = map[string]int{
 	"start --json #1": 4,
 	"gate dor pass --note worked by the session #1":      1,
 	"gate analysis pass --note worked by the session #1": 1,
-	"freeze #1": 2 + u129FindsNewTests + u129HashesTheTree,
+	"freeze #1": 2 + u129FindsNewTests + u129HashesTheTree + u129WritesFrozenBlobs,
 	"gate tests_frozen pass --note worked by the session #1":   2,
 	"gate plan pass --note worked by the session #1":           2,
 	"gate design_review pass --note worked by the session #1":  1,
@@ -666,13 +680,13 @@ var u129BaseGitCounts = map[string]int{
 	"status --json #7": u129HashesTheTree,
 	"gate verification pass --note worked by the session #1": 2,
 	"status --json #8": u129HashesTheTree,
-	"review add verifier_review verifier approve #1":            2,
+	"review add verifier_review verifier approve #1":            2 + u129StampsTheChange,
 	"gate verifier_review pass --note worked by the session #1": 3,
 	"status --json #9": u129HashesTheTree,
-	"review add code_review code-reviewer approve #1":       2,
-	"review add code_review security approve #1":            2,
-	"review add code_review perf approve #1":                2,
-	"review add code_review human-advocate approve #1":      2,
+	"review add code_review code-reviewer approve #1":       2 + u129StampsTheChange,
+	"review add code_review security approve #1":            2 + u129StampsTheChange,
+	"review add code_review perf approve #1":                2 + u129StampsTheChange,
+	"review add code_review human-advocate approve #1":      2 + u129StampsTheChange,
 	"gate code_review pass --note worked by the session #1": 3,
 	"status --json #10": u129HashesTheTree,
 	`hook PreToolUse Bash: cd "<tree>" && git commit -m US-001 #1`: 3,

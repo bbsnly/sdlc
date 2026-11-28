@@ -89,11 +89,13 @@ func runArtifactDiff(cmd *cobra.Command, name, role string) error {
 		return err
 	}
 
-	// The comparison the gate makes for staleness, made first: if it holds, the
-	// gate accepts this review as it stands, so "nothing changed" is true whether
-	// or not a revision was kept. Any other answer has `review list` and this
-	// command disagree about one review. A review it does not hold for always goes
-	// through the check on the kept revision.
+	// The plan byte for byte as reviewed, asked first: then "nothing changed" is
+	// true whether or not a revision was kept. Otherwise the diff is every byte
+	// since the review, the findings section's included, even where the gate
+	// holds the review across an edit to that section alone (US-128 AC-6): a
+	// reviewer resumed sees what was said there since (THREATS T-7). A review
+	// this does not hold for always goes through the check on the kept
+	// revision.
 	subject, diff := store.ContentHash(current), ""
 	if subject != latest.Subject {
 		reviewed, err := s.PlanRevision(id, latest.Subject)
