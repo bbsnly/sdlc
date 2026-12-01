@@ -40,6 +40,7 @@
 - [`loop`](#loop)
 - [`freeze`](#freeze)
   - [`freeze.allow_new_test_files`](#freezeallow_new_test_files)
+  - [`freeze.max_corrections`](#freezemax_corrections)
 - [`reviews`](#reviews)
   - [`reviews.policy`](#reviewspolicy)
   - [`reviews.gate7_advisory`](#reviewsgate7_advisory)
@@ -97,7 +98,7 @@ for Go, `mutation` and `freeze_check`:
   },
   "thresholds": { "coverage_min": 80, "mutation_min": 70 },
   "paths": {
-    "tests": { "dirs": ["testdata/"], "file_globs": ["*_test.go"] },
+    "tests": { "dirs": ["testdata/"], "file_globs": ["*_test.go"], "name_pattern": "(?m)^func (Test\\w*)\\(" },
     "src": ["cmd/", "internal/", "pkg/"]
   },
   "spec": { "paths": ["docs/", "spec/", "README.md"] },
@@ -387,7 +388,8 @@ three keys any agent's entry may hold, `max_rounds`, `lowest` and
   "paths": {
     "tests": {
       "dirs": ["tests/", "test/"],
-      "file_globs": ["*_test.go", "*.test.ts", "*.spec.ts", "test_*.py", "*_test.py", "*Test.java", "*_spec.rb"]
+      "file_globs": ["*_test.go", "*.test.ts", "*.spec.ts", "test_*.py", "*_test.py", "*Test.java", "*_spec.rb"],
+      "name_pattern": ""                     // a regular expression that finds a test's name; "" finds none
     },
     "src": ["src/", "internal/", "pkg/", "cmd/", "lib/"],
     "conflict_markers_intended": []          // files that hold conflict markers on purpose
@@ -440,7 +442,10 @@ three keys any agent's entry may hold, `max_rounds`, `lowest` and
   // REVIEW.md, and name it only to move the file: sdlc doctor warns where the named file
   // is not there
   "reviews": { "policy": "REVIEW.md" },
-  "freeze": { "allow_new_test_files": false }, // true or false; true: a test file may be added after the freeze
+  "freeze": {
+    "allow_new_test_files": false,           // true or false; true: a second sdlc freeze adds the test files written since
+    "max_corrections": 3                     // 0 or more: corrections sdlc refreeze takes in one story; 0 takes none
+  },
   "human_gates": {
     "pre_commit_pause_tiers": ["high"],      // any of the risk tiers low, medium and high; [] pauses no tier
     "pre_commit_pause_paths": [],            // globs from the repository root, such as "src/auth/**"; [] pauses on no path
@@ -706,9 +711,11 @@ system's temporary directory, with a name that starts `sdlc-run-`. A run that
 is killed outright leaves it behind, and it is safe to delete.
 
 What the commands print is kept for you in the story's directory:
-`.sdlc/stories/<ID>/implementation-run.log` for the implementation gate, and
-`freeze-run.log` beside it for the freeze. Git ignores both. Neither run has
-a time limit of its own.
+`.sdlc/stories/<ID>/implementation-run.log` for the implementation gate,
+`freeze-run.log` beside it for the freeze, and `refreeze-run.log` for the run
+of a correction at the commit the story was cut from, which an accepted
+correction keeps as `refreeze-<n>.log`. Git ignores all of them. No run has a
+time limit of its own.
 
 ### Coverage and mutation
 
@@ -931,20 +938,37 @@ never touch. A file is a test if `dirs` or `file_globs` matches it.
 | --- | --- |
 | `dirs` | directories whose every file is a test |
 | `file_globs` | patterns for test files that sit beside the code |
+| `name_pattern` | the regular expression, in Go's syntax, that finds a test's name in a test file, for [`sdlc refreeze`](commands.md#sdlc-refreeze-id) |
 
-`init` fills both in for your stack:
+`init` fills all three in for your stack:
 
-| Stack | `dirs` | `file_globs` |
-| --- | --- | --- |
-| Go | `testdata/` | `*_test.go` |
-| Rust | `tests/`, `testdata/`, `fixtures/` | `*_test.rs` |
-| Node | `tests/`, `test/`, `__tests__/`, `__snapshots__/`, `__mocks__/`, `__fixtures__/` | `*.test.ts`, `*.test.js`, `*.spec.ts`, `*.spec.js`, `*.snap` |
-| Python | `tests/`, `test/`, `fixtures/`, `testdata/` | `test_*.py`, `*_test.py`, `conftest.py` |
+| Stack | `dirs` | `file_globs` | `name_pattern` |
+| --- | --- | --- | --- |
+| Go | `testdata/` | `*_test.go` | `(?m)^func (Test\w*)\(` |
+| Rust | `tests/`, `testdata/`, `fixtures/` | `*_test.rs` | `#\[test\]\s*fn (\w+)` |
+| Node | `tests/`, `test/`, `__tests__/`, `__snapshots__/`, `__mocks__/`, `__fixtures__/` | `*.test.ts`, `*.test.js`, `*.spec.ts`, `*.spec.js`, `*.snap` | the first name given to `test(` or `it(`, as below |
+| Python | `tests/`, `test/`, `fixtures/`, `testdata/` | `test_*.py`, `*_test.py`, `conftest.py` | `(?m)^\s*def (test\w*)\(` |
+
+For Node, `init` writes this line:
+
+```json
+"name_pattern": "\\b(?:test|it)\\(\\s*['\"](.+?)['\"]"
+```
 
 A list you leave out of the file is not an empty list. `dirs` is then `tests/`
 and `test/`, and `file_globs` is `*_test.go`, `*.test.ts`, `*.spec.ts`,
 `test_*.py`, `*_test.py`, `*Test.java` and `*_spec.rb`. Write `[]` to mean
 none.
+
+`name_pattern` is read only by `sdlc refreeze`, to check that a correction
+keeps every frozen test by name. A name is the pattern's first group that
+matched something, or the whole match where it has no group. A pattern you
+leave out is empty, as `init` writes it for a stack it does not recognise, and
+an empty one finds no name, so every correction is refused under (c) and goes
+to you. A pattern that does not compile is refused when the file is read. A
+frozen file in which the pattern finds no name is held only against being
+deleted. In the file the pattern is a JSON string, so each backslash is
+written twice, as `init` writes it: `"(?m)^func (Test\\w*)\\("`.
 
 Let's take a look at a Node project that keeps its component tests beside the
 code as `*.test.tsx`, and its fixtures in one directory of its own:
@@ -1549,13 +1573,13 @@ hand-over looks like.
 
 ## `freeze`
 
-`freeze` changes what the test freeze allows. It has one setting.
+`freeze` changes what the test freeze allows. It has two settings.
 
 ### `freeze.allow_new_test_files`
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `allow_new_test_files` | `false` | with `true`, the test author may add a test file after the freeze has been taken |
+| `allow_new_test_files` | `false` | with `true`, a second `sdlc freeze` adds the test files written since the freeze, and `no-new-test-after-the-freeze` no longer refuses one; the implementer, and agents whose own rules allow no test file, are still refused |
 
 ```json
 "freeze": { "allow_new_test_files": true }
@@ -1566,8 +1590,19 @@ Either way the story's next gate
 [refuses to pass](troubleshooting.md#sdlc-e0043) while there is a test file
 the freeze does not hold. With the setting on, the test author runs
 `sdlc freeze` again, which adds the file. With it off, `sdlc freeze` does not
-add it, and the way through is
+add it, and the way through is a correction, which
+[`sdlc refreeze`](commands.md#sdlc-refreeze-id) takes whatever this setting
+says, or
 [yours](guides/when-a-frozen-test-is-wrong.md#adding-a-test-file-after-the-freeze).
+
+The setting does not decide what the test author may write: the hook lets the
+test author edit a frozen test, or add one, while the freeze stands, since
+nothing it writes counts until `sdlc refreeze` or `sdlc freeze` takes it. What
+the setting decides is whether a second `sdlc freeze` extends a standing
+freeze, and whether
+[`no-new-test-after-the-freeze`](enforcement.md#no-new-test-after-the-freeze)
+refuses a new test file to the main conversation and the agents other than
+the test author.
 
 Where the test reviewer is staffed, an added file is reviewed with the rest
 before `sdlc freeze` takes it. Until the test reviewer has approved the test
@@ -1577,6 +1612,28 @@ files as they now are, [the freeze waits](commands.md#sdlc-freeze).
 > Turning this on is a real loosening, because a test written after the code
 > can be written to pass. It does not let the implementer write one. That rule
 > is not a setting.
+
+### `freeze.max_corrections`
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `max_corrections` | `3` | how many corrections of the frozen tests [`sdlc refreeze`](commands.md#sdlc-refreeze-id) takes in one story; `0` takes none |
+
+```json
+"freeze": { "max_corrections": 1 }
+```
+
+**When you change it.** Every correction `sdlc refreeze` took in the story
+counts, over the story's whole life: lifting the freeze with `sdlc unfreeze`
+does not give one back. The next correction past the limit is refused under
+(e), and the story comes to you as `frozen_test_wrong`. With `0`, every wrong
+frozen test comes to you, as before `sdlc refreeze` existed. A negative number
+is refused when the file is read.
+
+A freeze taken by a release of sdlc older than `sdlc refreeze` kept no copy of
+the acceptance criteria, so a correction to it is refused under (a). The way
+on is yours: lift the freeze with `sdlc unfreeze` and have the loop freeze the
+tests again, and the new freeze keeps the copy.
 
 ## `reviews`
 

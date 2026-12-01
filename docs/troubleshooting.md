@@ -15,7 +15,7 @@
   - [Landing a finished story](#landing-a-finished-story)
   - [Your settings](#your-settings)
   - [Nothing is being refused](#nothing-is-being-refused)
-- [Error codes](#error-codes): `SDLC-E0001` to `SDLC-E0096`, in order
+- [Error codes](#error-codes): `SDLC-E0001` to `SDLC-E0097`, in order
 - [Warnings the hook prints](#warnings-the-hook-prints)
 - [Where to go next](#where-to-go-next)
 
@@ -173,12 +173,13 @@ Find the situation you are in, then follow the code to its entry.
 
 | What you see | What to do | Entry |
 | --- | --- | --- |
-| A frozen test changed | Put it back, or lift the freeze on the record. | [SDLC-E0025](#sdlc-e0025) |
-| `there are test files the freeze does not hold` | Remove them, or lift the freeze and freeze again. | [SDLC-E0043](#sdlc-e0043) |
-| `the tests are already frozen` | Lift the freeze first if the tests really have to change. | [SDLC-E0022](#sdlc-e0022) |
+| A frozen test changed | Put it back, have `sdlc refreeze` take the test author's correction, or lift the freeze on the record. | [SDLC-E0025](#sdlc-e0025) |
+| `there are test files the freeze does not hold` | Remove them, have `sdlc refreeze` take them as a correction, or lift the freeze and freeze again. | [SDLC-E0043](#sdlc-e0043) |
+| `the tests are already frozen` | If the tests really have to change, a correction goes through `sdlc refreeze`, or lift the freeze first. | [SDLC-E0022](#sdlc-e0022) |
 | `there are no test files to freeze` | Write the tests, or correct `paths.tests`. | [SDLC-E0024](#sdlc-e0024) |
 | `the freeze waits for the test reviewer's review of the tests as they are` | Have the test reviewer look at the tests, then freeze again. | [SDLC-E0029](#sdlc-e0029) |
 | The freeze check refused the freeze, or the new tests passed | Correct the test files it names. | [SDLC-E0085](#sdlc-e0085) |
+| `sdlc refreeze` did not take a correction | Correct what it names, or hand the story to a person. | [SDLC-E0097](#sdlc-e0097) |
 
 ### Gates and reviews
 
@@ -698,8 +699,11 @@ works. That is safe: the failure is counted once.
 between. A change to frozen tests has to be a decision on the record.
 
 **What to do.** Usually nothing: the freeze is there. If the tests really have
-to change, lift the freeze first, in the story's worktree. Type
-`/sdlc:unfreeze` in Claude Code, or run this in your own terminal:
+to change, a fresh test author corrects them and
+[`sdlc refreeze`](commands.md#sdlc-refreeze-id) takes the correction, without
+you, where its conditions hold. Otherwise lift the freeze first, in the
+story's worktree. Type `/sdlc:unfreeze` in Claude Code, or run this in your
+own terminal:
 
 ```console
 $ sdlc unfreeze --reason "AC-2 asks for a 401, and the test expects a 403"
@@ -709,8 +713,10 @@ The test author then corrects the tests and freezes them again.
 
 If your project sets `freeze.allow_new_test_files`, `sdlc freeze` adds the test
 files written since the freeze, and refuses with this code only when there are
-none to add. Where the story has a test reviewer, the freeze first waits for
-it to approve the tests with the new files among them, and refuses with
+none to add. Without it, a new test file joins the freeze only as part of a
+correction `sdlc refreeze` takes, or after you lift the freeze. Where the
+story has a test reviewer, the freeze first waits for it to approve the tests
+with the new files among them, and refuses with
 [SDLC-E0029](#sdlc-e0029) or [SDLC-E0030](#sdlc-e0030) until then.
 
 **Read more.**
@@ -759,9 +765,12 @@ The frozen tests are checked again when the test gate, the plan, the
 implementation, the verification and the commit are recorded, and once more
 when the story lands.
 
-**What to do.** This one is yours: the session hands the story to you and
-stops. Find out what changed, then take one of two ways on, in the story's
-worktree:
+**What to do.** A correction the test author wrote for a finding is not yours
+yet: the loop has the test reviewer read it and
+[`sdlc refreeze`](commands.md#sdlc-refreeze-id) take it into the freeze, and
+this code goes away once it does. Anything else is yours: the session hands
+the story to you and stops. Find out what changed, then take one of two ways
+on, in the story's worktree:
 
 - **The change should not be there.** Put the file back as it was frozen.
 - **The test did have to change.** Lift the freeze, so that the change is a
@@ -1387,6 +1396,11 @@ refuse while one is there.
 **What to do.** In the story's worktree, do one of these:
 
 - **Remove the files**, if the story does not need them.
+- **Take them as a correction.** Where the test author added them for a
+  finding, the test reviewer approves them and
+  [`sdlc refreeze`](commands.md#sdlc-refreeze-id) takes them into the freeze,
+  whatever `freeze.allow_new_test_files` says, once they fail at the commit
+  the story was cut from.
 - **Freeze them with the rest.** Lift the freeze and have the tests frozen
   again: type `/sdlc:unfreeze` in Claude Code, or run
   `sdlc unfreeze --reason "<why>"` in your own terminal. If the loop handed the
@@ -2735,6 +2749,84 @@ A model's session that runs promote is refused first, with
 
 **Read more.** [Maturity](the-loop.md#maturity) and
 [`sdlc promote`](commands.md#sdlc-promote-id-maturity).
+
+### SDLC-E0097
+
+**What happened.** `sdlc refreeze` did not take a correction of the frozen
+tests into the freeze. Nothing was written: the lock, the record and the
+story's decisions are as they were. The message names every condition that
+failed, by its letter:
+
+- **(a)** An acceptance criterion changed since the freeze, or the freeze took
+  no snapshot of the criteria, as a freeze made before this version did not.
+- **(b)** The run of the changed and new test files did not fail at the commit
+  the story was cut from, judged by its exit status. It passed there, or it
+  could not run; the message names the log under `.sdlc/stories/<ID>/`,
+  `refreeze-run.log`. Where a condition above failed first, (b) is "not run",
+  since that run is the slow one. A story not begun in a worktree of its own
+  has no commit to run at. One exit status is all (b) reads: where the runner
+  runs a whole package another test can be what fails, and the run can fail
+  for a reason that is no test at all, such as a build error. The log shows
+  which, and the test reviewer stands for the rest. A status above 128, which
+  is how a shell reports a command a signal killed, is read as could not run,
+  and so is a log that no longer holds what the run printed: sdlc hashes the
+  output as it writes it and reads the log back before it takes anything.
+- **(c)** A frozen test is no longer there by name, read with
+  `paths.tests.name_pattern`; or the pattern is empty, or finds no name in the
+  frozen files; or a frozen file is gone or no longer listed.
+- **(d)** A staffed test reviewer has not approved the tests as they are now,
+  or the test reviewer takes no part in the story: it is not enabled, or the
+  staffing left out every seat. A seat the staffing left out is not waited
+  for, as the gates do not wait for it.
+- **(e)** The story has used every correction `freeze.max_corrections` allows,
+  3 where it is not set and none where it is 0.
+
+**Why.** A correction is taken without a person only where nothing about it
+needs one: the criteria are the ones the tests were written for, the corrected
+test still fails before the story's code, no frozen test was dropped, the test
+reviewer has read it, and the story is not correcting its tests over and over.
+
+**What to do.** The fix under the message says who clears what it names:
+
+- **The fix names the test author.** It does where only (b), (c) or (d)
+  failed for a reason a correction clears: the run passed at the cut, a file's
+  name cannot be handed to the run, a frozen test is gone by name or a frozen
+  file is no longer held, or a test reviewer has not approved the tests as they
+  are. The test author
+  corrects what the message names, the test reviewer looks again, and
+  `sdlc refreeze` is run once more.
+- **The fix names a person** where a correction cannot clear it: (a) or (e)
+  failed; (b) had no commit to run at, no command, could not run, or its run
+  changed the scratch tree or its log; (c) found
+  `paths.tests.name_pattern` empty or blind, or a frozen copy git cannot read;
+  or (d) found the test reviewer taking no part in the story.
+- **That, or the same refusal twice,** goes to you. The session hands
+  the story over with
+  `sdlc escalate frozen_test_wrong --message "<each test, its criterion, the condition refused>"`
+  and stops. Only you lift the freeze: type `/sdlc:unfreeze` in Claude Code,
+  or run `sdlc unfreeze --reason ...` in your own terminal. The tests then go
+  through Gate 3 and are frozen with `sdlc freeze`.
+- **No freeze stands.** It was never taken, or you lifted it, so the tests go
+  through Gate 3 as after any unfreeze, and `sdlc freeze` takes them, not
+  `sdlc refreeze`.
+- **The lock and the record disagree** about whether the tests are frozen.
+  That is a broken freeze: hand it to a person with
+  `sdlc escalate freeze_broken --message`.
+- **Nothing changed.** There is no correction to take.
+- **Another refreeze or freeze of the story is running.** Wait for it, and
+  run `sdlc refreeze` again.
+- **Anything else,** such as a `--reason` too long or on more than one line,
+  a temporary directory sdlc cannot use, or a freeze that moved while the run
+  went: the fix under the message is the whole answer, and it names who acts.
+- **It ran inside a configured command.** Take `sdlc refreeze` out of the
+  command or the script it runs.
+
+An accepted correction keeps its run as `refreeze-<n>.log` in the story's
+directory, which a later run never overwrites.
+
+**Read more.** [`sdlc refreeze`](commands.md#sdlc-refreeze-id),
+[`sdlc freeze`](commands.md#sdlc-freeze) and
+[`sdlc unfreeze`](commands.md#sdlc-unfreeze).
 
 ## Warnings the hook prints
 

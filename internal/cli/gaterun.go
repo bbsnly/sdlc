@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"maps"
@@ -433,9 +434,15 @@ func pathState(path string) string {
 // outputFile is an output file being written: a temporary file of its own in the
 // story's directory, put at its name only when the run ends, by a rename that
 // replaces whatever stands there and never writes through it (security F-10).
+// Every byte goes to the file through w, which hashes it on the way: the file
+// sits in the story's directory, which the hook leaves open, for the whole
+// run, so a hash read back from it afterwards vouched for a log rewritten
+// while the command ran (US-132 security F-1).
 type outputFile struct {
 	final, tmp string
 	f          *os.File
+	w          io.Writer
+	sum        hash.Hash
 	mu         sync.Mutex
 	written    int64
 	cut        bool
@@ -462,7 +469,8 @@ func openOutputFile(dir, name string) (*outputFile, error) {
 			err.Error()).WithCause(err)
 	}
 	shellx.Register(f.Name())
-	return &outputFile{final: filepath.Join(dir, name), tmp: f.Name(), f: f}, nil
+	sum := sha256.New()
+	return &outputFile{final: filepath.Join(dir, name), tmp: f.Name(), f: f, w: io.MultiWriter(f, sum), sum: sum}, nil
 }
 
 // Write keeps what a command printed, up to runLogLimit. It never fails: a
@@ -478,10 +486,10 @@ func (l *outputFile) Write(p []byte) (int, error) {
 	if int64(len(keep)) > room {
 		keep, l.cut = keep[:room], true
 	}
-	n, _ := l.f.Write(keep)
+	n, _ := l.w.Write(keep)
 	l.written += int64(n)
 	if l.cut {
-		_, _ = fmt.Fprintf(l.f, "\nsdlc: the output was cut here, at %d MiB\n", runLogLimit>>20)
+		_, _ = fmt.Fprintf(l.w, "\nsdlc: the output was cut here, at %d MiB\n", runLogLimit>>20)
 	}
 	return len(p), nil
 }
@@ -491,8 +499,15 @@ func (l *outputFile) line(text string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.f != nil && !l.cut {
-		_, _ = fmt.Fprintln(l.f, text)
+		_, _ = fmt.Fprintln(l.w, text)
 	}
+}
+
+// digest is the SHA-256 of every byte written to the file, as it was written.
+func (l *outputFile) digest() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return hex.EncodeToString(l.sum.Sum(nil))
 }
 
 // place puts the file at its name, and returns the path every line names it
@@ -536,13 +551,15 @@ func (l *outputFile) discard() {
 	_ = shellx.Remove(l.tmp)
 }
 
-// ignoreRunLogs makes the story's .gitignore hold the two output names and
-// the pattern of their temporary files. It is read only where it is one
-// regular file with one name; anything else at the name, a link, a second
-// name of another file or a pipe, is taken as absent, and the file is written
-// by a rename that replaces it, never through it. A line already there stays,
-// in its order, and counts with or without a leading /.
-func ignoreRunLogs(dir string) error {
+// ignoreRunLogs makes the story's .gitignore hold the two output names, the
+// pattern of their temporary files, and each of also: sdlc refreeze adds the
+// pattern of its logs, so that a project that commits its story directories
+// does not commit a run's output (US-132, security-arbiter F-1). It is read
+// only where it is one regular file with one name; anything else at the name,
+// a link, a second name of another file or a pipe, is taken as absent, and the
+// file is written by a rename that replaces it, never through it. A line
+// already there stays, in its order, and counts with or without a leading /.
+func ignoreRunLogs(dir string, also ...string) error {
 	path := filepath.Join(dir, ".gitignore")
 	var raw []byte
 	if f, fi, err := fsx.OpenRegular(path); err == nil {
@@ -560,7 +577,7 @@ func ignoreRunLogs(dir string) error {
 	}
 	out := raw
 	added := false
-	for _, want := range []string{implementationLog, freezeLog, runLogPattern} {
+	for _, want := range append([]string{implementationLog, freezeLog, runLogPattern}, also...) {
 		if have[want] {
 			continue
 		}

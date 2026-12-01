@@ -9,6 +9,8 @@ package model
 import (
 	"bytes"
 	"cmp"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"sort"
@@ -78,6 +80,22 @@ type Story struct {
 	Notes              string                `json:"notes,omitempty"`
 	Created            string                `json:"created,omitempty"`
 	Updated            string                `json:"updated,omitempty"`
+}
+
+// CriteriaDigest is the hex SHA-256 of the story's acceptance criteria, in
+// order: each criterion's id, type and text written as its byte length, a
+// colon and its raw bytes. The freeze keeps it so that a correction can be
+// refused once a criterion has moved (US-132 AC-2(a)). JSON is not used
+// because encoding/json escapes some bytes and repairs invalid UTF-8, so two
+// different criteria could share its digest (D-16).
+func (s Story) CriteriaDigest() string {
+	h := sha256.New()
+	for _, c := range s.AcceptanceCriteria {
+		for _, field := range []string{c.ID, c.Type, c.Text} {
+			h.Write([]byte(strconv.Itoa(len(field)) + ":" + field))
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 // Backlog is the ordered set of stories a project intends to build. It is a
@@ -482,6 +500,11 @@ type Lock struct {
 	// story's commits are rebased. A lock written before them has none, and is
 	// judged by the rule that held then.
 	Blobs map[string]string `json:"blobs,omitempty"`
+	// Criteria is the story's CriteriaDigest when it was frozen (US-132
+	// AC-2(a)). Only the freeze takes it, and a correction is refused once the
+	// criteria no longer match it; a lock written before it has none, which a
+	// correction refuses too.
+	Criteria string `json:"criteria,omitempty"`
 }
 
 // NewLock records a freeze.

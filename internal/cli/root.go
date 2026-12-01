@@ -77,6 +77,7 @@ func New(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 		newStaffingCmd(),
 		newTeamCmd(),
 		newFreezeCmd(),
+		newRefreezeCmd(),
 		newUnfreezeCmd(),
 		newEscalateCmd(),
 		newApproveCmd(),

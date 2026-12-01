@@ -21,7 +21,8 @@
   "paths": {
     "tests": {
       "dirs": ["testdata/"],
-      "file_globs": ["*_test.go"]
+      "file_globs": ["*_test.go"],
+      "name_pattern": "(?m)^func (Test\\w*)\\("
     },
     "src": ["cmd/","internal/","pkg/"]
   },

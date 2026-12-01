@@ -15,15 +15,23 @@
 ## Introduction
 
 At Gate 3 the loop turns each acceptance criterion into a failing test, and
-then freezes the tests. From that moment no agent can edit them: not the
-implementer, not the test author, not the session. An agent that can edit its
-own tests will sooner or later edit one to pass, and the freeze is what makes a
-green result at the end worth something.
+then freezes the tests. From that moment neither the implementer nor the
+session can edit them. An agent that can edit its own tests will sooner or
+later edit one to pass, and the freeze is what makes a green result at the end
+worth something.
 
 Sometimes, though, a frozen test is plainly wrong. It asserts something the
-criterion never said. Don't worry: there is a way to change it, and it is yours
-alone. You lift the freeze with a reason, the test is corrected, and the tests
-are frozen again.
+criterion never said. The loop tries one way first, without you: a fresh test
+author corrects the test, the test reviewer reads the correction, and
+[`sdlc refreeze`](../commands.md#sdlc-refreeze-id) takes it into the freeze,
+only where the criteria are unchanged, the corrected test still fails at the
+commit the story was cut from, no frozen test was removed or renamed, and the
+story has a correction left. Each correction is a decision on the story's
+record, which `sdlc log` shows once the story lands.
+
+When that is refused, the story comes to you, and the way on is yours alone.
+You lift the freeze with a reason, the test is corrected, and the tests are
+frozen again.
 
 This page takes you through those steps and says what they cost the gates that
 come after. It also covers two neighbours of the same problem: a frozen test
@@ -32,8 +40,11 @@ be added once the tests are frozen.
 
 ## When the loop tells you a test is wrong
 
-An agent that believes a frozen test is wrong can do nothing about it. It says
-which criterion the test contradicts, hands the story to you, and stops:
+The implementer never corrects a frozen test. When the loop's correction is
+refused, or the story has used every correction
+[`freeze.max_corrections`](../configuration.md#freezemax_corrections) allows,
+the loop says which criterion each test contradicts, hands the story to you,
+and stops:
 
 ```text
 AUTH-3  waiting for a person: frozen_test_wrong
@@ -205,18 +216,20 @@ describes it. Then there are two ways on:
 
 ## Adding a test file after the freeze
 
-No test file can be added once the tests are frozen. The hook refuses one
-written by an agent, and a test file that reaches the worktree some other way
+A test file the freeze does not hold
 [holds the gates](../troubleshooting.md#sdlc-e0043) until it is gone or frozen.
-The way to add one is the way to change one: lift the freeze, add the file, and
-freeze again, so that the new file is covered.
+The hook refuses one written by any agent but the test author. The test
+author's new file is part of a correction, and `sdlc refreeze` takes it with
+the rest, once it fails at the commit the story was cut from. Otherwise the way
+to add one is the way to change one: lift the freeze, add the file, and freeze
+again, so that the new file is covered.
 
 If your project needs it often, `freeze.allow_new_test_files` in
-`.sdlc/config.json` loosens the rule for the test author alone. With it on, the
-test author may write a new test file after the freeze, and running
-`sdlc freeze` again adds the file to the freeze that is already there, once the
-test reviewer, where it is staffed, has approved the tests with it. The
-implementer is still refused, because that rule is not a setting.
+`.sdlc/config.json` loosens the rule. With it on, no agent but the implementer
+is refused a new test file after the freeze, and running `sdlc freeze` again
+adds the file to the freeze that is already there, once the test reviewer,
+where it is staffed, has approved the tests with it. The implementer is still
+refused, because that rule is not a setting.
 
 > [!WARNING]
 > Know what you are giving up before you turn it on. A test written after the
@@ -230,8 +243,9 @@ implementer is still refused, because that rule is not a setting.
 The freeze stops edits, not work. Running the tests is never refused, and nor
 is reading one, with the file tools or with `cat`, `grep` or `head`.
 
-What the hook refuses is any way of changing a frozen file: an edit with the
-file tools, or a shell command that writes, moves or deletes it. Commands that
+What the hook refuses, to every agent but the test author writing a
+correction, is any way of changing a frozen file: an edit with the file tools,
+or a shell command that writes, moves or deletes it. Commands that
 put a frozen test beside `sed`, `awk`, `perl` or another interpreter are held
 to a narrower rule than plain reading, because each of those can write through
 a program of its own that the hook cannot read.

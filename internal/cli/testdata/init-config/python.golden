@@ -21,7 +21,8 @@
   "paths": {
     "tests": {
       "dirs": ["tests/","test/","fixtures/","testdata/"],
-      "file_globs": ["test_*.py","*_test.py","conftest.py"]
+      "file_globs": ["test_*.py","*_test.py","conftest.py"],
+      "name_pattern": "(?m)^\\s*def (test\\w*)\\("
     },
     "src": ["src/"]
   },

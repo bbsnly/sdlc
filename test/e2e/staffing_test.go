@@ -260,13 +260,16 @@ func TestUS026AStoryIsStaffedByTheProjectManagerAndWorkedToTrunkInTheSandbox(t *
 			"sdlc artifact write analysis":                       {own},
 			"sdlc escalate spec_unclear --message x":             {own},
 			"sdlc freeze":                                        {own},
-			"sdlc start":                                         {own},
-			"sdlc cost add --usd 1":                              {own},
-			"sdlc approve US-001":                                {own, "approval-is-a-human-decision"},
-			`sdlc unfreeze --reason "x"`:                         {own, "unfreeze-is-a-human-decision"},
-			"sdlc ack --through HEAD":                            {own, "acknowledgement-is-a-human-decision"},
-			"sdlc stop":                                          {own, "stop-is-a-human-decision"},
-			"sdlc staffing assign security --reason x":           {"assignment-is-a-human-decision"},
+			// US-132 D-13: refreeze joins the sdlc command list, so the
+			// manager's allow-list reads it as one of sdlc's and refuses it.
+			`sdlc refreeze US-001 --reason "x"`:        {own},
+			"sdlc start":                               {own},
+			"sdlc cost add --usd 1":                    {own},
+			"sdlc approve US-001":                      {own, "approval-is-a-human-decision"},
+			`sdlc unfreeze --reason "x"`:               {own, "unfreeze-is-a-human-decision"},
+			"sdlc ack --through HEAD":                  {own, "acknowledgement-is-a-human-decision"},
+			"sdlc stop":                                {own, "stop-is-a-human-decision"},
+			"sdlc staffing assign security --reason x": {"assignment-is-a-human-decision"},
 		} {
 			sb.refusesAs(t, "project-manager", command, rules...)
 		}

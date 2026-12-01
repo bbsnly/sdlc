@@ -233,6 +233,27 @@ func RemoveWorktree(ctx context.Context, root, dir, branch string) error {
 	return nil
 }
 
+// AddDetached checks commit out, detached, in a new worktree at dir, for sdlc
+// refreeze's run at the commit a story was cut from (US-132 D-5). It runs
+// sealed, so that no hook of the repository's runs as the tree is checked out;
+// commit is a full object id, checked before git sees it, so that nothing
+// read from loop state reaches git as an option.
+func AddDetached(ctx context.Context, root, dir, commit string) error {
+	if err := fullObjectIDs(commit); err != nil {
+		return err
+	}
+	_, err := sealed(ctx, root, "worktree", "add", "--detach", argQuiet, "--", dir, commit)
+	return err
+}
+
+// RemoveDetached takes away the worktree at dir, whatever it holds, and its
+// entry in git's list. There is no prune: it forgets every worktree whose
+// directory is gone, other checkouts' as well as this one.
+func RemoveDetached(ctx context.Context, root, dir string) error {
+	_, err := sealed(ctx, root, "worktree", "remove", "--force", "--", dir)
+	return err
+}
+
 // Ahead is how many commits branch has that trunk does not: the work a story's
 // branch holds, which nobody should remove without bringing it to trunk first.
 func Ahead(ctx context.Context, root, branch, trunk string) (int, error) {

@@ -207,8 +207,41 @@ environment the session was started in, which nothing run inside the session
 changes, and it is not among the settings a command is refused for naming: the
 most it can do is have a call refused sooner.
 
+### The correction of a frozen test
+
+`sdlc refreeze` takes a fresh test author's correction of a frozen test into
+the freeze without a person, so it is not one of a person's commands, and it
+is not one of the commands that refuse themselves. What it guarantees,
+whoever runs it: a correction cannot move the acceptance criteria, which must
+be byte for byte as the freeze took them; a corrected test still fails at the
+commit the story was cut from, by the one exit status of one run of the
+changed and new test files, so where the runner runs a whole package another
+test, or a reason that is no test at all, can be what fails, and the log shows
+which; no frozen test is removed or renamed, as the configured name pattern
+reads names; and every staffed test reviewer approved the tests as they are.
+The implementer cannot correct a test or run `sdlc refreeze` through any
+command the hook reads. What it does not guarantee: two agents other than the
+implementer, the test author and the test reviewer, could still loosen a test
+against its criterion between them.
+
+The line between the implementer and its tests is the hook's, and is not held
+where the hook does not read. Through words or a script from standard input, a
+substitution or a file, `sdlc` reached under another name, or a line built to
+be misread, an implementer can write a test, record the test reviewer's
+approve with `sdlc review add`, and run `sdlc refreeze`, each in one line. A
+script the hook does not read reaches `sdlc refreeze` that way. That is a
+known limit, which `docs/enforcement.md` lists under "Not held", and a report
+of it is not in scope; a way past the five conditions of `sdlc refreeze`
+itself, or past a rule the hook does read, is. A person notices such a
+correction in `sdlc log`, as a decision with no run of the test author or the
+test reviewer behind it in `sdlc trace`; a missing run is a reason to look,
+not proof.
+
 ## What is out of scope
 
 - The behaviour of Claude Code itself. Report those to Anthropic.
 - A model writing bad code that this tool then dutifully runs through its
   gates. The loop is a process, not a sandbox.
+- A test corrected and taken in by `sdlc refreeze` through a command the hook
+  does not read, as [the correction of a frozen test](#the-correction-of-a-frozen-test)
+  says.

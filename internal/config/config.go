@@ -20,6 +20,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -164,6 +165,11 @@ type Paths struct {
 type TestPaths struct {
 	Dirs      []string `json:"dirs"`
 	FileGlobs []string `json:"file_globs"`
+	// NamePattern is the regular expression a test's name is read by: its
+	// first group, or the whole match where it has none (US-132 D-4). A
+	// correction is held to keep every frozen name, which keeps the core
+	// language-neutral; an empty pattern refuses every correction.
+	NamePattern string `json:"name_pattern,omitempty"`
 }
 
 // Spec is where the project's own documentation lives, for the analysis gate to
@@ -191,10 +197,32 @@ type Reviews struct {
 }
 
 // Freeze configures test freezing. Allowing new test files after the freeze is
-// a real loosening: it lets the test author add a test written after the code,
-// which `sdlc freeze` then adds to the freeze. The implementer never writes one.
+// a real loosening: it lets a second `sdlc freeze` extend a standing freeze
+// with a test written after the code, and lets an agent other than the test
+// author write one. The test author writes one whatever it says (US-132 D-2),
+// since only `sdlc refreeze` or a person's freeze takes it in, and the
+// implementer never writes one.
+//
+// MaxCorrections caps the corrections `sdlc refreeze` takes in one story
+// without a person; nil reads as 3, which Default spells out so that the
+// configuration page can show it, and 0 turns corrections off.
 type Freeze struct {
 	AllowNewTestFiles bool `json:"allow_new_test_files"`
+	MaxCorrections    *int `json:"max_corrections,omitempty"`
+}
+
+// defaultCorrections is how many corrections a story takes when
+// freeze.max_corrections is absent: more than three in one story go to a
+// person (D-11).
+const defaultCorrections = 3
+
+// CorrectionsAllowed is freeze.max_corrections, or 3 where it is absent.
+func (f Freeze) CorrectionsAllowed() int {
+	n := defaultCorrections
+	if f.MaxCorrections != nil {
+		n = *f.MaxCorrections
+	}
+	return n
 }
 
 // HumanGates names the points where a person, not the assistant, decides.
@@ -350,7 +378,7 @@ func Default() Config {
 		},
 		Spec:       Spec{Paths: []string{"docs/", "spec/", "README.md"}},
 		Loop:       Loop{MaxReviewRounds: 2, MaxReworkRounds: 3, MaxStopBlocks: 3},
-		Freeze:     Freeze{AllowNewTestFiles: false},
+		Freeze:     Freeze{AllowNewTestFiles: false, MaxCorrections: new(defaultCorrections)},
 		HumanGates: HumanGates{PreCommitPauseTiers: []string{"high"}, PreCommitPausePaths: []string{}},
 		Budget:     Budget{PerStoryUSD: 60, AlertFractions: []float64{0.5, 0.8, 1.0}},
 		// A project that sets nothing is nudged: two stories are the least a
@@ -610,6 +638,16 @@ func (c Config) check(p *problems) {
 	if n := c.Consolidate.NudgeAfter; n < 0 {
 		p.addOther(fmt.Sprintf("consolidate.nudge_after is %d, and it must be 0 or more: "+
 			"0 turns the reminder to run /sdlc:consolidate off", n))
+	}
+	if n := c.Freeze.CorrectionsAllowed(); n < 0 {
+		p.addOther(fmt.Sprintf("freeze.max_corrections is %d, and it must be 0 or more: "+
+			"0 turns corrections by sdlc refreeze off", n))
+	}
+	// Compiled here and not in a package variable: init() is on the latency
+	// path of every tool call.
+	if _, err := regexp.Compile(c.Paths.Tests.NamePattern); err != nil {
+		p.addOther(fmt.Sprintf("paths.tests.name_pattern is %s, which is not a regular expression: %v",
+			quoted(c.Paths.Tests.NamePattern), err))
 	}
 	c.checkOld(p)
 	c.Team.check(p)

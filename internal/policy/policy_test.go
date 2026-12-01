@@ -63,8 +63,13 @@ var fixtures = map[string]fixture{
 		permits: Request{Tool: "Edit", Agent: "sdlc-implementer", Path: "internal/x.go", Story: "A-1",
 			Tests: Tests{Frozen: true}},
 	},
+	// US-132 decision D-2 lets the SDET through whatever the setting, to write
+	// a correction that only `sdlc refreeze` or a person's unfreeze can make
+	// stick, so the refused fixture is the main conversation's. No other agent
+	// writes a test file with the file tools at all, so the permitted one
+	// stays the SDET's.
 	"no-new-test-after-the-freeze": {
-		denies: Request{Tool: "Write", Agent: "sdlc-sdet", Path: "internal/new_test.go", Story: "A-1",
+		denies: Request{Tool: "Write", Agent: "", Path: "internal/new_test.go", Story: "A-1",
 			Tests: Tests{IsTest: true, Frozen: true}},
 		permits: Request{Tool: "Write", Agent: "sdlc-sdet", Path: "internal/new_test.go", Story: "A-1",
 			Tests: Tests{IsTest: true, Frozen: true, AllowNew: true}},
@@ -539,12 +544,14 @@ func TestAnEmptyPathIsNotADecision(t *testing.T) {
 
 // ------------------------------------------------------------------ the freeze
 
-// The freeze is the loop's central claim, so it holds against everyone. An
-// exception for the agent that wrote the tests would be an exception for the
-// agent most able to argue for one.
+// The freeze is the loop's central claim, so it holds against every agent but
+// one. US-132 decision D-2 lets the SDET write a correction, which only
+// `sdlc refreeze`, under checks the binary makes, or a person's unfreeze can
+// make stick; internal/policy/us132_test.go holds that, and this row holds
+// everyone else.
 func TestAFrozenTestIsFrozenForEverybody(t *testing.T) {
 	frozen := Tests{IsTest: true, Frozen: true, Locked: true}
-	for _, agent := range []string{"", "sdlc:sdet", "sdlc:implementer", "sdlc:verifier", "somebody"} {
+	for _, agent := range []string{"", "sdlc:test-reviewer", "sdlc:implementer", "sdlc:verifier", "somebody"} {
 		got := Evaluate(Request{
 			Tool: "Edit", Agent: agent, Path: "internal/x_test.go", Story: "A-1", Tests: frozen,
 		})
@@ -590,15 +597,32 @@ func TestTheFreezeDoesNotReachProductionCode(t *testing.T) {
 // implementer write one: that rule is not a setting, and a test asserting it
 // here is how it stays that way.
 func TestANewTestAfterTheFreezeFollowsTheProjectsSetting(t *testing.T) {
+	// The rule reads the setting for everyone, as the hook's shell path does.
+	// Every agent but the SDET and the implementer is refused a test file by
+	// a rule of its own as well, so with the setting on the row holds that
+	// this rule is not the one refusing.
+	for _, agent := range []string{"", "sdlc:test-reviewer", "sdlc:verifier", "somebody"} {
+		req := Request{Tool: "Write", Agent: agent, Path: "internal/extra_test.go",
+			Story: "A-1", Tests: Tests{IsTest: true, Frozen: true}}
+		if got := Evaluate(req); got.Rule != "no-new-test-after-the-freeze" {
+			t.Errorf("%q: a new test file after the freeze was refused by %q, want no-new-test-after-the-freeze", agent, got.Rule)
+		}
+		req.Tests.AllowNew = true
+		if got := Evaluate(req); got.Rule == "no-new-test-after-the-freeze" {
+			t.Errorf("%q: the project allows new test files, but %s refused: %s", agent, got.Rule, got.Reason)
+		}
+	}
+
+	// US-132 decision D-2 lets the SDET write a new test under the freeze
+	// whatever the setting: nothing sticks until `sdlc refreeze` or a
+	// person's unfreeze holds the file.
 	req := Request{Tool: "Write", Agent: "sdlc:sdet", Path: "internal/extra_test.go",
 		Story: "A-1", Tests: Tests{IsTest: true, Frozen: true}}
-
-	if Evaluate(req).Allowed {
-		t.Error("a new test file was added after the freeze")
-	}
-	req.Tests.AllowNew = true
-	if got := Evaluate(req); !got.Allowed {
-		t.Errorf("the project allows new test files, but %s refused: %s", got.Rule, got.Reason)
+	for _, allow := range []bool{false, true} {
+		req.Tests.AllowNew = allow
+		if got := Evaluate(req); !got.Allowed {
+			t.Errorf("AC-4 with D-2, allow_new_test_files %v: the SDET was refused a new test by %s: %s", allow, got.Rule, got.Reason)
+		}
 	}
 
 	req.Agent = "sdlc:implementer"

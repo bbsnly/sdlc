@@ -92,7 +92,8 @@ Only after the design review has passed.
    plan or the test is wrong: stop and say so.
 4. If a frozen test is genuinely wrong — it encodes behaviour the acceptance criterion does not
    ask for — do not edit it and do not work around it. Say which criterion it contradicts and
-   stop. Lifting the freeze is a decision somebody else records.
+   stop. You never correct a test: a fresh test author may correct it, taken into the freeze by
+   `sdlc refreeze`, which you never run, or a person lifts the freeze.
 5. If the plan turns out to be wrong, stop at the step where you found out, say what you found,
    and propose the change. Do not quietly plan something else as you go.
 6. When the frozen tests pass, run `commands.fmt` and leave the tree clean. `sdlc gate

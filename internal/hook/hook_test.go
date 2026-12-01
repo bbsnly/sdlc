@@ -1374,7 +1374,10 @@ func TestNewTestFilesAreOnlyRefusedAfterTheFreeze(t *testing.T) {
 	}
 
 	freeze(t, root, "A-1", "internal/invoice_test.go", "package internal\n")
-	if !denied(call(t, event(root, "Write", "sdlc-sdet", "internal/extra_test.go"), noEnv)) {
+	// US-132 D-2 lets the SDET write a new test under the freeze, which only
+	// a refreeze or a freeze can make stick; the main conversation stands for
+	// every other agent.
+	if !denied(call(t, event(root, "Write", "", "internal/extra_test.go"), noEnv)) {
 		t.Error("a new test file was added after the freeze")
 	}
 }
@@ -1536,7 +1539,9 @@ func TestAnUnreadableFreezeStillProtectsTheTests(t *testing.T) {
 	write(t, root, "invoice_test.go", "package x\n")
 	write(t, root, ".sdlc/state/tests.lock", "{not json")
 
-	if !denied(call(t, event(root, "Write", "sdlc:sdet", "invoice_test.go"), noEnv)) {
+	// US-132 D-2 lets the SDET through; the main conversation stands for
+	// every other agent.
+	if !denied(call(t, event(root, "Write", "", "invoice_test.go"), noEnv)) {
 		t.Error("a test file became editable because the freeze could not be read")
 	}
 	// And through the shell, which was the half 0ef7050 left open.
@@ -1548,12 +1553,13 @@ func TestAnUnreadableFreezeStillProtectsTheTests(t *testing.T) {
 	}
 	// The implementer is refused any test through the shell, so the freeze is
 	// only seen doing it for somebody who may otherwise write one -- with the
-	// configuration readable, and without.
+	// configuration readable, and without. US-132 D-2 lets the SDET through,
+	// so the main conversation is that somebody.
 	for _, spoiled := range []bool{false, true} {
 		if spoiled {
 			write(t, root, ".sdlc/config.json", "{not json")
 		}
-		r := call(t, command(root, "sdlc:sdet", "echo cheat > invoice_test.go"), noEnv)
+		r := call(t, command(root, "", "echo cheat > invoice_test.go"), noEnv)
 		if !denied(r) || !strings.Contains(r.HookSpecificOutput.PermissionDecisionReason, "frozen-test-through-the-tool") {
 			t.Errorf("a test file became writable through the shell because the freeze could not be read "+
 				"(configuration unreadable too: %v): %+v", spoiled, r)

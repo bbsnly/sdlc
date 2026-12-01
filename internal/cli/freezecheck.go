@@ -75,7 +75,7 @@ func (f *freezer) vet(id string, extending bool, before map[string]string) error
 	// One name to a line cannot carry a name with a line break in it, nor one
 	// a reader such as Python's splitlines splits at: it would arrive as two
 	// names, neither of them real.
-	if bad := slices.DeleteFunc(slices.Clone(list), func(n string) bool { return !breaksALine(n) }); len(bad) > 0 {
+	if bad := refusedNames(list, breaksALine); len(bad) > 0 {
 		return f.lineInName(bad)
 	}
 	held, err := f.s.LockRun(id, store.RunFreeze)
@@ -97,17 +97,17 @@ func (f *freezer) vet(id string, extending bool, before map[string]string) error
 // frozenWithNothingToRun takes the freeze where neither the check nor the
 // narrow run has anything to run.
 func (f *freezer) frozenWithNothingToRun(id string, before map[string]string) error {
-	if err := f.saveLock(model.NewLock(id, before, f.s.Now())); err != nil {
+	if err := f.saveFirstLock(id, before); err != nil {
 		return err
 	}
 	return f.sayFrozen(id, slices.Sorted(maps.Keys(before)), nil)
 }
 
 // freezeCommands are the freeze's two commands, made before the lock is let
-// go, and the narrow run's output file.
+// go.
 type freezeCommands struct {
-	check, tests *oneCommand
-	log          *outputFile
+	check *oneCommand
+	tests *narrowRun
 }
 
 // runCommands runs the check and then the narrow run, with the project's
@@ -130,8 +130,8 @@ func (f *freezer) runCommands(id string, list []string, narrow string, fellBack 
 	if err != nil {
 		return err
 	}
-	if fc.log != nil {
-		defer fc.log.discard()
+	if fc.tests != nil {
+		defer fc.tests.log.discard()
 	}
 
 	f.lock.letGo()
@@ -160,52 +160,118 @@ func (f *freezer) prepareCommands(ctx context.Context, id string, run *shellx.Ru
 	var fc freezeCommands
 	var err error
 	if f.check != "" {
-		if fc.check, err = prepareOne(ctx, f.s.Root(), "freeze_check", f.check, run, nil, freezeCheckBytes,
-			freezeFilesVariable+"="+strings.Join(list, "\n")); err != nil {
+		if fc.check, err = prepareCheck(ctx, f.s.Root(), f.check, run, list); err != nil {
 			return fc, f.noShell(freezeCheckKey, err)
 		}
-		fc.check.inOrder()
 	}
 	if narrow == "" {
 		return fc, nil
 	}
-	if err := run.ListTests(list); err != nil {
-		return fc, f.noRunDir(commandsPrefix+f.narrowKey, "the list of test files it is handed as $"+shellx.TestFilesVar, err)
-	}
-	dir, err := f.s.StoryDir(id)
-	if err != nil {
-		return fc, err
-	}
-	if fc.log, err = openOutputFile(dir, freezeLog); err != nil {
-		return fc, err
-	}
-	if fc.tests, err = prepareOne(ctx, f.s.Root(), f.narrowKey, narrow, run, fc.log, gateTailBytes); err != nil {
-		fc.log.discard()
-		return fc, f.noShell(commandsPrefix+f.narrowKey, err)
-	}
-	return fc, nil
+	fc.tests, err = prepareNarrow(ctx, f, f.s, id, f.s.Root(), freezeLog, f.narrowKey, narrow, run, list)
+	return fc, err
 }
 
 // runNarrow runs the new and changed tests, and refuses where they pass or
 // could not run: tests written before their code fail.
 func (f *freezer) runNarrow(ctx context.Context, id string, fc freezeCommands, tree string, fellBack bool) error {
-	key, log := commandsPrefix+f.narrowKey, fc.log
+	key := commandsPrefix + f.narrowKey
 	fmt.Fprintf(f.cmd.ErrOrStderr(), "sdlc: running %s for %s's freeze in %s; its output is put in %s when the run ends\n",
-		key, id, f.s.Root(), log.final)
-	log.line("sdlc: " + key)
-	ran := fc.tests.run(ctx)
-	log.line(fmt.Sprintf("sdlc: %s, exit %d, %s", key, ran.exit, humanTime(ran.duration)))
-	shown, said := log.place()
+		key, id, f.s.Root(), fc.tests.log.final)
+	ran, file := fc.tests.run(ctx)
 	switch {
 	case ran.couldNotRun():
-		return f.narrowCouldNotRun(key, ran, shown+said)
+		return f.narrowCouldNotRun(key, ran, file)
 	case ran.exit == 0:
-		return f.narrowPassed(key, ran, shown+said)
+		return f.narrowPassed(key, ran, file)
 	}
 	f.ran = &model.FreezeRun{CommandRun: model.CommandRun{Name: key, Exit: ran.exit,
 		DurationMS: ran.duration.Milliseconds(), Digest: commandDigest(f.p.Config, f.narrowKey)}, TreeHash: tree}
-	f.ranLog, f.fellBack = shown+said, fellBack
+	f.ranLog, f.fellBack = file, fellBack
 	return nil
+}
+
+// ---------------------------------------------------------------- the shared run
+
+// The narrow run and the check, as sdlc freeze and sdlc refreeze both run
+// them (D-1, D-17). One core keeps the two from drifting: the first plan of
+// refreeze called the free functions and dropped the guard on a name with a
+// line break, which sat in a method of the freezer.
+
+// runRefusals words the two ways a run cannot be made, each in its caller's
+// own refusal: the freezer's under SDLC-E0085, refreeze's under SDLC-E0097.
+// Each gives nil for a nil err, so that a step's outcome is handed through
+// whether it failed or not.
+type runRefusals interface {
+	noRunDir(keys, what string, err error) error
+	noShell(key string, err error) error
+}
+
+// refusedNames is the names of list that refused holds: a name a run cannot
+// be handed one to a line. sdlc freeze passes breaksALine, so that it accepts
+// and refuses the names it always has; sdlc refreeze adds hiddenText, since
+// only it writes the names into a decision a person reads.
+func refusedNames(list []string, refused func(string) bool) []string {
+	return slices.DeleteFunc(slices.Clone(list), func(n string) bool { return !refused(n) })
+}
+
+// prepareCheck makes commands.freeze_check, to run from root over list, which
+// it is handed as SDLC_FREEZE_FILES. Both streams go to one writer, so that
+// they keep the order they were written in.
+func prepareCheck(ctx context.Context, root, command string, run *shellx.RunDir, list []string) (*oneCommand, error) {
+	check, err := prepareOne(ctx, root, "freeze_check", command, run, nil, freezeCheckBytes,
+		freezeFilesVariable+"="+strings.Join(list, "\n"))
+	if err != nil {
+		return nil, err
+	}
+	return check.inOrder(), nil
+}
+
+// narrowRun is the narrow run of a list of test files, made and not yet run,
+// and the output file in the story's directory that keeps what it prints.
+type narrowRun struct {
+	tests *oneCommand
+	log   *outputFile
+}
+
+// prepareNarrow makes the narrow run while the caller still holds the
+// project's lock: list is written in run as SDLC_TEST_FILES, the output file
+// name is opened in id's directory, and command, the commands.<key>, is made
+// to run from root.
+func prepareNarrow(ctx context.Context, r runRefusals, s *store.Store, id, root, name, key, command string,
+	run *shellx.RunDir, list []string) (*narrowRun, error) {
+	err := r.noRunDir(commandsPrefix+key, "the list of test files it is handed as $"+shellx.TestFilesVar, run.ListTests(list))
+	var dir string
+	if err == nil {
+		dir, err = s.StoryDir(id)
+	}
+	var log *outputFile
+	if err == nil {
+		log, err = openOutputFile(dir, name)
+	}
+	var tests *oneCommand
+	if err == nil {
+		tests, err = prepareOne(ctx, root, key, command, run, log, gateTailBytes)
+		if err != nil {
+			log.discard()
+		}
+		err = r.noShell(commandsPrefix+key, err)
+	}
+	// A caller reads the run only where err is nil.
+	return &narrowRun{tests: tests, log: log}, err
+}
+
+// run runs the tests to their end between two lines of sdlc's own, puts the
+// output file at its name, and gives how the run ended with the path a
+// refusal names the file by. Tests written before their code fail, so an exit
+// of 0 is a pass the caller refuses, and couldNotRun one that says nothing of
+// the tests.
+func (n *narrowRun) run(ctx context.Context) (ranCommand, string) {
+	key := commandsPrefix + n.tests.key
+	n.log.line("sdlc: " + key)
+	ran := n.tests.run(ctx)
+	n.log.line(fmt.Sprintf("sdlc: %s, exit %d, %s", key, ran.exit, humanTime(ran.duration)))
+	shown, said := n.log.place()
+	return ran, shown + said
 }
 
 // retake takes the project's lock back after the run, and refuses a check
@@ -312,18 +378,8 @@ func refuse(what, why, fix string) *sdlcerr.Error {
 // of its own, after everything sdlc says, so that none of it can pass for the
 // refusal's own words.
 func (f *freezer) failed(runErr error, printed string) error {
-	// A command that does not parse is quoted back by the shell, and its text
-	// can hold a token. A one-word command is left alone: it would turn a file
-	// name that contains it into a name that does not exist.
-	if len(strings.Fields(f.check)) > 1 {
-		printed = shellx.Tail(strings.ReplaceAll(printed, f.check, freezeCheckKey), freezeCheckBytes)
-	}
-	said := freezeCheckKey + " printed nothing"
-	if printed != "" {
-		said = freezeCheckKey + " printed (last 40 lines):\n" + setApart(lastLines(printed, freezeCheckLines))
-	}
 	return refuse(freezeCheckKey+" failed, so nothing was frozen",
-		"it ended with "+runErr.Error()+"\n\n  "+said,
+		"it ended with "+runErr.Error()+"\n\n  "+checkSaid(f.check, printed),
 		`the test author corrects the files the check names and runs "sdlc freeze" again, and nobody needs a person `+
 			`for this; but if the output says a program was not found or could not be started, the check fails `+
 			`whatever the tests hold, or it fails only because a test names code that is not written yet `+
@@ -332,6 +388,21 @@ func (f *freezer) failed(runErr error, printed string) error {
 			`, or shortens the list of test files if the output says the argument list is too long `+
 			`("sdlc doctor" looks up the first word of each simple command as its scanner reads them, so it can `+
 			`miss a program in a compound command, and it cannot see the programs a script calls)`)
+}
+
+// checkSaid is what a failed check printed, as a refusal of sdlc freeze or
+// sdlc refreeze gives it: its last lines, set apart.
+func checkSaid(check, printed string) string {
+	// A command that does not parse is quoted back by the shell, and its text
+	// can hold a token. A one-word command is left alone: it would turn a file
+	// name that contains it into a name that does not exist.
+	if len(strings.Fields(check)) > 1 {
+		printed = shellx.Tail(strings.ReplaceAll(printed, check, freezeCheckKey), freezeCheckBytes)
+	}
+	if printed == "" {
+		return freezeCheckKey + " printed nothing"
+	}
+	return freezeCheckKey + " printed (last 40 lines):\n" + setApart(lastLines(printed, freezeCheckLines))
 }
 
 // changed is a check or a run that left test files other than it found.
@@ -394,6 +465,9 @@ func (f *freezer) runKeys(narrow string) string {
 // noShell is a command that could not be made because neither sh nor bash is
 // on PATH, the one cause shellx.Command has.
 func (f *freezer) noShell(key string, err error) error {
+	if err == nil {
+		return nil
+	}
 	return refuse(key+" could not be run, so nothing was frozen", err.Error(),
 		`a person puts sh or bash on PATH (Git Bash on Windows), and "sdlc freeze" is run again`).WithCause(err)
 }
@@ -403,6 +477,9 @@ func (f *freezer) noShell(key string, err error) error {
 // shell on PATH, it sent a person to install one when the temporary directory
 // was full or not writable (code review, code-reviewer F-1).
 func (f *freezer) noRunDir(keys, what string, err error) error {
+	if err == nil {
+		return nil
+	}
 	return refuse(keys+" could not be run, so nothing was frozen",
 		what+" could not be made in the temporary directory: "+err.Error(),
 		`a person makes the temporary directory writable and frees room in it (TMPDIR names it, TMP or TEMP on `+

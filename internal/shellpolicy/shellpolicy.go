@@ -1831,6 +1831,9 @@ func checkSdlcCommands(words, marked []string, piped, cut bool, s State) (Findin
 	if f, ok := checkStop(words, s); ok {
 		return f, true
 	}
+	if f, ok := checkRefreeze(words, marked, cut, s); ok {
+		return f, true
+	}
 	if f, ok := checkReviewer(words, marked, cut, s); ok {
 		return f, true
 	}
@@ -2371,6 +2374,33 @@ func checkUnfreeze(words []string) (Finding, bool) {
 			"wrong, and stop there; the person running the session lifts the freeze with " +
 			"`/sdlc:unfreeze`, or `!sdlc unfreeze --reason \"...\"` at the prompt in Claude Desktop, or " +
 			"`sdlc unfreeze --reason \"...\"` in their own terminal",
+	}, true
+}
+
+// checkRefreeze keeps a correction of the frozen tests out of the
+// implementer's hands (US-132 D-13). refreeze runs the corrected tests at the
+// commit the story was cut from, so an implementer that could run it would
+// pick the moment, and the environment, of the run that judges the tests its
+// code is measured against. It reads the parsed words, as checkUnfreeze does:
+// a subcommand quoted apart is still refreeze, and a grep for the word runs
+// no sdlc. Behind a program word the shell makes, refreeze is read as
+// personOnly reads a person's command there, since such a word may be sdlc.
+func checkRefreeze(words, marked []string, cut bool, s State) (Finding, bool) {
+	if s.Agent != "implementer" {
+		return Finding{}, false
+	}
+	lined, marks := linedUp(words, marked)
+	m, _ := readMadeProgram(lined, marks, sdlcUses(lined), cut, s.PowerShell, s.undecoded)
+	if first, _, _ := nextWord(m.args); first != "refreeze" && !runsSubcommand(words, "refreeze") {
+		return Finding{}, false
+	}
+	return Finding{
+		Rule: "implementer-does-not-refreeze",
+		Reason: "a correction of the frozen tests is the test author's, judged by the test reviewer and by the " +
+			"checks sdlc refreeze makes, and the agent whose code the tests measure takes no part in it",
+		Route: "make the code pass the frozen tests; if one is wrong, say which test and which acceptance " +
+			"criterion it gets wrong, and stop: the runbook has a fresh test author correct it, and " +
+			"sdlc refreeze is run outside the implementer",
 	}, true
 }
 
@@ -3042,7 +3072,10 @@ func sharedState(word string, s State, m *memo) (Finding, bool) {
 // redirect was the whole way round the hinge the loop turns on.
 func checkFrozenTests(q pathQuestion, reading assignments) (Finding, bool) {
 	s, run := q.s, q.run
-	if len(s.Frozen) == 0 && s.IsTest == nil && s.NewTest == nil && s.ImplementerTest == nil {
+	// The SDET writes a correction through the shell as with the file tools
+	// (US-132 D-2): the lock still holds the frozen bytes, so nothing it
+	// writes sticks until sdlc refreeze or a person's unfreeze takes it in.
+	if s.Agent == "sdet" || len(s.Frozen) == 0 && s.IsTest == nil && s.NewTest == nil && s.ImplementerTest == nil {
 		return Finding{}, false
 	}
 	inline := runsInlineCode(run.words, q.segment)

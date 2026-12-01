@@ -21,7 +21,8 @@
   "paths": {
     "tests": {
       "dirs": ["tests/","test/","__tests__/","__snapshots__/","__mocks__/","__fixtures__/"],
-      "file_globs": ["*.test.ts","*.test.js","*.spec.ts","*.spec.js","*.snap"]
+      "file_globs": ["*.test.ts","*.test.js","*.spec.ts","*.spec.js","*.snap"],
+      "name_pattern": "\\b(?:test|it)\\(\\s*['\"](.+?)['\"]"
     },
     "src": ["src/","lib/"]
   },

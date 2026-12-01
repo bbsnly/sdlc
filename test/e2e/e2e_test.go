@@ -554,9 +554,15 @@ func TestTheFreezeHoldsThroughTheShippedLauncher(t *testing.T) {
 	runTool(t, binary, root, "freeze")
 	runTool(t, binary, root, "gate", "tests_frozen", "pass", "--note", "1 criterion, 1 failing test")
 
-	// After it, nobody edits that file -- not the implementer, not the agent
-	// that wrote it, not the conversation.
-	for _, agent := range []string{"", "sdlc:sdet", "sdlc:implementer"} {
+	// After it, neither the implementer nor the conversation edits that file.
+	// The SDET may: since US-132 (D-2) a fresh SDET writes the correction of a
+	// frozen test, and nothing sticks until sdlc refreeze takes it into the
+	// freeze, because the lock still holds the old bytes.
+	if got := parse(t, launcher(t, binary, root, event(root, "Edit", "sdlc:sdet", "invoice_test.go"))); got.HookSpecificOutput.PermissionDecision == "deny" {
+		t.Errorf("US-132 D-2: the SDET was refused an edit of a frozen test, which it corrects: %s",
+			got.HookSpecificOutput.PermissionDecisionReason)
+	}
+	for _, agent := range []string{"", "sdlc:implementer"} {
 		got := parse(t, launcher(t, binary, root, event(root, "Edit", agent, "invoice_test.go")))
 		if got.HookSpecificOutput.PermissionDecision != "deny" {
 			t.Errorf("%q edited a frozen acceptance test", agent)

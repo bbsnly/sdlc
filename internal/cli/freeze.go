@@ -139,10 +139,25 @@ func (f *freezer) take() error {
 		f.files = files
 		return f.vet(id, false, hashes)
 	}
-	if err := f.saveLock(model.NewLock(id, hashes, f.s.Now())); err != nil {
+	if err := f.saveFirstLock(id, hashes); err != nil {
 		return err
 	}
 	return f.sayFrozen(id, files, nil)
+}
+
+// saveFirstLock saves a first freeze of hashes with the snapshot of the
+// story's criteria, which a correction is held to (US-132 AC-2(a)). Only a
+// first freeze takes it: one added to keeps the snapshot it was taken with,
+// and a correction never takes it again, so a criterion moved since the freeze
+// stays a person's to settle.
+func (f *freezer) saveFirstLock(id string, hashes map[string]string) error {
+	story, _, err := f.s.Story(id)
+	if err == nil {
+		lock := model.NewLock(id, hashes, f.s.Now())
+		lock.Criteria = story.CriteriaDigest()
+		err = f.saveLock(lock)
+	}
+	return err
 }
 
 // saveLock saves the freeze with the git blob of each frozen file it names

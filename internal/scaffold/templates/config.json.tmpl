@@ -83,7 +83,8 @@
   "paths": {
     "tests": {
       "dirs": {{jsonList .TestDirs}},
-      "file_globs": {{jsonList .TestGlobs}}
+      "file_globs": {{jsonList .TestGlobs}},
+      "name_pattern": {{q .TestNames}}
     },
     "src": {{jsonList .SrcDirs}}
   },

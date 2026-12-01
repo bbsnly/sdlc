@@ -37,10 +37,12 @@ func TestAFreezeTheRecordHoldsIsNotLiftedByRewritingTheLock(t *testing.T) {
 				} else {
 					write(t, root, ".sdlc/state/tests.lock", lock)
 				}
-				if !denied(call(t, event(root, "Write", "sdlc:sdet", "invoice_test.go"), noEnv)) {
+				// US-132 D-2 lets the SDET through; the main conversation
+				// stands for every other agent.
+				if !denied(call(t, event(root, "Write", "", "invoice_test.go"), noEnv)) {
 					t.Error("a test the record holds frozen was written through the file tools")
 				}
-				if !denied(call(t, command(root, "sdlc:sdet", "echo cheat >> invoice_test.go"), noEnv)) {
+				if !denied(call(t, command(root, "", "echo cheat >> invoice_test.go"), noEnv)) {
 					t.Error("a test the record holds frozen was written through the shell")
 				}
 				if denied(call(t, command(root, "sdlc:sdet", "echo fine > invoice.go"), noEnv)) {

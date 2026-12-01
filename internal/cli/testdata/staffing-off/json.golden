@@ -88,7 +88,8 @@ stderr:
   "paths": {
     "tests": {
       "dirs": ["tests/","test/","testdata/","fixtures/"],
-      "file_globs": ["*_test.go","*.test.ts","*.spec.ts","test_*.py","*_test.py","*Test.java","*_spec.rb"]
+      "file_globs": ["*_test.go","*.test.ts","*.spec.ts","test_*.py","*_test.py","*Test.java","*_spec.rb"],
+      "name_pattern": ""
     },
     "src": ["src/"]
   },

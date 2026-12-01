@@ -21,7 +21,8 @@
   "paths": {
     "tests": {
       "dirs": ["tests/","testdata/","fixtures/"],
-      "file_globs": ["*_test.rs"]
+      "file_globs": ["*_test.rs"],
+      "name_pattern": "#\\[test\\]\\s*fn (\\w+)"
     },
     "src": ["src/"]
   },

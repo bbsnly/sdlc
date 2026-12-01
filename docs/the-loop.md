@@ -299,9 +299,9 @@ with `commands.test_files`, your
 [narrow test command](configuration.md#the-narrow-test-command). A test
 written before its code has to fail, so the freeze is refused where that run
 passes. Then it records every test file as it stands, and from that
-moment nobody edits them: not the implementer, not the test author, and not
-the conversation. A frozen test that has changed or vanished stops every gate
-after this one, and so does a test file that appears later.
+moment neither the implementer nor the conversation edits them. A frozen test
+that has changed or vanished stops every gate after this one, and so does a
+test file that appears later, until the freeze takes it.
 [Tell sdlc which files are tests](guides/tuning-commands-for-your-stack.md#tell-sdlc-which-files-are-tests)
 shows how to check what the freeze covers.
 
@@ -319,8 +319,41 @@ new session, and it is lifted when the story is done.
 > [`team`](configuration.md#an-agents-entry).
 > [`sdlc freeze`](commands.md#sdlc-freeze) says what the freeze waits for.
 
-**What it may ask of you.** Only a person lifts a freeze. If a frozen test
-turns out to be wrong, the loop hands the story to you, and
+**When a frozen test is wrong.** A reviewer at a later gate who finds that
+only a change to a frozen test fixes a finding marks it `--needs-test-change`.
+Once the story's other rework is done, the loop has a fresh test author correct
+the test, briefed with the findings, the acceptance criteria and the frozen
+files. The implementer cannot correct a test, and the hook refuses it
+`sdlc refreeze`. The test reviewer reads the correction, and then
+[`sdlc refreeze`](commands.md#sdlc-refreeze-id) takes it into the freeze, as a
+decision on the story's record, and sends the story back to this gate. It does
+so only where five conditions hold, and refuses with
+[SDLC-E0097](troubleshooting.md#sdlc-e0097) otherwise:
+
+- (a) A correction cannot move the acceptance criteria: they are byte for
+  byte as the freeze took them.
+- (b) A corrected test still fails at the commit the story was cut from. The
+  changed and new test files are run once, in a scratch worktree of that
+  commit, and judged by the one exit status. Where your runner runs a whole
+  package, another test can be what fails, and the run can fail for a reason
+  that is no test at all, such as a build error. The log the decision names,
+  `refreeze-<n>.log`, shows which, and the test reviewer stands for the rest.
+- (c) Every frozen test is still there by name, read by
+  [`paths.tests.name_pattern`](configuration.md#pathstests).
+- (d) Every test reviewer staffed for the story approves the tests as they
+  now are.
+- (e) The story has a correction left under
+  [`freeze.max_corrections`](configuration.md#freezemax_corrections).
+
+What a correction does not guarantee: two agents other than the implementer,
+the test author and the test reviewer, could still loosen a test against its
+criterion between them. You see each correction afterwards in `sdlc log`, as a
+decision by `sdet` with the findings it answers and its reason, and the diff of
+the files it names is what to read.
+
+**What it may ask of you.** Only a person lifts a freeze. A correction
+`sdlc refreeze` refuses, or one past the limit, comes to you as
+`frozen_test_wrong`, and
 [When a frozen test is wrong](guides/when-a-frozen-test-is-wrong.md) walks
 through `sdlc unfreeze`, which records your reason and sends the story back to
 this gate. A test reviewer that keeps blocking does not come to you: its
@@ -503,7 +536,7 @@ has a guide of its own:
 | The loop escalates | read the work, then answer with `sdlc approve` | [Human approval gates](guides/human-approval-gates.md) |
 | The story leaves a question about the product open | choose an option for each question, then answer | [Two kinds of decision](#two-kinds-of-decision) |
 | A reviewer and its arbiter both keep blocking | decide who is right, then answer | [When a reviewer blocks](guides/when-a-reviewer-blocks.md) |
-| A frozen test is wrong | lift the freeze with `sdlc unfreeze` | [When a frozen test is wrong](guides/when-a-frozen-test-is-wrong.md) |
+| A frozen test is wrong and `sdlc refreeze` refused the correction | lift the freeze with `sdlc unfreeze` | [When a frozen test is wrong](guides/when-a-frozen-test-is-wrong.md) |
 | A story you asked to see is ready to commit | read it, then approve it or send it back | [The pause before the commit](guides/human-approval-gates.md#the-pause-before-the-commit) |
 | The story has landed | commit the backlog and the story's directory, and push | [When the story is finished](guides/stopping-and-resuming-a-story.md#when-the-story-is-finished) |
 | Afterwards | read what landed with `sdlc log`, the decisions the loop made among it, and mark it read with `sdlc ack` | [Reviewing what landed on trunk](guides/reviewing-what-landed-on-trunk.md) |
@@ -817,8 +850,8 @@ For a stale review at any gate, `sdlc review list` names what changed since it, 
 the test files, the plan's sections or the files of the work, which is all a resumed reviewer reads
 again.
 
-A gate that a rebase or an unfreeze reopened, with no review outstanding and none stale, is
-recorded again without delegating to any agent.
+A gate that a rebase, an unfreeze or a refreeze reopened, with no review outstanding and none
+stale, is recorded again without delegating to any agent.
 
 A block that repeats none of the reviewer's earlier findings at that gate and names fewer important
 ones than its last block there does not count towards the limit. `sdlc review add` says such a block
@@ -829,9 +862,11 @@ not compared: findings are numbered by gate and reviewer, and the limit is the r
 gate.
 
 A reviewer gives a finding that only a change to a frozen test fixes with `--needs-test-change`.
-Once every other finding is dealt with, those findings go to a person once, in one
-`frozen_test_wrong` hand-over. The person answers with one act, `sdlc approve <ID> --unfreeze
---reason "..."`, which approves the story, takes it up again and lifts the freeze.
+Once every other finding is dealt with, a fresh test author corrects the tests, and
+`sdlc refreeze` takes the correction, as [Gate 3](#gate-3-freeze-the-tests) says. A correction
+it refuses goes to a person once, in one `frozen_test_wrong` hand-over. The person answers with
+one act, `sdlc approve <ID> --unfreeze --reason "..."`, which approves the story, takes it up
+again and lifts the freeze.
 
 ## More than one checkout
 
@@ -1079,6 +1114,8 @@ story leaves behind is under `.sdlc/` in your project, as plain text:
       THREATS.md                 Gate 2
       TEST-PLAN.md               Gate 3
       freeze-run.log             what the tests printed when they were frozen
+      refreeze-run.log           what a correction's tests printed at the cut, last run
+      refreeze-1.log             the run of the first correction sdlc refreeze took
       PLAN.md                    Gate 4
       plans/                     each revision of the plan that was stored
       subjects/                  the story and the test files as each review of them read them

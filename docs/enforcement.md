@@ -21,6 +21,7 @@
   - [`frozen-test-through-the-tool`](#frozen-test-through-the-tool)
   - [`no-new-test-after-the-freeze`](#no-new-test-after-the-freeze)
   - [`implementer-does-not-write-tests`](#implementer-does-not-write-tests)
+  - [`implementer-does-not-refreeze`](#implementer-does-not-refreeze)
 - [Each agent's job](#each-agents-job)
   - [`orchestrator-delegates`](#orchestrator-delegates)
   - [`sdet-writes-tests-only`](#sdet-writes-tests-only)
@@ -456,17 +457,51 @@ cross-references. Only a reviewer's `sdlc review add` marks a finding with `--ne
 `sdlc approve <ID> --unfreeze` is refused to a model in every spelling `sdlc approve` is, a flag
 before the subcommand included.
 
+A frozen test that is wrong is corrected by a fresh test author, and
+[`sdlc refreeze`](commands.md#sdlc-refreeze-id) takes the correction into the
+freeze. The implementer cannot correct a test or run `sdlc refreeze`: the rules
+below refuse it both. What `sdlc refreeze` itself guarantees, whoever runs it:
+
+- A correction cannot move the acceptance criteria, which must be byte for
+  byte as the freeze took them.
+- A corrected test still fails at the commit the story was cut from. That is
+  one run of the changed and new test files in a scratch worktree of that
+  commit, judged by its exit status alone, so where the runner runs a whole
+  package another test can be what fails, and the run can fail for a reason
+  that is no test at all. The log the decision names shows which, and the test
+  reviewer stands for the rest.
+- Every frozen test is still there by name, every staffed test reviewer
+  approves the tests as they are, and the story has a correction left under
+  `freeze.max_corrections`.
+
+What it does not guarantee: two agents other than the implementer, the test
+author and the test reviewer, can loosen a test against its criterion between
+them. A person sees each correction afterwards in `sdlc log`, as a decision by
+`sdet`, and reads the diff of the files it names. The hook does not protect
+the run logs: the file rules let the conversation and the agents write a
+story's `refreeze-run.log` and `refreeze-<n>.log`, as they may
+`freeze-run.log`. sdlc hashes what the run printed as it writes it, and the
+record's `refreeze` event, and the decision's reason, hold that SHA-256. Before
+it takes the correction it reads the log back: a log rewritten while the run
+went is refused, as (b) could not run, and one changed afterwards no longer
+matches the record.
+
 ### `frozen-test-is-not-edited`
 
-Refuses any edit of a frozen test with the file tools, from every agent.
+Refuses any edit of a frozen test with the file tools, from every agent but
+the test author.
 
 A test is frozen by its content when the test gate passes. An agent that can
 edit its own tests will, sooner or later, edit them until they pass, and every
-gate after that one means nothing.
+gate after that one means nothing. The SDET, the test author, may write a
+correction while the freeze stands, because nothing it writes counts until
+`sdlc refreeze` takes it or a person lifts the freeze: until then every gate
+the freeze guards refuses.
 
 *Instead:* the agent changes the code until the test passes. If the test
 itself is wrong, it says which acceptance criterion the test gets wrong, and
-stops. Only you lift the freeze:
+stops; the loop has a fresh test author write the correction. Only you lift
+the freeze:
 [When a frozen test is wrong](guides/when-a-frozen-test-is-wrong.md) is the way
 through.
 
@@ -474,7 +509,8 @@ through.
 
 Refuses a shell command that would write, move or delete a frozen test: a
 redirect, `rm`, `mv`, `cp`, `tee`, `sed -i`, `find -delete`, `git checkout`, or
-code handed to an interpreter. Before the freeze it does nothing.
+code handed to an interpreter. Before the freeze it does nothing, and it lets
+the test author through, as the rule above does.
 
 Reading a frozen test is how the implementer learns what to build, and `cat`,
 `grep`, `head` and the file tools are never refused. A command with `sed`,
@@ -495,20 +531,26 @@ repository, it writes the path out in full in a plain command.
 ### `no-new-test-after-the-freeze`
 
 Refuses a new test file once the tests are frozen, from the file tools and
-from a shell command that would create one, unless
+from a shell command that would create one, to every agent but the test
+author, unless
 [`freeze.allow_new_test_files`](configuration.md#freezeallow_new_test_files)
 is on. New means any test file the freeze does not hold, however long it has
 been there. Removing one is not refused. Nor is a path the hook places
 outside the repository, which is no test of this project's.
 
 A test added after the code exists can be written to pass. That is the freeze
-with extra steps.
+with extra steps. The test author may add one whatever the setting says, as
+part of a correction that `sdlc refreeze` takes only once it fails at the
+commit the story was cut from. What the setting still decides is whether this
+rule refuses the other agents and the conversation, and whether a second
+`sdlc freeze` adds the file.
 
-*Instead:* the agent says which case is missing, and stops. You may lift the
+*Instead:* the agent says which case is missing, and stops. The loop has a
+fresh test author add the case, and `sdlc refreeze` takes it; or you lift the
 freeze so that the test author adds the case and freezes again. With the
-setting on, the test author adds the file and runs `sdlc freeze`, which waits
-for the test reviewer, where the story has one, to approve the tests with the
-new file among them. Until then the later gates
+setting on, the test author may also add the file and run `sdlc freeze`, which
+waits for the test reviewer, where the story has one, to approve the tests
+with the new file among them. Until then the later gates
 [refuse](troubleshooting.md#sdlc-e0043).
 
 ### `implementer-does-not-write-tests`
@@ -521,14 +563,35 @@ command.
 
 The agent that writes the code does not write the tests it is judged by. That
 separation is what the loop is made of, and it is not a setting:
-`freeze.allow_new_test_files` lets the test author add a file, never the
-implementer.
+`freeze.allow_new_test_files` decides whether a second `sdlc freeze` adds a
+file and whether `no-new-test-after-the-freeze` refuses the other agents,
+never whether the implementer may add one. The other agents' own rules, such
+as `reviewer-reviews`, still refuse them a test file whatever it says; the
+setting reaches them mostly through the shell, where no rule of their role
+applies.
 
 *Instead:* the implementer makes the existing tests pass. If they are wrong,
 it says so and stops.
 
 After the freeze the two rules above answer first, so this is the name you see
 before the freeze, or for a new file the setting lets past.
+
+### `implementer-does-not-refreeze`
+
+Refuses `sdlc refreeze` from the implementer's tool call, however the
+subcommand is spelt, a word quoted apart or a program word the shell makes
+included. A command that only mentions the word, as in
+`grep -n refreeze docs/commands.md`, is not refused. Every other agent may run
+it, and `sdlc refreeze` itself then checks the correction.
+
+`sdlc refreeze` takes a fresh test author's correction of a frozen test into
+the freeze, after running the corrected tests at the commit the story was cut
+from. An implementer that could run it would choose when, and in what
+environment, the tests its own code is measured against are judged.
+
+*Instead:* the implementer makes the code pass the frozen tests. If one is
+wrong, it says which test and which acceptance criterion it gets wrong, and
+stops; the runbook has a fresh test author correct it.
 
 ## Each agent's job
 
@@ -1437,7 +1500,23 @@ there is a way, how you would notice.
   `echo prune | xargs git worktree`. A command run that way can commit in
   another checkout or remove a worktree. A person's decision run that way is
   refused by the command itself, with SDLC-E0079. Ending a story part-way with
-  `sdlc stop` is not one of the seven, and gets through.
+  `sdlc stop` is not one of the seven, and gets through, and so does
+  `sdlc refreeze`.
+- **A correction made where the rules do not read.** The rules that keep the
+  implementer from correcting a test, from recording the test reviewer's
+  review and from running `sdlc refreeze` read only what they can read. Words
+  or a script from standard input, a substitution or a file, `sdlc` reached
+  under another name, or a line built to be misread can each do one of the
+  three steps in one line. A review piped to `sh` as
+  `echo 'sdlc review add tests_frozen test-reviewer approve ...' | sh` is let
+  through, and so is a write built by `sh -c "$(printf ...)"`. A script the
+  hook does not read reaches `sdlc refreeze` too, so the line between the
+  implementer and its tests is not held there. `sdlc refreeze` is not one of
+  the commands that refuse themselves: its own conditions, (a) to (e), hold
+  whoever runs it, and that is all that holds. You would notice such a
+  correction in `sdlc log`, as a decision with no run of the test author or
+  the test reviewer behind it in `sdlc trace`. A missing run is a reason to
+  look, not proof.
 - **A program the rules do not read through.** The rules read past the common
   wrappers, such as `env`, `sudo`, `timeout` and `xargs`, and no others. A
   commit or the removal of a worktree behind any other program is unread, as
@@ -1470,9 +1549,10 @@ there is a way, how you would notice.
 - **`sdlc` reached under another name.** Through a variable, a substitution, a
   copy of the binary, or code that runs it, `sdlc` is not always found by the
   hook. The seven commands that are a person's still refuse themselves, with
-  SDLC-E0079. Nothing behind the hook stops `sdlc review add` reached that
-  way: you would notice a review in `sdlc review list` with no run of its
-  reviewer behind it in `sdlc trace`.
+  SDLC-E0079. Nothing behind the hook stops `sdlc review add` or
+  `sdlc refreeze` reached that way: you would notice a review in
+  `sdlc review list` with no run of its reviewer behind it in `sdlc trace`,
+  and a correction as the previous item says.
 - **A line built to be misread.** The rules follow the common forms of shell
   grammar, in `Bash` and `PowerShell`, and not all of it. A line built on a
   corner of it can run a command the rules took for something else: a `case`

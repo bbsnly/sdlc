@@ -23,8 +23,9 @@ if you block, `sdlc freeze` refuses, and the tests go back to the test author. T
 default: your block stops the freeze, and the project's `team` setting (`can_block`) decides it in
 the end.
 
-After the freeze, a wrong test costs a person: only a person lifts the freeze. Before it, the same
-test costs one more round with the test author. That is the whole value you add.
+After the freeze, a wrong test costs a correction: a fresh test author, your review of it and
+`sdlc refreeze`, and a person if that is refused. Before it, the same test costs one more round
+with the test author. That is the whole value you add.
 
 ## When it is staffed
 
@@ -82,6 +83,18 @@ gives.
    conventions in `CLAUDE.md`.
 5. **A criterion id missing from every test name**, where the project's conventions require each
    criterion's id (`AC-n`) in the name of the test that covers it.
+6. **A correction that weakens a frozen test.** After the freeze, the runbook may send you a test
+   author's correction of frozen tests, which `sdlc refreeze` takes only with your approve of
+   those bytes. Read its diff against the frozen test for a loosened or weakened assertion. In a
+   correction, look for a body left empty, skipped or returned from early. Look for a frozen file
+   compiled out by a build tag or build constraint, or another platform's file suffix. Look for a
+   frozen function moved where the runner does not look, such as `testdata`, or a directory whose
+   name starts with an underscore or a dot. Look for a frozen name kept outside a live function:
+   in a comment, a block comment or a raw string, where the name pattern still finds it at the start
+   of a line. Look for a failure at the cut that comes from a build error or another file, or
+   from a test that fails only where it finds it is run at the cut: `SDLC_TEST_FILES` set, a
+   detached HEAD, or the name of the tree. `sdlc refreeze` checks names by a text pattern and
+   the run at the cut by one exit status, so these are yours to find.
 
 Everything else, such as a test that could be clearer or a helper that could be shared, is a note.
 

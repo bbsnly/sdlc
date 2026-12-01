@@ -449,7 +449,8 @@ Anything the checkout at "<tree>" has not committed stays there, and is not move
       ],
       "file_globs": [
         "*_test.go"
-      ]
+      ],
+      "name_pattern": "(?m)^func (Test\\w*)\\("
     }
   },
   "spec": {

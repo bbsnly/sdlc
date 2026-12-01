@@ -247,6 +247,12 @@ func shellRules(t *testing.T) []string {
 	if !ok {
 		t.Fatal("the project manager was allowed to record a gate; this test no longer covers what it thinks")
 	}
+	out = append(out, f.Rule)
+	// US-132 AC-4: the implementer is refused refreeze by a rule only it meets.
+	f, ok = shellpolicy.Inspect("sdlc refreeze US-1 --reason x", shellpolicy.State{Agent: "implementer"})
+	if !ok {
+		t.Fatal("the implementer was allowed to refreeze; this test no longer covers what it thinks")
+	}
 	return append(out, f.Rule)
 }
 

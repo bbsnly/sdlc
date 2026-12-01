@@ -245,11 +245,12 @@ func (s *Store) LockLanding(id string) (*Guard, error) {
 
 // The commands that run a story's configured commands under its run lock.
 const (
-	RunGate   = "gate implementation pass"
-	RunFreeze = "freeze"
+	RunGate     = "gate implementation pass"
+	RunFreeze   = "freeze"
+	RunRefreeze = "refreeze"
 )
 
-// LockRun takes story id's run lock for what, RunGate or RunFreeze, without
+// LockRun takes story id's run lock for what, RunGate, RunFreeze or RunRefreeze, without
 // waiting: the lock the story holds while its configured commands run with
 // the project's lock let go, so that a second gate or freeze of the same
 // story is not started over the first. A run can take many minutes, so the
@@ -273,7 +274,7 @@ func (s *Store) LockRun(id, what string) (*Guard, error) {
 // freeze holds.
 func runHeldBy(path string) string {
 	return holderWords(path, func(what string) bool {
-		for _, label := range []string{RunGate, RunFreeze} {
+		for _, label := range []string{RunGate, RunFreeze, RunRefreeze} {
 			if id, ok := strings.CutPrefix(what, label+" "); ok && CheckID(id) == nil {
 				return true
 			}
@@ -752,7 +753,7 @@ func isTime(at string) bool {
 // untrue.
 func commandLabel(what string) bool {
 	switch what {
-	case "ack", "approve", "escalate", "freeze", "gate", "release", "unfreeze", "hook Stop",
+	case "ack", "approve", "escalate", "freeze", "refreeze", "gate", "release", "unfreeze", "hook Stop",
 		"artifact write", "codemap write", "cost add", "review add", "finding close", "staffing set",
 		"staffing amend", "staffing assign", "team failure":
 		return true

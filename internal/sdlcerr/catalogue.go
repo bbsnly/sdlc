@@ -325,6 +325,12 @@ var (
 	// refused before this, with SDLC-E0079.
 	PromoteRefused = register("SDLC-E0096",
 		`promote raises a story that is done, in the backlog and with every gate of its record passed, to a maturity above the one it was done at, poc below mvp below production; the reason above says which of those it is not. Where it is the story, finish it first, or run promote in the checkout where it was worked; where it is the maturity, name one of poc, mvp and production above the story's own, as a person does with "/sdlc:promote <ID> <maturity>", or "sdlc promote <ID> <maturity>", the first typed in Claude Code and the second run in their own terminal. No command lowers a maturity, and a story done at production has nowhere left to go`)
+
+	// RefreezeRefused is every refusal of "sdlc refreeze", the freeze lifted
+	// included (US-132 D-7). Each refusal sets a fix of its own, saying who
+	// clears the condition it names; this is the general one.
+	RefreezeRefused = register("SDLC-E0097",
+		`"sdlc refreeze" takes a test author's correction of the frozen tests only where (a) the acceptance criteria are as they were frozen, (b) the run of the changed and new test files fails at the commit the story was cut from, (c) every frozen test is still there by name, (d) every staffed test reviewer approves the tests as they are, and (e) the story has a correction left under freeze.max_corrections; the message names each that failed. Nothing was written. Each refusal's own fix says who clears what it names: where a correction clears it, the test author corrects what the message names, the test reviewer looks again, and "sdlc refreeze" is run once more; where a correction cannot clear it, or the same refusal comes twice, it goes to a person with sdlc escalate frozen_test_wrong --message "<each test, its criterion, the condition refused>", and only a person lifts the freeze, with "/sdlc:unfreeze", or "sdlc unfreeze --reason ..." in their own terminal`)
 )
 
 // entry is one row of the catalogue.

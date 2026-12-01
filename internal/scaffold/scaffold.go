@@ -365,6 +365,7 @@ func renderConfigKeeping(stack Stack, backlogPath, trunk, policy string) ([]byte
 		Commands    map[string]string
 		TestDirs    []string
 		TestGlobs   []string
+		TestNames   string
 		SrcDirs     []string
 		Policy      string
 	}{
@@ -375,6 +376,7 @@ func renderConfigKeeping(stack Stack, backlogPath, trunk, policy string) ([]byte
 		Commands:    stack.Commands,
 		TestDirs:    orDefault(stack.TestDirs, defaults.Paths.Tests.Dirs),
 		TestGlobs:   orDefault(stack.TestGlobs, defaults.Paths.Tests.FileGlobs),
+		TestNames:   stack.TestNames,
 		SrcDirs:     orDefault(stack.SrcDirs, defaults.Paths.Src),
 	}
 

@@ -91,7 +91,7 @@ never escalate it; `--by` names that agent:
 sdlc decide <ID> --question "..." --option "..." --option "..." --chosen "..." --reason "..." --by <role>
 ```
 
-Hand over a product decision, a frozen test that is wrong, or a gate that keeps failing:
+Hand over a product decision, a refused correction, or a gate that keeps failing:
 
 ```bash
 sdlc escalate <type> --message "<the question, and what you found>"
@@ -120,8 +120,6 @@ If `session` is empty, Claude Code did not pass `CLAUDE_CODE_SESSION_ID` to its
 commands: tell the user so, that the story is in progress, and that `/sdlc:next` in a session
 passing it picks it up.
 Then stop. Do not work the story without it.
-
-On `"resume": true` the earlier gates stand: go straight to its `next_gate`'s section.
 
 On `SDLC-E0010`, show the user the `why` and stop. Never start a `todo` story:
 they mark it `ready` or name it.
@@ -206,8 +204,6 @@ sdlc escalate product_decision --message "<each product question, its options, y
 Delegate to `sdlc:sdet`, with:
 
 - the backlog file the story is in, and the paths to `ANALYSIS.md` and `THREATS.md`
-- that `paths.tests` in `.sdlc/config.json` says where tests live, and it runs its own with
-  `commands.test_files`
 - that it stores its test plan with `sdlc artifact write test_plan`
 - that it runs `commands.freeze_check`, where set, before handing back
 - if a person lifted the freeze: their `unfreeze` reason, and the findings `sdlc status
@@ -215,12 +211,8 @@ Delegate to `sdlc:sdet`, with:
 
 Do not write or adjust the tests yourself.
 
-If the agent reports anything in `details.untestable`, hand it to a person:
-
-```bash
-sdlc gate tests_frozen fail --note "AC-3 cannot be observed"
-sdlc escalate untestable --message "AC-3: <why it cannot be observed>"
-```
+If the agent reports anything in `details.untestable`, run `sdlc gate tests_frozen fail --note
+"<the criterion>"` and `sdlc escalate untestable --message "<each criterion, why>"`.
 
 Otherwise, where `test-reviewer` is staffed, delegate to `sdlc:test-reviewer` with the acceptance
 criteria, `ANALYSIS.md`, `THREATS.md`, `TEST-PLAN.md` and the new tests. Send a `block` to
@@ -236,15 +228,18 @@ sdlc gate tests_frozen pass --note "<n> criteria, <n> failing tests"
 
 An `SDLC-E0085` refusal goes to the test author, or to a person if no test change clears it.
 
-If a frozen test is wrong, or a finding is marked `--needs-test-change`, finish all other rework
-first, then escalate every such finding once, `sdlc escalate frozen_test_wrong --message
-"<each test and its criterion>"`, and stop. Findings code or docs can fix never escalate below
-the limits. The person pastes `sdlc approve <ID> --unfreeze --reason "..."` in the story's
-worktree, reopening this gate and every later one.
+At any gate, if a frozen test is wrong, or a finding is marked `--needs-test-change`, finish all
+other rework first, then hand it to the SDET. The implementer never corrects a test. Delegate to a
+fresh `sdlc:sdet`; brief it with each such finding, the acceptance criteria and the frozen files,
+not a test the implementer proposes. Once the test reviewer approves, run `sdlc refreeze <ID>
+--reason "<the findings>"` in the background, or `sdlc freeze` if the freeze was lifted. A refusal
+whose fix names the SDET gets one more round. If `sdlc refreeze` refuses again, or its fix names a
+person, escalate every such finding once, `sdlc escalate frozen_test_wrong --message "<its
+refusal>"`, and stop. Findings code or docs can fix never escalate below the limits. The person
+pastes `sdlc approve <ID> --unfreeze --reason "..."` in the story's worktree.
 
-A test file added after the freeze stops every gate the freeze guards (`SDLC-E0043`) until the
-freeze holds it. Only with `freeze.allow_new_test_files` on may the test author add one; then
-rerun `sdlc freeze` in the background, after the test reviewer approves where staffed.
+A test file the freeze does not hold stops every gate it guards (`SDLC-E0043`) until a
+refreeze holds it, or `sdlc freeze` with `freeze.allow_new_test_files` on.
 
 ## Findings, from Gates 4 and 7
 
@@ -283,11 +278,8 @@ sdlc gate design_review pass --note "<the architect's view, in one clause>"
 ```
 
 Do not edit the plan yourself to satisfy a reviewer: send the findings, and approving reviews' nits
-to fix or decline, in the implementer's brief. When a block decides the gate, record it:
-
-```bash
-sdlc gate design_review fail --note "architect blocked: AC-3 has no step"
-```
+to fix or decline, in the implementer's brief. When a block decides the gate, record it with
+`sdlc gate design_review fail --note "<who blocked, on what>"`.
 
 ## Gate 5 — Implementation
 
@@ -362,8 +354,6 @@ git commit -m "<type>: <what changed and why>"
 sdlc gate commit pass --note "<what reached trunk, in one line>"
 ```
 
-The note needs no hash; one it names must be in this pass's range (SDLC-E0049).
-
 The pass says which commits it recorded (`landed in`, `head is`, `no range recorded`): tell the
 person in its words, naming no cause of your own, and do not work a range out or rewrite history.
 Before Gate 9, show any `head is` line again, and that `<git-dir>/sdlc/commits/<story>/` holds what
@@ -407,8 +397,9 @@ sdlc gate <gate> fail --note "<what went wrong>"
 ```
 
 Do not pass a gate to keep moving, do a gate's work yourself because delegating it was refused,
-lift the freeze to make something pass, or change the contract to get past a gate. If a frozen
-test or a contract rule is wrong, say which criterion or gate it contradicts, and hand it over.
+lift the freeze to make something pass, or change the contract to get past a gate. A wrong frozen
+test goes as Gate 3 says; if a contract rule is wrong, say which gate it contradicts, and hand it
+over.
 
 After `loop.max_rework_rounds` failures of one gate, `sdlc gate` hands the story over and says
 so (`handed_over` in its `--json`): stop there. At a reviewer's limit (`loop.max_review_rounds`
@@ -418,6 +409,6 @@ closings and the reviewer's documents to a fresh `sdlc:<role>` as `<role>-arbite
 `sdlc decide`; only the arbiter's own limit hands over.
 
 At any gate, resume a stale reviewer with only what changed since, as `sdlc review list` names it.
-A gate a rebase or an unfreeze reopened, with no review outstanding and none stale, is recorded
-without delegating. A block that does not count goes to the implementer, and the loop
+A gate a rebase, an unfreeze or a refreeze reopened, with no review outstanding and none stale, is
+recorded without delegating. A block that does not count goes to the implementer, and the loop
 carries on.

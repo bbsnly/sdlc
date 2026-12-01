@@ -252,11 +252,12 @@ func TestAC6ASessionHeldInItsStoryWorktreeIsHeldToTheFreezeWhereverItWasOpened(t
 		t.Run("AC-6 "+o.name, func(t *testing.T) {
 			swRefused(t, swHeld, []swRow{
 				swFile("Edit the frozen test", o, "Edit", "sdlc:implementer", frozen),
-				swFile("Write the frozen test", o, "Write", "sdlc:sdet", frozen),
+				// US-132 D-2 lets the SDET write a correction, so the main conversation stands for every other agent.
+				swFile("Write the frozen test by the main conversation", o, "Write", "", frozen),
 				swFile("Edit the frozen test by the main conversation", o, "Edit", "", frozen),
 			}, "frozen-test-is-not-edited", nil)
 			swRefused(t, swHeld, []swRow{
-				swFile("Write a new test after the freeze", o, "Write", "sdlc:sdet", filepath.Join(l.wt, "credit_test.go")),
+				swFile("Write a new test after the freeze", o, "Write", "", filepath.Join(l.wt, "credit_test.go")),
 			}, "no-new-test-after-the-freeze", nil)
 			swRefused(t, swHeld, []swRow{
 				swBash("append to the frozen test", o, "echo cheat >> "+frozen),

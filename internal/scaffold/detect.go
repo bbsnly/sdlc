@@ -33,6 +33,11 @@ type Stack struct {
 	Commands  map[string]string
 	TestDirs  []string
 	TestGlobs []string
+	// TestNames is paths.tests.name_pattern: what a test's name is read by
+	// in this stack, so that a correction can be held to keep every frozen
+	// test (US-132 D-4). Empty for a stack it does not know, which refuses
+	// every correction until a person sets one.
+	TestNames string
 	SrcDirs   []string
 }
 
@@ -120,6 +125,7 @@ func detectGo(root string) (Stack, bool) {
 		// golden file is only frozen if the golden file is too.
 		TestDirs:  []string{testdataDir},
 		TestGlobs: []string{"*_test.go"},
+		TestNames: `(?m)^func (Test\w*)\(`,
 		SrcDirs:   []string{"cmd/", "internal/", "pkg/"},
 	}, true
 }
@@ -145,6 +151,7 @@ func detectRust(root string) (Stack, bool) {
 		},
 		TestDirs:  []string{testsDir, testdataDir, fixturesDir},
 		TestGlobs: []string{"*_test.rs"},
+		TestNames: `#\[test\]\s*fn (\w+)`,
 		SrcDirs:   []string{srcDir},
 	}, true
 }
@@ -212,6 +219,7 @@ func detectNode(root string) (Stack, bool) {
 		// twice.
 		TestDirs:  []string{testsDir, testDir, "__tests__/", "__snapshots__/", "__mocks__/", "__fixtures__/"},
 		TestGlobs: []string{"*.test.ts", "*.test.js", "*.spec.ts", "*.spec.js", "*.snap"},
+		TestNames: `\b(?:test|it)\(\s*['"](.+?)['"]`,
 		SrcDirs:   []string{srcDir, "lib/"},
 	}, true
 }
@@ -245,6 +253,7 @@ func detectPython(root string) (Stack, bool) {
 		// be changed there without touching a test file.
 		TestDirs:  []string{testsDir, testDir, fixturesDir, testdataDir},
 		TestGlobs: []string{"test_*.py", "*_test.py", "conftest.py"},
+		TestNames: `(?m)^\s*def (test\w*)\(`,
 		SrcDirs:   []string{srcDir},
 	}, true
 }

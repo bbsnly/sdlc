@@ -260,15 +260,20 @@ still works. It runs the suite a second time.
 what the freeze covers, and so what the implementer may never touch. `init`
 fills it in for your stack:
 
-| Stack | `dirs` | `file_globs` |
-| --- | --- | --- |
-| Go | `testdata/` | `*_test.go` |
-| Rust | `tests/`, `testdata/`, `fixtures/` | `*_test.rs` |
-| Node | `tests/`, `test/`, `__tests__/`, `__snapshots__/`, `__mocks__/`, `__fixtures__/` | `*.test.ts`, `*.test.js`, `*.spec.ts`, `*.spec.js`, `*.snap` |
-| Python | `tests/`, `test/`, `fixtures/`, `testdata/` | `test_*.py`, `*_test.py`, `conftest.py` |
+| Stack | `dirs` | `file_globs` | `name_pattern` |
+| --- | --- | --- | --- |
+| Go | `testdata/` | `*_test.go` | `(?m)^func (Test\w*)\(` |
+| Rust | `tests/`, `testdata/`, `fixtures/` | `*_test.rs` | `#\[test\]\s*fn (\w+)` |
+| Node | `tests/`, `test/`, `__tests__/`, `__snapshots__/`, `__mocks__/`, `__fixtures__/` | `*.test.ts`, `*.test.js`, `*.spec.ts`, `*.spec.js`, `*.snap` | the first name given to `test(` or `it(`, as [`paths.tests`](../configuration.md#pathstests) shows |
+| Python | `tests/`, `test/`, `fixtures/`, `testdata/` | `test_*.py`, `*_test.py`, `conftest.py` | `(?m)^\s*def (test\w*)\(` |
 
 A file is a test if either list matches it. You only need to change them when
 your project keeps tests, or the things tests read, somewhere else.
+`name_pattern` is how [`sdlc refreeze`](../commands.md#sdlc-refreeze-id) finds
+a test's name, to check that a correction keeps every frozen test. Where it is
+absent it is empty, and an empty pattern finds no name, so every correction
+is refused under (c) and comes to you; for a stack `init` does not know, write
+one that matches how your tests are declared.
 
 The second half of that matters most. Anything that decides whether a test
 passes belongs here: golden files, snapshots, fixtures, a `conftest.py`. A

@@ -82,6 +82,16 @@ gives.
    proves that the command exited non-zero, and not why: a runner that found no tests exits
    non-zero too, and so does a wrong `commands.test_files`. Your own run, and the test reviewer,
    are what show each test failing for the right reason.
+8. After the freeze, the runbook may delegate the correction of a frozen test to you, with each
+   finding marked as needing a test change, the acceptance criteria and the frozen files. That
+   correction is the one exception to the line under Never on frozen tests: you may edit those
+   files, and add a test file, while the freeze stands. Change only what the findings ask, and
+   never remove or rename a frozen test function, or delete a frozen file. Each corrected test
+   must still fail at the commit the story was cut from, for the reason its criterion names:
+   `sdlc refreeze` runs the changed and new files in a checkout of that commit, and refuses a
+   correction whose run passes there. Name in the test plan the finding each change answers. The
+   test reviewer reads the correction, and `sdlc refreeze`, which the runbook runs, takes it into
+   the freeze; until then every gate the freeze guards refuses.
 
 ## Maturity
 
@@ -118,8 +128,9 @@ SDLC_DOCUMENT
 ## Never
 
 You never run `sdlc approve`, `sdlc unfreeze`, `sdlc ack`, `sdlc remap` or `sdlc staffing assign`:
-they are a person's. You never commit. You never edit a frozen test, `.sdlc/config.json`,
-`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` or anything under `.sdlc/state/`.
+they are a person's. You never commit. You never edit a frozen test, except in a correction
+under Procedure step 8, nor `.sdlc/config.json`, `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`
+or anything under `.sdlc/state/`.
 
 ## Hand-back
 

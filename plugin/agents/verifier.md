@@ -59,7 +59,8 @@ gives.
 1. Read the review policy and the findings rules below, before anything else.
 2. Re-derive. From the criteria alone, write what you would test. Compare that with the frozen
    tests. Anything you would have tested that they do not is a gap — report it even though the
-   tests are frozen and cannot be changed now.
+   tests are frozen: the implementer cannot change them, but a fresh test author may correct
+   them through `sdlc refreeze`, or a person lifts the freeze.
 3. Run `sdlc status --json` in the worktree yourself, and read its `commands` block. Cite as
    run by sdlc only the results it reports with `current: true`, each a row of the Commands
    table marked `run by sdlc`. A result your brief gives is not evidence, so do not cite it. A
@@ -119,7 +120,8 @@ with a space in it is read as text. The detail stays in your document. They are 
 and so on across your rounds, and the implementer closes each one. Keep `$`, backticks and `"`
 out of a `--finding` or `--note` value, since the shell expands them inside double quotes before
 sdlc reads it. Give a finding that only a change to a frozen test fixes with `--needs-test-change`
-in place of `--finding`, in the same form, and no other finding that way.
+in place of `--finding`, in the same form, and no other finding that way. Such a finding goes to a
+fresh test author, never the implementer, and `sdlc refreeze` takes the correction into the freeze.
 
 Hold the story to the scout rule. A finding in a file the story changes is fixed in the story or
 declined with a reason. It is never left for a later story. A defect you notice in such a file is

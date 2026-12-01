@@ -19,6 +19,9 @@ import (
 // story's directory may also write.
 const codemapFile = "CODEMAP.md"
 
+// roleSDET is the test author, as NormalizeAgent names it.
+const roleSDET = "sdet"
+
 // Request is what is about to happen.
 type Request struct {
 	Tool    string // Write, Edit, MultiEdit, NotebookEdit
@@ -79,7 +82,7 @@ func NormalizeAgent(name string) string {
 // the names NormalizeAgent accepts. The main conversation is not.
 func IsLoopRole(agent string) bool {
 	switch role := NormalizeAgent(agent); role {
-	case "researcher", "sdet", "implementer", "bookkeeper":
+	case "researcher", roleSDET, "implementer", "bookkeeper":
 		return true
 	default:
 		return model.IsReviewRole(role)
@@ -311,7 +314,11 @@ var Rules = []Rule{
 			"the session lifts the freeze with `/sdlc:unfreeze`, or `sdlc unfreeze --reason \"...\"`, which " +
 			"puts the change on the record",
 		check: func(r Request) string {
-			if !r.Tests.Locked {
+			// The SDET writes a correction (US-132 D-2): the lock still holds
+			// the frozen bytes, so nothing it writes sticks until sdlc
+			// refreeze, under checks the binary makes, or a person's unfreeze
+			// takes it in.
+			if !r.Tests.Locked || NormalizeAgent(r.Agent) == roleSDET {
 				return ""
 			}
 			return r.Path + " is a frozen acceptance test. It was locked by content when " +
@@ -325,7 +332,9 @@ var Rules = []Rule{
 			"the person running the session can unfreeze and freeze again so the new " +
 			"test is covered",
 		check: func(r Request) string {
-			if !r.Tests.Frozen || !r.Tests.IsTest || r.Tests.Locked || r.Tests.AllowNew {
+			// The SDET's new file is as its correction above, whatever the
+			// setting, which still decides for every other agent.
+			if !r.Tests.Frozen || !r.Tests.IsTest || r.Tests.Locked || r.Tests.AllowNew || NormalizeAgent(r.Agent) == roleSDET {
 				return ""
 			}
 			return r.Path + " would be a new test file added after the freeze, which is " +
@@ -351,7 +360,7 @@ var Rules = []Rule{
 			"loop does not recognise, say which directory and stop: the person running " +
 			"the session adds it to paths.tests in .sdlc/config.json, outside the iteration",
 		check: func(r Request) string {
-			if NormalizeAgent(r.Agent) != "sdet" || r.Tests.IsTest {
+			if NormalizeAgent(r.Agent) != roleSDET || r.Tests.IsTest {
 				return ""
 			}
 			if pathrules.UnderAny(r.Path, storyDir(r.Story), codemapFile) {

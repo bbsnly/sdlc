@@ -387,6 +387,14 @@ func TestEveryCodeKeepsTheNumberItWasReleasedWith(t *testing.T) {
 	// rendering as nothing until it is registered.
 	// TestAC11ThePromoteCodeIsDocumentedAndItsFixSaysWhatToDo says what it is for.
 	released = append(released, pin{registered("SDLC-E0096"), "SDLC-E0096"})
+	// US-132 AC-3 and AC-4: every refusal of `sdlc refreeze`, the freeze lifted
+	// included (D-7), the next after SDLC-E0096. Pinned outright and found by
+	// number, as SDLC-E0096 is: the row fails by rendering as nothing until it
+	// is registered. US-133 and US-155 are under way beside this story;
+	// whichever lands second takes the next number on its rebase, before
+	// either is released. TestAC3TheRefreezeCodeIsDocumentedAndItsFixSendsTheStoryToAPerson
+	// says what it is for.
+	released = append(released, pin{registered("SDLC-E0097"), "SDLC-E0097"})
 	for _, r := range released {
 		if got := r.code.String(); got != r.id {
 			t.Errorf("%s now renders as %s: a released code was renumbered", r.id, got)

@@ -588,7 +588,8 @@ func TestAC13AStopThatWaitsForAnotherLandingSaysWhomItWaitsForAndCanBeCutShort(t
 
 // ---------------------------------------------------------------- AC-6
 
-// AC-6: after the freeze the hook refuses an agent's write to any test file,
+// AC-6: after the freeze the hook refuses an agent's write to any test file
+// (the SDET's excepted since US-132 D-2, below),
 // one that came from trunk included: where trunk has it and the worktree does
 // not yet, and where a rebase has brought it into the worktree, though the
 // freeze does not hold it. `sdlc unfreeze` stays a person's.
@@ -610,13 +611,31 @@ func TestAC6TheHookStillRefusesAWriteToATestFileThatCameFromTrunk(t *testing.T) 
 	commitPaths(t, main.dir, "another story's test lands", "trunk_test.go")
 	theirs, held := filepath.Join(s.tree, "trunk_test.go"), filepath.Join(s.tree, "invoice_test.go")
 
+	// Every agent but the SDET is refused. Since US-132 (D-2) the SDET writes
+	// the correction of a frozen test, and a test file the freeze does not hold,
+	// through the file tools and the shell; nothing it writes is held until
+	// sdlc refreeze takes it, so the SDET is allowed the same writes here.
 	refusedEveryWay := func(t *testing.T, path string) {
 		t.Helper()
-		for _, agent := range []string{"", "implementer", "sdet", "verifier"} {
+		for _, agent := range []string{"", "implementer", "verifier"} {
 			s.refused(agent, "Write", writing(path))
 			s.refused(agent, "Edit", editing(path))
 			s.refused(agent, "Bash", running(s.at.in(s.tree, "echo '// more' >> "+filepath.Base(path))))
 			s.refused(agent, "Bash", running(s.at.in(s.tree, "git checkout main -- "+filepath.Base(path))))
+		}
+		for _, input := range []struct {
+			tool  string
+			input map[string]any
+		}{
+			{"Write", writing(path)},
+			{"Edit", editing(path)},
+			{"Bash", running(s.at.in(s.tree, "echo '// more' >> "+filepath.Base(path)))},
+			{"Bash", running(s.at.in(s.tree, "git checkout main -- "+filepath.Base(path)))},
+		} {
+			if r := askAt(t, s.binary, s.id, s.at, "sdet", input.tool, input.input); denied(r) {
+				t.Errorf("US-132 D-2: the SDET was refused %s: %s", describeInput(input.tool, input.input),
+					r.HookSpecificOutput.PermissionDecisionReason)
+			}
 		}
 	}
 	t.Run("AC-6 before the worktree has it", func(t *testing.T) {

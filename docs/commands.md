@@ -52,6 +52,7 @@ Commands the loop runs:
 - [`sdlc team`](#sdlc-team)
 - [`sdlc team failure AGENT`](#sdlc-team-failure-agent)
 - [`sdlc freeze`](#sdlc-freeze)
+- [`sdlc refreeze ID`](#sdlc-refreeze-id)
 - [`sdlc escalate`](#sdlc-escalate)
 - [`sdlc hook EVENT`](#sdlc-hook-event)
 
@@ -2688,8 +2689,10 @@ AUTH-3  1 test file frozen
 ```
 
 The freeze covers every file that [`paths.tests`](configuration.md#pathstests)
-calls a test. From then on an agent is refused any change to them, and only
-you can lift the freeze, with [`sdlc unfreeze`](#sdlc-unfreeze).
+calls a test. From then on an agent other than the test author is refused any
+change to them. A correction the test author writes counts only once
+[`sdlc refreeze`](#sdlc-refreeze-id) takes it, and only you can lift the
+freeze, with [`sdlc unfreeze`](#sdlc-unfreeze).
 
 Before it freezes anything, `freeze` does up to three things.
 
@@ -2780,6 +2783,107 @@ and the freeze check runs again. The new tests are not run a second time.
 
 [Gate 3: freeze the tests](the-loop.md#gate-3-freeze-the-tests) says what the
 freeze protects.
+
+## `sdlc refreeze ID`
+
+Take a fresh test author's correction of the frozen tests into the freeze,
+without a person. The loop runs it when a reviewer found that only a change to
+a frozen test fixes a finding, once the test author has corrected the tests
+and the test reviewer has approved them.
+
+```text
+sdlc refreeze <ID> [flags]
+```
+
+| Flag | What it does |
+| --- | --- |
+| `--reason` | the findings the correction answers, in one line. Required. |
+
+It takes the correction only where all five conditions hold:
+
+- **(a)** A correction cannot move the acceptance criteria: they are byte for
+  byte as the freeze took them. A freeze taken by a release of sdlc older than
+  this command kept no copy of them, and a correction to it is refused; lift
+  that freeze and freeze again.
+- **(b)** A corrected test still fails at the commit the story was cut from.
+  The changed and new test files are run once with `commands.test_files`, or
+  `commands.test` where that is empty, in a scratch worktree of that commit
+  made in your temporary directory, with every test file the freeze is to hold
+  copied in. The run is judged by its exit status alone. Where the runner runs
+  a whole package, another test can be what fails, and the run can fail for a
+  reason that is no test at all, such as a build error; the log shows which,
+  and the test reviewer stands for the rest. A run that passes, or could not
+  run, is refused. A status above 128, which is how a shell reports a command
+  a signal killed, counts as could not run, and so does a log that no longer
+  holds what the run printed. Where
+  `commands.freeze_check` is set it runs first, over the changed and new files.
+- **(c)** Every frozen test is still there by name, as
+  [`paths.tests.name_pattern`](configuration.md#pathstests) reads names. A
+  test may move to another file, and none may be removed or renamed. With
+  `name_pattern` empty every correction is refused here. A frozen file in
+  which the pattern finds no name is held only against being deleted.
+- **(d)** Every test reviewer staffed for the story, or its arbiter, approves
+  the tests as they now are.
+- **(e)** The story has had fewer corrections than
+  [`freeze.max_corrections`](configuration.md#freezemax_corrections), 3 where
+  it is not set.
+
+It needs a story begun in a worktree of its own, since the commit it was cut
+from is where (b) runs: with `git.worktrees` set to `false`, every correction
+is refused and goes to you. The implementer cannot run `sdlc refreeze`, which
+the hook refuses it under
+[`implementer-does-not-refreeze`](enforcement.md#implementer-does-not-refreeze),
+so it cannot correct its own tests.
+
+A refusal names every condition that failed and writes nothing. Where (a),
+(c), (d) or (e) failed, (b) is not run, and says so, because the run at the cut
+is the slow one. The fix says who acts next: the test author changes what the
+message names and the loop runs the command once more, or the story goes to
+you with `sdlc escalate frozen_test_wrong --message "..."`. Run on a story with
+no freeze standing, it says:
+
+```console
+$ sdlc refreeze AUTH-4 --reason "verifier F-1: the test asserted the wrong message"
+sdlc: AUTH-4 has no freeze standing, so there is no freeze to correct
+
+  why  the record shows none taken, or the last one lifted by a person, and there is no tests.lock
+  fix  the test author's tests go through Gate 3, as before a first freeze or after any unfreeze: once the test reviewer approves them, run "sdlc freeze"
+
+  SDLC-E0097  https://github.com/bbsnly/sdlc/blob/main/docs/troubleshooting.md#sdlc-e0097
+```
+
+An accepted correction prints the story, the correction's number, the files it
+took and the gates it reopened. `--json` gives `ok`, `story`, `files`, `count`
+and `reopened`. The new freeze holds the corrected files and keeps the copy of
+the criteria the first freeze took. The story goes back to Gate 3, as after
+`sdlc unfreeze`, and the record gets a `refreeze` event and a decision by
+`sdet`, which `DECISIONS.md` and, once the story lands,
+[`sdlc log`](#sdlc-log) show: the open findings it answers, your `--reason`,
+what each condition found, the run's exit status, and the files. A person sees
+each correction afterwards in `sdlc log`. What `sdlc log` does not show is the text
+the correction replaced, so read the diff of the files it names.
+
+Before the run, one line on standard error names the command. What it printed
+is in `.sdlc/stories/<ID>/refreeze-run.log`; an accepted correction keeps it
+as `refreeze-<n>.log`, with every file it took and its old and new SHA-256 at
+the head, and the record holds that log's SHA-256. A later run never
+overwrites it.
+
+What a correction does not guarantee: two agents other than the implementer,
+the test author and the test reviewer, could loosen a test against its
+criterion between them, and the log and the diff are how you would see it.
+[What sdlc does not stop](enforcement.md#not-held) says what reaches this
+command where the hook does not read.
+
+**When it refuses.**
+
+| It refuses when | Code |
+| --- | --- |
+| there is no `--reason` | [SDLC-E0026](troubleshooting.md#sdlc-e0026) |
+| no story is being worked on | [SDLC-E0011](troubleshooting.md#sdlc-e0011) |
+| `--reason` is longer than 1000 bytes, or holds a line break, a control character or an invisible one | [SDLC-E0097](troubleshooting.md#sdlc-e0097) |
+| a condition (a) to (e) fails, no freeze stands, nothing changed, or it was run inside a command sdlc runs | [SDLC-E0097](troubleshooting.md#sdlc-e0097) |
+| the story's commands are already running | [SDLC-E0097](troubleshooting.md#sdlc-e0097) |
 
 ## `sdlc escalate`
 

@@ -663,16 +663,17 @@ func firstPositionalMark(words, marks []string) string {
 	return ""
 }
 
-// readsAsTheCall reports words after sdlc that read as `freeze` or as `gate
-// implementation pass`, an operand the shell makes counting as a match (B.1).
+// readsAsTheCall reports words after sdlc that read as `freeze`, `refreeze`
+// (US-132 D-13), or as `gate implementation pass`, an operand the shell makes
+// counting as a match (B.1).
 func readsAsTheCall(words, marks []string, powerShell bool) bool {
 	pos, made := positional(words, marks, powerShell)
 	is := func(i int, w string) bool { return i < len(pos) && (pos[i] == w || made[i]) }
-	return is(0, "freeze") || is(0, "gate") && is(1, "implementation") && is(2, "pass")
+	return is(0, "freeze") || is(0, "refreeze") || is(0, "gate") && is(1, "implementation") && is(2, "pass")
 }
 
 // couldBeTheCall reports words after a made program word that may be the
-// call's: `freeze`, `gate implementation pass`, or a tail of it, `pass` or
+// call's: `freeze`, `refreeze`, `gate implementation pass`, or a tail of it, `pass` or
 // `implementation pass` (security F-15). Where firstMade is set, a first word
 // that expands a variable or a substitution counts too, since it may be any of
 // them (B.2): `$SDLC $(echo freeze)`. A made word further on is not read, so a
@@ -686,7 +687,7 @@ func couldBeTheCall(words, marks []string, powerShell, firstMade bool) bool {
 		return true
 	}
 	at := func(i int, w string) bool { return i < len(pos) && pos[i] == w }
-	return at(0, "freeze") || at(0, "gate") && at(1, "implementation") && at(2, "pass") ||
+	return at(0, "freeze") || at(0, "refreeze") || at(0, "gate") && at(1, "implementation") && at(2, "pass") ||
 		at(0, "implementation") && at(1, "pass") || at(0, "pass")
 }
 
@@ -1532,7 +1533,7 @@ var namesSdlc = sync.OnceValue(func() *regexp.Regexp {
 
 var callWords = sync.OnceValue(func() [4]*regexp.Regexp {
 	return [4]*regexp.Regexp{
-		regexp.MustCompile(`\bfreeze\b`), regexp.MustCompile(`\bgate\b`),
+		regexp.MustCompile(`\b(?:re)?freeze\b`), regexp.MustCompile(`\bgate\b`),
 		regexp.MustCompile(`\bimplementation\b`), regexp.MustCompile(`\bpass\b`),
 	}
 })
@@ -1651,7 +1652,7 @@ func operatorMade(w string) bool {
 }
 
 // couldBeTheCallsWords reports words after a made program that could be the
-// call's: a made word, freeze, or gate and what may follow it.
+// call's: a made word, freeze, refreeze, or gate and what may follow it.
 func couldBeTheCallsWords(words []string) bool {
 	if len(words) == 0 {
 		return false
@@ -1662,7 +1663,7 @@ func couldBeTheCallsWords(words []string) bool {
 		return true
 	}
 	word := func(i int) string { return strings.ToLower(strings.Trim(words[i], "'")) }
-	return word(0) == "freeze" || word(0) == "gate" && (len(words) == 1 || word(1) == "implementation")
+	return word(0) == "freeze" || word(0) == "refreeze" || word(0) == "gate" && (len(words) == 1 || word(1) == "implementation")
 }
 
 // parenthesisedOperand reports a statement that runs sdlc, by sdlcArgs and in
