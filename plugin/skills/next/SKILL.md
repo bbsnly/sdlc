@@ -375,9 +375,9 @@ story's code as them. Once it lands, run later commands in `<main>`.
 
 - `SDLC-E0076` and exit 0: it landed, `CODEMAP.md` did not. Tell the user; `sdlc remap` is
   theirs alone.
-- `SDLC-E0006` (a landing in progress), `SDLC-E0054` saying stop again, or a stop cut short:
-  stop again, up to three times this iteration; it says if it landed. If the third has not
-  landed, escalate with its code and the stops run.
+- `SDLC-E0006` (a landing in progress), `SDLC-E0054` saying stop again, `SDLC-E0098`, or a stop
+  cut short: stop again, up to three times this iteration; it says if it landed. If the third
+  has not landed, escalate with its code and the stops run.
 - `SDLC-E0055`: follow its fix. A failed command leaves the story yours to rework.
 - `SDLC-E0029`: escalate if its fix says it is a person's. Else run Gate 6's verifier and Gate 7's
   reviewers again, record their reviews and stop again; escalate if one blocks or SDLC-E0029

@@ -47,8 +47,9 @@ const (
 	rcAnyCode = "SDLC-E"
 )
 
-// rcLanding is landingCommands as AC-1 names them, in the landing's order.
-var rcLanding = []string{"build", "test", "lint", "fmt_check", "coverage", "mutation"}
+// rcLanding is landingCommands as AC-1 names them, in the landing's order:
+// cheapest first, since US-157 AC-4.
+var rcLanding = []string{"fmt_check", "lint", "build", "test", "coverage", "mutation"}
 
 // rcSpy is the file every command of a test reports into.
 type rcSpy struct{ log string }
@@ -266,7 +267,7 @@ func rcEvents(t *testing.T, main, message string) int {
 
 // ---------------------------------------------------------------- AC-1
 
-// AC-1: the gate runs build, test, lint, fmt_check, coverage and mutation, the
+// AC-1: the gate runs fmt_check, lint, build, test, coverage and mutation, the
 // ones set, in that order, at the root of the story's worktree, before it
 // records the pass; the commands the landing does not run are not run here.
 func TestAC1TheImplementationGateRunsTheLandingsCommandsInTheWorktreeInTheLandingsOrder(t *testing.T) {
@@ -299,8 +300,8 @@ func TestAC1TheImplementationGateRunsTheLandingsCommandsInTheWorktreeInTheLandin
 			"test": spy.reports("test", "exit 0"), "lint": spy.reports("lint", "exit 0"), "build": "  ",
 		})
 		rcGatePasses(t, wt)
-		if got := spy.keys(t); !slices.Equal(got, []string{"test", "lint"}) {
-			t.Errorf("AC-1 the gate ran %q, want only test and lint, the two set", got)
+		if got := spy.keys(t); !slices.Equal(got, []string{"lint", "test"}) {
+			t.Errorf("AC-1 the gate ran %q, want only lint and test, the two set, in that order", got)
 		}
 	})
 }
@@ -350,7 +351,8 @@ func TestAC2AFailingCommandRefusesTheGateNamingItItsStatusAndTheFileThatHoldsIts
 	spy := newRCSpy(t)
 	commands := spy.rcEvery()
 	commands["test"] = spy.reports("test", rcNumbered+"; exit 3")
-	commands["lint"] = spy.reports("lint", "echo lint-is-not-the-first; exit 4")
+	// coverage comes after test in every order the landing has had (US-157 AC-4).
+	commands["coverage"] = spy.reports("coverage", "echo coverage-is-not-the-first; exit 4")
 	main, wt := rcAtTheGate(t, commands)
 
 	r := rcGate(t, wt)
@@ -365,7 +367,7 @@ func TestAC2AFailingCommandRefusesTheGateNamingItItsStatusAndTheFileThatHoldsIts
 	}
 	said, _ := ldRefusal(t, r.stderr, rcCode)
 	what, _, _ := strings.Cut(said, "\n")
-	if !strings.Contains(what, "commands.test") || strings.Contains(what, "commands.lint") {
+	if !strings.Contains(what, "commands.test") || strings.Contains(what, "commands.coverage") {
 		t.Errorf("AC-2 the refusal's first line does not name commands.test, the first command that failed: %q", what)
 	}
 	if !regexp.MustCompile(`status 3\b`).MatchString(r.stderr) {
@@ -386,7 +388,7 @@ func TestAC2AFailingCommandRefusesTheGateNamingItItsStatusAndTheFileThatHoldsIts
 			t.Errorf("AC-2 %s is on stderr, which carries only the last 20 lines", line)
 		}
 	}
-	if strings.Contains(r.stderr, "lint-is-not-the-first") {
+	if strings.Contains(r.stderr, "coverage-is-not-the-first") {
 		t.Errorf("AC-2 the refusal shows what a later command printed:\n%s", r.stderr)
 	}
 }
@@ -773,14 +775,14 @@ func TestAC10EveryCommandOfOneRunIsHandedOneNewEmptyRunDirectoryThatIsGoneAfter(
 	}
 	dir := first[0].dir
 	if dir == "" || !filepath.IsAbs(filepath.FromSlash(dir)) || first[0].exists != "present" {
-		t.Fatalf("AC-10 commands.build was handed SDLC_RUN_DIR %q (%s), want a directory that is there", dir, first[0].exists)
+		t.Fatalf("AC-10 commands.%s, the first, was handed SDLC_RUN_DIR %q (%s), want a directory that is there", first[0].key, dir, first[0].exists)
 	}
 	if first[0].held != "" {
 		t.Errorf("AC-10 the run directory held %q when the first command began, want it empty", first[0].held)
 	}
 	for _, r := range first {
 		if r.dir != dir {
-			t.Errorf("AC-10 commands.%s was handed %q, and commands.build %q: one run, one directory", r.key, r.dir, dir)
+			t.Errorf("AC-10 commands.%s was handed %q, and commands.%s %q: one run, one directory", r.key, r.dir, first[0].key, dir)
 		}
 	}
 	if got := first[4]; got.key != "coverage" || !strings.Contains(got.held, "profile") {

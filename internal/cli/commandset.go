@@ -172,10 +172,13 @@ type commandSet struct {
 	// first, where it is set, is the first command, made already by
 	// prepareOne while the caller held the project's lock.
 	first *oneCommand
-	// before is called before each command, and after after each that
-	// passed; an error from after ends the run with it.
+	// skip, where it is set, is asked first of each command, and a command
+	// it takes is neither run nor counted as passed by this run. before is
+	// called before each command run, and after after each that passed; an
+	// error from after ends the run with it.
+	skip   func(key string) bool
 	before func(key string)
-	after  func(key string) error
+	after  func(ran ranCommand) error
 	// written, where it is set, is called after each command with how it
 	// ended, so that a caller can put a line of its own in out.
 	written func(ranCommand)
@@ -187,13 +190,16 @@ func runSet(ctx context.Context, set commandSet) (setRun, error) {
 	var r setRun
 	for _, kc := range setCommands(set.cfg) {
 		key := kc[0]
+		if set.skip != nil && set.skip(key) {
+			continue
+		}
 		ran := set.one(ctx, key, kc[1])
 		if why, ok := set.judged(key, ran); !ok {
 			return setRun{passed: r.passed, failed: &ran, why: why}, nil
 		}
 		r.passed = append(r.passed, ran)
 		if set.after != nil {
-			if err := set.after(key); err != nil {
+			if err := set.after(ran); err != nil {
 				return r, err
 			}
 		}
@@ -252,18 +258,33 @@ func writeField(h hash.Hash, field string) {
 
 // resultHolds reports whether the implementation gate's result counts for
 // tree under cfg: the gate is passed, its tree is tree, and it ran exactly
-// the commands cfg sets, in order, as cfg sets them. A result with no tree or
-// no commands is no result, never a pass (THREATS B1). sdlc status asks it
-// with the checkout's configuration and the landing with trunk's, so the two
-// read a result the same way.
+// the commands cfg sets, as cfg sets them, in whatever order. A result with
+// no tree or no commands is no result, never a pass (THREATS B1). sdlc status
+// asks it with the checkout's configuration and the landing with trunk's, so
+// the two read a result the same way. It matches a set and not a sequence, so
+// that a result recorded before the order changed still holds for the same
+// commands (US-157 D-6); with no more entries than the set has keys, finding
+// every key leaves no room for one twice.
 func resultHolds(g model.GateResult, cfg config.Config, tree string) bool {
 	if g.Status != model.GatePass || g.TreeHash == "" || g.TreeHash != tree || len(g.Commands) == 0 {
 		return false
 	}
 	set := setCommands(cfg)
-	return slices.EqualFunc(g.Commands, set, func(c model.CommandRun, kc [2]string) bool {
-		return c.Name == commandsPrefix+kc[0] && c.Digest == commandDigest(cfg, kc[0])
-	})
+	if len(g.Commands) != len(set) {
+		return false
+	}
+	for _, kc := range set {
+		if !slices.ContainsFunc(g.Commands, ranAs(cfg, kc[0])) {
+			return false
+		}
+	}
+	return true
+}
+
+// ranAs reports whether a recorded command is key's, as cfg sets it now.
+func ranAs(cfg config.Config, key string) func(model.CommandRun) bool {
+	digest := commandDigest(cfg, key)
+	return func(c model.CommandRun) bool { return c.Name == commandsPrefix+key && c.Digest == digest }
 }
 
 // thresholdOf is the threshold a command's last number is held to, where it

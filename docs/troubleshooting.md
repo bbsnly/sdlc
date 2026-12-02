@@ -210,6 +210,7 @@ its worktree.
 | A command or a check failed at landing | Read which one, then follow its fix. | [SDLC-E0055](#sdlc-e0055) |
 | Trunk was rewritten, or moved while the landing ran | Rebase by hand, or run the stop again. | [SDLC-E0054](#sdlc-e0054) |
 | Another story is still landing | Run `sdlc stop` again when it has finished. | [SDLC-E0006](#sdlc-e0006) |
+| `sdlc stop was interrupted` before the story landed | Run `sdlc stop` again. | [SDLC-E0098](#sdlc-e0098) |
 | The story landed, and its change to `CODEMAP.md` did not | Choose what happens to the kept change. | [SDLC-E0076](#sdlc-e0076) |
 
 ### Your settings
@@ -1808,6 +1809,17 @@ same command on trunk as it is, in a checkout that has trunk checked out:
 For `coverage` and `mutation`, the last number the command prints has to reach
 your threshold.
 
+Where a line just above the failure said that a command `passed on tree ... at
+an earlier stop`, and the command that failed reads what that one leaves, run
+`sdlc stop` again before you rework anything. The failure has cleared what was
+kept, so the next stop runs every command.
+
+**The command could not be run.** It never started, the shell could not find
+or run it (status 126 or 127), or something other than `sdlc` ended it with a
+signal. That says nothing about the story, which is not sent back. Install the
+program, or correct the command in the configuration on trunk, which is your
+commit. Then run `sdlc stop` in the story's worktree again.
+
 **Any other check is yours.** Put right what the message names, then run
 `sdlc stop` in the story's worktree again:
 
@@ -2657,7 +2669,7 @@ way, which `sdlc status` names, and name the other story in `--question`.
 
 **What happened.** `sdlc gate implementation pass` did not record a pass,
 because of the commands it ran. The gate runs your configured commands in the
-story's worktree (`build`, `test`, `lint`, `fmt_check`, `coverage` and
+story's worktree (`fmt_check`, `lint`, `build`, `test`, `coverage` and
 `mutation`, those that are set, in that order) and records the pass only when
 all of them pass. The first line of the message names the command, as
 `commands.<key>`, and how it ended.
@@ -2827,6 +2839,32 @@ directory, which a later run never overwrites.
 **Read more.** [`sdlc refreeze`](commands.md#sdlc-refreeze-id),
 [`sdlc freeze`](commands.md#sdlc-freeze) and
 [`sdlc unfreeze`](commands.md#sdlc-unfreeze).
+
+### SDLC-E0098
+
+**What happened.** `sdlc stop` was interrupted while it ran your configured
+commands at the landing: by Ctrl+C, by a request to terminate, or by the
+terminal it ran in closing. It stopped the command it was running and
+everything that command started, and gave its locks back. Nothing failed and
+nothing landed: trunk is where it was, and the story waits in its worktree.
+The stop exits with 128 plus the signal, 130 for Ctrl+C.
+
+**Why.** An interrupted command says nothing about the story, so the stop
+does not report it as a failed one, and the story is not sent back through its
+gates.
+
+**What to do.** Run `sdlc stop` in the story's worktree again. Each command
+that passed on the same tree is on the story's record, and the next stop does
+not run it again: it says so in one line instead. A session counts this among
+its three stops, and hands the story to you once the third has not landed.
+
+A stop killed outright on macOS or Linux, by `kill -9` for example, can do none
+of this. Its commands run on, and its landing lock is taken over two minutes
+after the stop died. On Windows, the commands end with the stop.
+
+**Read more.**
+[Landing a story from its worktree](commands.md#landing-a-story-from-its-worktree)
+and [At landing](configuration.md#at-landing).
 
 ## Warnings the hook prints
 

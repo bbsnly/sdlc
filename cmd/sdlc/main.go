@@ -31,7 +31,8 @@ func main() {
 // the project refusing until the lock was old enough to break open. The
 // commands a landing runs, with everything they started, are killed before its
 // lock goes, or a second stop could land the story while the first one's
-// commands still ran; StopAll returns once they have been.
+// commands still ran: shellx.Interrupt lets the locks go only once they have
+// been, and once the main path has said what they were cut short of.
 func exitOnInterrupt() {
 	signals := make(chan os.Signal, 1)
 	// SIGHUP too: closing the terminal a landing runs in would
@@ -39,14 +40,7 @@ func exitOnInterrupt() {
 	// its own, running on with nobody to stop them.
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	go func() {
-		sig := <-signals
-		shellx.StopAll()
-		store.ReleaseHeld(2 * time.Second)
-		code := 1
-		if s, ok := sig.(syscall.Signal); ok {
-			code = 128 + int(s)
-		}
-		os.Exit(code)
+		os.Exit(shellx.Interrupt(<-signals, func() { store.ReleaseHeld(2 * time.Second) }))
 	}()
 }
 
@@ -58,6 +52,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 	// and an unexplained failure to the user, so the top-level recover always
 	// leaves stdout well-formed.
 	isHook := len(args) > 0 && args[0] == "hook"
+
+	// Deferred first, so it runs last, crash included: an interrupted process
+	// exits with the signal's status whether this path or the handler ends it,
+	// and the handler, waiting for this path to say what it stopped, is let go.
+	defer func() { code = shellx.Finished(code) }()
 
 	// Whether to include a stack is read from the environment, and the panic
 	// being handled may have come from that read. The crash handler is the last

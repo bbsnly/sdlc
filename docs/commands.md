@@ -771,7 +771,7 @@ moves trunk to the story's commits by fast-forward, and the story is done.
 ```console
 $ sdlc stop
 main moved from 27367e1d65c8 to 8edf4f0e2a43 by fast-forward; the files in "/home/<user>/src/billing", which has main checked out, moved with it.
-Landed on the result sdlc recorded at Gate 5 for tree 571ae232889d: commands.build, commands.test, commands.lint, commands.fmt_check, commands.coverage passed on it, so none ran again.
+Landed on the result sdlc recorded at Gate 5 for tree 571ae232889d: commands.fmt_check, commands.lint, commands.build, commands.test, commands.coverage passed on it, so none ran again.
 The backlog and AUTH-3's record are changed in the main checkout and not committed.
 Ended the iteration on AUTH-3. Every gate passed, so the story is done and `sdlc start` moves on to the next one.
 CODEMAP.md on main is up to date at 646584db7109, in a commit of its own after the story's (adds "internal/session", replaces "internal/billing").
@@ -798,7 +798,31 @@ gate ran them on, or where trunk's commands or thresholds differ from the
 ones it ran ([At landing](configuration.md#at-landing)). It first says why,
 on a line of standard error that begins
 `sdlc: the configured commands run again because`, and then prints a
-`running` line for each command.
+`running` line for each command it runs.
+
+**When a stop is cut short.** Each command that passes goes on the story's
+record, with the tree it ran on, as soon as it passes. A later stop on the
+same tree, with the same command and threshold on trunk, does not run that
+command again, and prints this line in place of its `running` line:
+
+```text
+sdlc: commands.fmt_check passed on tree 571ae232889d at an earlier stop; not running it again
+```
+
+Where `commands.coverage` is set, `test` runs again unless `coverage` passed
+too, because the run directory that carries the suite's data from one to the
+other does not outlive a stop. A command that fails clears what was kept.
+
+A stop interrupted by Ctrl+C, a request to terminate or its terminal closing
+while it runs the configured commands stops the command it is running and
+everything that command started, gives its locks back, and never moves trunk
+after that. It prints [SDLC-E0098](troubleshooting.md#sdlc-e0098) and exits
+with 128 plus the signal, 130 for Ctrl+C. Interrupted at any other moment, as
+while it puts the story onto trunk, it still exits with 128 plus the signal,
+but may end before it prints a code; run it again. A stop killed outright on
+macOS or Linux, by `kill -9` for example, can do none of that: its commands run
+on, and its landing lock is taken over two minutes after it died. On Windows,
+its commands end with it.
 
 **When trunk has moved on.** `stop` puts the story's commits onto the newer
 trunk and runs your configured commands on the result. A line that begins
@@ -831,6 +855,7 @@ warning, and every `sdlc` command reminds you until you have run
 | trunk was rewritten, or moved while the landing ran | [SDLC-E0054](troubleshooting.md#sdlc-e0054) |
 | another stop is landing this story, or another story was still landing after eight minutes | [SDLC-E0006](troubleshooting.md#sdlc-e0006) |
 | the worktree, its commits or a configured command is not fit to land | [SDLC-E0055](troubleshooting.md#sdlc-e0055) |
+| the stop itself was interrupted before the story landed | [SDLC-E0098](troubleshooting.md#sdlc-e0098) |
 | the checkout that has trunk checked out holds changes the fast-forward would write over | [SDLC-E0056](troubleshooting.md#sdlc-e0056) |
 | the change is not the one the reviewers saw | [SDLC-E0029](troubleshooting.md#sdlc-e0029) |
 | the story's commits add the markers of an unresolved conflict | [SDLC-E0080](troubleshooting.md#sdlc-e0080) |
@@ -1771,8 +1796,8 @@ and says so: `handed_over` in `--json`.
 
 **The implementation gate.** `sdlc gate implementation pass` does more than
 record. Before it records the pass, it runs your configured commands itself:
-`build`, `test`, `lint`, `fmt_check`, `coverage` and `mutation`, those that
-are set, in that order, at the root of the story's worktree. Each has to exit
+`fmt_check`, `lint`, `build`, `test`, `coverage` and `mutation`, those that
+are set, in that order, cheapest first, at the root of the story's worktree. Each has to exit
 0, and `coverage` and `mutation` have to reach their
 [thresholds](configuration.md#thresholds). Then it reports what it ran:
 
@@ -1780,14 +1805,14 @@ are set, in that order, at the root of the story's worktree. Each has to exit
 $ sdlc gate implementation pass --note "frozen tests pass"
 AUTH-3  implementation  pass
   frozen tests pass
-  ran commands.build (0.032s), commands.test (0.447s), commands.lint (0.842s), commands.fmt_check (0.009s), commands.coverage (0.035s) on tree 571ae232889d
+  ran commands.fmt_check (0.009s), commands.lint (0.842s), commands.build (0.032s), commands.test (0.447s), commands.coverage (0.035s) on tree 571ae232889d
 ```
 
 Before each command, one line on standard error names it and the file its
 output is kept in:
 
 ```text
-sdlc: running commands.build for AUTH-3's implementation gate in /home/<user>/src/billing/.sdlc/worktrees/AUTH-3; its output is put in /home/<user>/src/billing/.sdlc/stories/AUTH-3/implementation-run.log when the run ends
+sdlc: running commands.fmt_check for AUTH-3's implementation gate in /home/<user>/src/billing/.sdlc/worktrees/AUTH-3; its output is put in /home/<user>/src/billing/.sdlc/stories/AUTH-3/implementation-run.log when the run ends
 ```
 
 A gate with none of those commands set runs nothing, and neither does `fail`

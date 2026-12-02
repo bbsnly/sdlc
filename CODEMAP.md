@@ -232,8 +232,8 @@ substitution's text is read once (`wordsScan.read`). Standard library only.
 
 Package `cli`. Runs the landing a finished worktree story's `sdlc stop`
 performs: `(*lander).land()` works through checks L0 to L12 — `check` (trunk,
-range and change), `runLandingCommands` (trunk's committed `build`, `test`,
-`lint`, `fmt_check`, `coverage` and `mutation` commands, each through
+range and change), `runLandingCommands` (trunk's committed `fmt_check`, `lint`,
+`build`, `test`, `coverage` and `mutation` commands, cheapest first, each through
 `shellx.InGroup`), `move` (the fast-forward and the record write) and
 `cleanUp` (worktree and branch removal). `landIfFinished`, called from `stop`,
 is the entry point; it applies only where `store.StoryWorktreeOf` names the
@@ -470,9 +470,10 @@ lazily inside the function rather than held as package-level values, and the
 process is assigned to the job only once `Run` has started it (`joinGroup`);
 a child the command starts in the gap between `Start` and that assignment is
 not in the job and outlives a stop. `shellx.StopAll()` cancels every
-registered group; `cmd/sdlc/main.go`'s signal handler calls it before
-`store.ReleaseHeld`, so a second stop cannot take the landing lock while the
-first one's commands still run.
+registered group; `cmd/sdlc/main.go`'s signal handler calls it, through
+`shellx.Interrupt`, before `store.ReleaseHeld`, so a second stop cannot take
+the landing lock while the first one's commands still run. Once interrupted,
+`Run` starts no command (`ErrInterrupted`).
 
 ## internal/pathrules/pathrules.go
 
@@ -699,8 +700,12 @@ a story's own landing (Gate 9); no leg of `./task check` runs either.
 
 `exitOnInterrupt` handles `os.Interrupt`, `SIGTERM` and `SIGHUP`. `SIGHUP` is
 there so that closing the terminal a landing runs in calls
-`shellx.StopAll()`, which ends the commands the landing started, each in a
-process group of its own.
+`shellx.Interrupt`, which ends the commands the landing started, each in a
+process group of its own. `Interrupt` marks the process interrupted
+(`shellx.Interrupted`), stops every command, waits up to two seconds for the
+main path to report the one it stopped, then calls `store.ReleaseHeld` and
+returns 128 plus the signal. `run` ends through `shellx.Finished`, which gives
+the same status whichever of the two ends the process.
 
 ## internal/shellpolicy/find.go
 

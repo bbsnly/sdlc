@@ -145,7 +145,7 @@ others as your project has them.
 | `fmt_file` | The hook runs it on each file an agent writes during a story, with `$FILE` set to that file. |
 | `freeze_check` | `sdlc freeze` runs it before the tests are frozen. It is empty until you choose one: see [The freeze check](../configuration.md#the-freeze-check). |
 
-At Gate 5, `sdlc` runs `build`, `test`, `lint`, `fmt_check`, `coverage` and
+At Gate 5, `sdlc` runs `fmt_check`, `lint`, `build`, `test`, `coverage` and
 `mutation`, those that are set, in that order, and a command that fails, or a
 number below its threshold, refuses the gate. The verifier at Gate 6 reads that
 result and runs the commands itself only where the tree has changed since. The

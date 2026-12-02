@@ -397,7 +397,7 @@ findings is fixed, or declined with a reason, as
 When the frozen tests pass, the gate is recorded with
 `sdlc gate implementation pass`, and recording it is where your whole project
 is checked. `sdlc` itself runs the commands you configured:
-`build`, `test`, `lint`, `fmt_check`, `coverage` and `mutation`, those that
+`fmt_check`, `lint`, `build`, `test`, `coverage` and `mutation`, those that
 are set, in that order. Each has to pass, and `coverage` and `mutation` have
 to reach their [thresholds](configuration.md#thresholds). What passed is
 recorded against the files exactly as they stood, so that nobody has to run
@@ -991,8 +991,10 @@ A landing that is refused leaves trunk where it was, and says what to do.
 Stories land one at a time, so a stop that finds another story landing waits
 for it, for up to eight minutes. Where a refusal says to stop again, because
 another story is still landing, because trunk moved while the landing ran, or
-because the stop was cut short, the session stops again, up to three times,
-before it hands the story to a person. A conflict comes to you at once.
+because the stop was cut short or interrupted
+([SDLC-E0098](troubleshooting.md#sdlc-e0098)), the session stops again, up to
+three times, before it hands the story to a person. The next stop does not run
+again a command that passed on the same tree. A conflict comes to you at once.
 
 There is one thing to know about a story that is put onto a newer trunk. Its
 commits are made again there, with the same authors and messages, and the new

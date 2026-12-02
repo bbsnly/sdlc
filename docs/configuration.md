@@ -488,7 +488,7 @@ at their gates.
 | `fmt_file` | the hook, on each file an agent writes during a story, with `$FILE` set to that file |
 | `freeze_check` | `sdlc freeze`, before the tests are frozen. Empty until you choose one: [The freeze check](#the-freeze-check) |
 
-At the implementation gate `sdlc` runs `build`, `test`, `lint`, `fmt_check`,
+At the implementation gate `sdlc` runs `fmt_check`, `lint`, `build`, `test`,
 `coverage` and `mutation`, those that are set, in that order, and records what
 passed against the tree it ran them on. While that result is current, nobody
 runs them again: the verifier at Gate 6 works from it, and so does
@@ -860,9 +860,10 @@ retro. Where Gate 5 recorded a result for the very tree that would land, with
 the commands and thresholds trunk has, and the story was not put onto a trunk
 that had moved, the landing lands on that result and runs nothing again.
 
-Otherwise it says why, and runs `build`, `test`, `lint`, `fmt_check`,
+Otherwise it says why, and runs `fmt_check`, `lint`, `build`, `test`,
 `coverage` and `mutation`, those that are set, in that order, on the commit
-that would land. A story that was put onto a trunk that had moved lands this
+that would land. That is cheapest first, so a formatting or lint failure is
+reported before the test suite runs. A story that was put onto a trunk that had moved lands this
 way. So does one whose tree is not the one Gate 5 measured, as when its branch
 carries a commit of `CODEMAP.md`.
 
@@ -884,6 +885,21 @@ A command may not change what it checks. If a tracked file differs after a
 command has run, as it does after a formatter that writes,
 [the landing is refused](troubleshooting.md#sdlc-e0055). That is what
 `fmt_check` is for.
+
+A stop that is cut short or interrupted does not start again from the first
+command. Each command that passes goes on the story's record, with the tree it
+ran on, as soon as it passes. The next stop on the same tree does not run that
+command again, provided trunk still commits the same command and threshold for
+it, and says so in one line instead. Where `coverage` is set, `test` runs again
+unless `coverage` passed too, because the run directory that carries the
+suite's data from one to the other does not outlive a stop. A command that
+fails for real clears what was kept, and the stop after it runs every command.
+
+> [!NOTE]
+> A command that is not run again leaves nothing new behind it. A command that
+> reads what another one left in a path git ignores, such as a test suite that
+> runs against what `build` wrote to `dist/`, may then read a file that anything
+> has written since. Have such a command make its own input, or accept that.
 
 Keep these commands fast: a slow landing holds the story, though a session
 starts `sdlc stop` in the background and is told when it ends. Where the host

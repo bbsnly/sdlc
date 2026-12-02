@@ -1,6 +1,7 @@
 // Package shellx runs the commands a project puts in its configuration. They
 // are written for a POSIX shell, and Claude Code on Windows runs under Git
-// Bash, which has one.
+// Bash, which has one. It also holds whether sdlc's own signal handler has
+// interrupted the process, and the status the process then exits with.
 package shellx
 
 import (
@@ -15,6 +16,10 @@ import (
 // ErrNoShell is why a configured command could not be run at all, which is a
 // different thing from it failing.
 var ErrNoShell = errors.New("neither sh nor bash is on PATH")
+
+// ErrInterrupted is why Run did not start a command: sdlc's own signal handler
+// had already run, and a command started now would outlive the process.
+var ErrInterrupted = errors.New("sdlc was interrupted, so the command was not started")
 
 // Command is command, to be run by the shell from dir. StopAll stops it, as
 // the end of ctx does.
@@ -89,6 +94,10 @@ func Run(cmd *exec.Cmd) error {
 	if s != nil {
 		s.over = make(chan struct{})
 	}
+	// Read under the lock StopAll takes for its snapshot, and Interrupt marks
+	// the process before it takes it: either the snapshot holds this command,
+	// or it is not started. One started after the snapshot would outlive sdlc.
+	interrupted := Interrupted()
 	stops.Unlock()
 	if s != nil {
 		if kill := cmd.Cancel; kill != nil {
@@ -101,6 +110,9 @@ func Run(cmd *exec.Cmd) error {
 		defer forget(cmd)
 	}
 	defer leaveGroup(cmd)
+	if interrupted {
+		return ErrInterrupted
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
@@ -122,7 +134,11 @@ func Run(cmd *exec.Cmd) error {
 // sends from a goroutine of its own, and the handler exits straight after.
 // Then it removes what the run registered (RunDir), so that an interrupted run
 // leaves no directory of its own behind.
-func StopAll() {
+func StopAll() { stopAll() }
+
+// stopAll is StopAll, reporting whether there was a command Run had started
+// to wait for: Interrupt waits for the main path to report only then.
+func stopAll() bool {
 	defer removeAll()
 	stops.Lock()
 	all := make([]*stop, 0, len(stops.of))
@@ -138,7 +154,7 @@ func StopAll() {
 		s.cancel()
 	}
 	if len(over) == 0 {
-		return
+		return false
 	}
 	deadline := time.NewTimer(waitDelay)
 	defer deadline.Stop()
@@ -146,9 +162,10 @@ func StopAll() {
 		select {
 		case <-c:
 		case <-deadline.C:
-			return
+			return true
 		}
 	}
+	return true
 }
 
 // TailWriter keeps the last bytes written to it, however much is written.

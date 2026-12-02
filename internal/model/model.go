@@ -1202,7 +1202,11 @@ type Record struct {
 	// agent is needed.
 	Staffing *Staffing `json:"staffing,omitempty"`
 	// FreezeRun is the narrow run of the last first freeze that ran one, and
-	// LandingRun the command set the landing ran, nil where it ran none.
+	// LandingRun the command set the landing ran, nil where it ran none. The
+	// landing writes LandingRun as each of its commands passes, so that a stop
+	// cut short leaves the passes for the next one to skip, and takes it off
+	// again where a command fails; once the story lands, it is every command
+	// the landing stood on, the ones skipped as well as the ones run.
 	FreezeRun  *FreezeRun     `json:"freeze_run,omitempty"`
 	LandingRun *CommandSetRun `json:"landing_run,omitempty"`
 }

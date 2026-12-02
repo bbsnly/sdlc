@@ -233,8 +233,10 @@ const (
 )
 
 // landingCommands are the configured commands a landing runs on the tree that
-// lands, in the order it runs them.
-var landingCommands = []string{"build", commandTest, "lint", "fmt_check", commandCoverage, commandMutation}
+// lands, in the order it runs them: cheapest first, so that a formatting or
+// lint slip is reported before the test suite has run, where it used to come
+// only after the whole of it (US-157 AC-4).
+var landingCommands = []string{"fmt_check", "lint", "build", commandTest, commandCoverage, commandMutation}
 
 const (
 	// commandOutputLimit is how much of what a failed command printed its
@@ -343,19 +345,24 @@ func (l *lander) whyCommandsRun(ctx context.Context, st landState) (run bool, wh
 }
 
 // differingCommand is the first command, with its threshold, that the
-// recorded result and cfg do not agree on.
+// recorded result and cfg do not agree on, matched as resultHolds matches
+// them: by set, so that a result recorded in an earlier order is not blamed
+// on whichever command now comes first: a command cfg sets that Gate 5 did not
+// run as it is set now, then one Gate 5 ran that cfg no longer sets.
 func differingCommand(gate model.GateResult, cfg config.Config) string {
 	set := setCommands(cfg)
-	for i := range max(len(set), len(gate.Commands)) {
-		switch {
-		case i >= len(set):
-			return gate.Commands[i].Name
-		case i >= len(gate.Commands) || gate.Commands[i].Name != commandsPrefix+set[i][0] ||
-			gate.Commands[i].Digest != commandDigest(cfg, set[i][0]):
-			return commandsPrefix + set[i][0] + " or its threshold"
+	var differing []string
+	for _, kc := range set {
+		if !slices.ContainsFunc(gate.Commands, ranAs(cfg, kc[0])) {
+			differing = append(differing, commandsPrefix+kc[0]+" or its threshold")
 		}
 	}
-	return "a command"
+	for _, c := range gate.Commands {
+		if !slices.ContainsFunc(set, func(kc [2]string) bool { return c.Name == commandsPrefix+kc[0] }) {
+			differing = append(differing, c.Name)
+		}
+	}
+	return append(differing, "a command")[0]
 }
 
 // landIfFinished lands the story where stop runs in a finished story's own
@@ -654,6 +661,11 @@ func (l *lander) land() error {
 	if err != nil {
 		return l.refused(err)
 	}
+	// The last moment a signal stops the landing: trunk is not moved by a
+	// stop that has been told to end (red-team F-2).
+	if shellx.Interrupted() {
+		return l.refused(l.interrupted())
+	}
 	if !st.already {
 		if err := l.move(ctx, st); err != nil {
 			return l.refused(err)
@@ -723,15 +735,16 @@ func (l *lander) readyToMove(ctx context.Context) (landState, error) {
 		// person reading the run asks why it was not landed on.
 		fmt.Fprintln(l.cmd.ErrOrStderr(), "sdlc: the configured commands run again because "+why+".")
 	}
-	results, err := l.runLandingCommands(ctx, st)
+	results, err := l.runLandingCommands(ctx, st, tree)
 	if err != nil {
 		return st, err
 	}
 	if st, err = l.askAgain(ctx, st); err != nil {
 		return st, err
 	}
-	// Carried across askAgain, which reads the state afresh, and put on the
-	// record by finish alone.
+	// Carried across askAgain, which reads the state afresh. runCommands put
+	// each pass on the record as it passed, for a stop cut short; finish puts
+	// the whole of it there with what landed.
 	st.landingRun = &model.CommandSetRun{TreeHash: tree, Commands: results}
 	return st, nil
 }
@@ -1667,8 +1680,9 @@ func unfreezeRoute(id string) string {
 }
 
 // runLandingCommands is L9: the configured commands, as trunk commits them at
-// T, run in the worktree on S, each held to leaving S as it found it.
-func (l *lander) runLandingCommands(ctx context.Context, st landState) ([]model.CommandRun, error) {
+// T, run in the worktree on S, each held to leaving S as it found it. tree is S's,
+// measured on this stop.
+func (l *lander) runLandingCommands(ctx context.Context, st landState, tree string) ([]model.CommandRun, error) {
 	if err := l.nothingUncommitted(ctx,
 		"the configured commands run on the tree that lands, and would run with these in it"); err != nil {
 		return nil, err
@@ -1678,7 +1692,7 @@ func (l *lander) runLandingCommands(ctx context.Context, st landState) ([]model.
 	// it. The landing's own lock stays held.
 	(*l.unlock)()
 	*l.unlock = noUnlock
-	results, err := l.runCommands(ctx, st)
+	results, err := l.runCommands(ctx, st, tree)
 	if err != nil {
 		return nil, err
 	}
@@ -1707,16 +1721,31 @@ func (l *lander) nothingUncommitted(ctx context.Context, why string) error {
 // runCommands runs the configured commands in the worktree, each in a process
 // group of its own, through the runner the implementation gate shares, and
 // holds each to the pass rule and to leaving S as it was. The run is handed a
-// directory of its own, gone when it ends.
-func (l *lander) runCommands(ctx context.Context, st landState) ([]model.CommandRun, error) {
+// directory of its own, gone when it ends. Each command that passes goes on
+// the record as it passes, so that a stop cut short is taken up by the next
+// one where it left off, and a command whose pass an earlier stop recorded
+// for this tree is not run again (US-157 AC-1). It returns what the landing
+// stands on, in the order of the set: the passes it kept and the ones it ran.
+func (l *lander) runCommands(ctx context.Context, st landState, tree string) ([]model.CommandRun, error) {
 	run, err := shellx.NewRunDir()
 	if err != nil {
 		return nil, sdlcerr.New(sdlcerr.LandingCheckFailed, "the configured commands could not be run",
 			"the run's directory could not be made: "+err.Error()).WithCause(err)
 	}
 	defer func() { _ = run.Close() }()
+	kept := passesKept(st.record, st.trunkCfg, tree)
+	var done []model.CommandRun
 	r, err := runSet(ctx, commandSet{
 		root: l.s.Root(), cfg: st.trunkCfg, run: run, keep: commandOutputLimit,
+		skip: func(key string) bool {
+			c, ok := kept[key]
+			if ok {
+				fmt.Fprintf(l.cmd.ErrOrStderr(), "sdlc: commands.%s passed on tree %s at an earlier stop; not running it again\n",
+					key, short(tree))
+				done = append(done, c)
+			}
+			return ok
+		},
 		before: func(key string) {
 			fmt.Fprintf(l.cmd.ErrOrStderr(), "sdlc: running commands.%s on %s in %s\n", key, st.tip[:12], worktreeIn(l.id))
 		},
@@ -1724,48 +1753,135 @@ func (l *lander) runCommands(ctx context.Context, st landState) ([]model.Command
 			slog.Debug("landing ran a command", "story", l.id, "command", commandsPrefix+ran.key, "trunk", st.trunkTip[:12],
 				"tip", st.tip[:12], "exit", ran.exit, "duration", ran.duration)
 		},
-		after: func(key string) error { return l.unmoved(ctx, st, key) },
+		// The pass goes on the record only once the tree is shown to be the
+		// one it ran on: what a later stop skips has to have passed on S.
+		after: func(ran ranCommand) error {
+			if err := l.unmoved(ctx, st, ran.key); err != nil {
+				return err
+			}
+			done = append(done, ran.result(st.trunkCfg))
+			return l.putLandingRun(ctx, &model.CommandSetRun{TreeHash: tree, Commands: slices.Clone(done)})
+		},
 	})
+	// First, whatever ended the run, and before the project's lock is taken
+	// back: a command that passed as the signal came still leaves the stop
+	// interrupted, never landing; and Run refuses a command once sdlc is
+	// interrupted, which must not read as one that could not run. The passes
+	// stay on the record for the next stop (security F-2, red-team F-2).
+	if shellx.Interrupted() {
+		return nil, l.interrupted()
+	}
+	if err != nil || r.failed != nil {
+		// A later command can need what an earlier one left in a path git
+		// ignores, and a failure is where that shows: the next stop runs every
+		// command again rather than skip into the same failure (D-7).
+		if cerr := l.putLandingRun(ctx, nil); cerr != nil {
+			slog.Debug("the landing could not clear the passes it kept", "story", l.id, "err", cerr)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
 	if f := r.failed; f != nil {
-		if f.startErr != nil {
-			return nil, sdlcerr.New(sdlcerr.LandingCheckFailed,
-				commandsPrefix+f.key+" could not be run", f.startErr.Error()).WithCause(f.startErr)
-		}
-		return nil, l.commandFailed(ctx, st, f.key, r.why, f.printed)
+		return nil, l.commandFailed(ctx, st, *f, r.why)
 	}
-	return r.results(st.trunkCfg), nil
+	return done, nil
+}
+
+// interrupted is SDLC-E0098: sdlc itself was sent a signal before the story
+// landed, which says nothing of the story, so it is not sent back for rework
+// (US-157 AC-3); the next stop takes up the commands where this one left off.
+func (l *lander) interrupted() error {
+	return sdlcerr.New(sdlcerr.LandingInterrupted, "sdlc stop was interrupted before "+l.id+" landed",
+		"sdlc was sent a signal: it stopped the command it was running, if any, with everything that command "+
+			"started, and each command that passed on this tree is on the story's record").
+		WithFix(`run "sdlc stop" in ` + shellPath(l.s.Root()) + ` again: a configured command that passed on the same ` +
+			`tree is not run again. Nothing failed. An assistant counts this among its three stops, and once the third ` +
+			`has not landed, hands the story to a person with "sdlc escalate" and stops`)
+}
+
+// passesKept is each pass the record holds from an earlier stop that this
+// stop can stand on: on tree, measured on this stop and never read from the
+// record, with exit 0, and with the digest of the command and threshold trunk
+// commits now (THREATS T1, T3, T4). A pass of test is kept only where
+// coverage is unset or passed too: coverage reads what test left in the run's
+// directory, which is new for every run, or in a path git ignores, which
+// anything may have written since, and it is never to judge what this stop's
+// test did not write (security F-1).
+func passesKept(r *model.Record, cfg config.Config, tree string) map[string]model.CommandRun {
+	if r.LandingRun == nil || r.LandingRun.TreeHash != tree {
+		return nil
+	}
+	kept := map[string]model.CommandRun{}
+	for _, c := range r.LandingRun.Commands {
+		key, ok := strings.CutPrefix(c.Name, commandsPrefix)
+		if ok && c.Exit == 0 && c.Digest == commandDigest(cfg, key) {
+			kept[key] = c
+		}
+	}
+	if _, ok := kept[commandCoverage]; !ok && strings.TrimSpace(cfg.Commands[commandCoverage]) != "" {
+		delete(kept, commandTest)
+	}
+	return kept
+}
+
+// putLandingRun puts run on the story's record as the record is on disk now,
+// nil taking what was there off. The project's lock is let go while the
+// commands run, and a person may write the record meanwhile (askAgain), so it
+// is taken for the write and the record read afresh under it.
+func (l *lander) putLandingRun(ctx context.Context, run *model.CommandSetRun) error {
+	g, err := lockFresh(ctx, func() (*store.Guard, error) { return store.LockOn(l.s.LockRoot(), "stop", envIn(ctx).lockClock) })
+	if err != nil {
+		return err
+	}
+	defer g.Release()
+	r, err := l.s.Record(l.id)
+	if err != nil {
+		return err
+	}
+	r.LandingRun = run
+	return l.s.SaveRecord(r)
 }
 
 // commandFailed is SDLC-E0055 for a command that did not pass. What it
 // printed is set apart under a line of its own, after everything sdlc says,
 // so that none of it can pass for the refusal's why or its fix.
-func (l *lander) commandFailed(ctx context.Context, st landState, key, how, printed string) error {
-	trunk, branch, wt := l.m.trunk, store.StoryBranch(l.id), shellPath(l.s.Root())
+func (l *lander) commandFailed(ctx context.Context, st landState, f ranCommand, how string) error {
+	trunk, branch, wt, key := l.m.trunk, store.StoryBranch(l.id), shellPath(l.s.Root()), f.key
 	why := how + "; the landing runs the configured commands on the tree that lands whenever the story was put onto " +
 		"a trunk that moved, or its change is not the one that was reviewed. "
 	if l.put != nil {
 		why += branch + " now sits on " + trunk + " at " + st.trunkTip[:12] + ", where this stop put it. "
 	}
 	why += l.nothingLanded()
-	if printed == "" {
+	if f.printed == "" {
 		why += "\n\n  commands." + key + " printed nothing"
 	} else {
-		why += "\n\n  commands." + key + " printed:\n" + setApart(printed)
+		why += "\n\n  commands." + key + " printed:\n" + setApart(f.printed)
 	}
 	// The story stays with its session: a command that fails on the tree
 	// about to land is rework, or trunk's own fault, and neither is a question
 	// only a person can answer.
-	return closedRefusalError{sdlcerr.New(sdlcerr.LandingCheckFailed,
-		commandsPrefix+key+", as trunk commits it at "+st.trunkTip[:12]+", failed on "+branch+" at "+st.tip[:12], why).
-		WithFix(`the story is still the session's. Read what commands.` + key + ` printed, above, then run that same ` +
-			`command on ` + trunk + ` as it is: ` + l.whereTrunkIs(ctx, st) + `. Where it fails there too, the failure is ` +
-			trunk + `'s and not the story's: tell the person, who puts ` + trunk + ` right, and then run "sdlc stop" in ` +
-			wt + ` again. Where it passes there, rework the story: in ` + wt + `, sdlc gate implementation fail --story ` +
-			l.id + ` --note "<what failed>", put it right, take the story through its gates again, and "sdlc stop" ` +
-			`then lands it`)}
+	what := commandsPrefix + key + ", as trunk commits it at " + st.trunkTip[:12] + ", failed on " + branch + " at " +
+		st.tip[:12]
+	fix := `the story is still the session's. Read what commands.` + key + ` printed, above, then run that same ` +
+		`command on ` + trunk + ` as it is: ` + l.whereTrunkIs(ctx, st) + `. Where it fails there too, the failure is ` +
+		trunk + `'s and not the story's: tell the person, who puts ` + trunk + ` right, and then run "sdlc stop" in ` +
+		wt + ` again. Where it passes there, rework the story: in ` + wt + `, sdlc gate implementation fail --story ` +
+		l.id + ` --note "<what failed>", put it right, take the story through its gates again, and "sdlc stop" ` +
+		`then lands it`
+	if f.couldNotRun() {
+		// It never started, the shell could not find or run it, or something
+		// other than sdlc ended it: it says nothing of the work, as at Gate 5,
+		// and a rework round would be spent on a story nothing is wrong with
+		// (D-8).
+		what = commandsPrefix + key + ", as trunk commits it at " + st.trunkTip[:12] + ", could not be run on " + branch +
+			" at " + st.tip[:12]
+		fix = `install the program, or correct commands.` + key + ` in the configuration on ` + trunk + `, which is a ` +
+			`person's commit, then run "sdlc stop" in ` + wt + ` again. This says nothing about the story; ` +
+			assistantEscalates
+	}
+	return closedRefusalError{sdlcerr.New(sdlcerr.LandingCheckFailed, what, why).WithCause(f.startErr).WithFix(fix)}
 }
 
 // whereTrunkIs says where a session finds trunk's files as trunk commits them:

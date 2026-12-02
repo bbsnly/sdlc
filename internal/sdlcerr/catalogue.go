@@ -331,6 +331,13 @@ var (
 	// clears the condition it names; this is the general one.
 	RefreezeRefused = register("SDLC-E0097",
 		`"sdlc refreeze" takes a test author's correction of the frozen tests only where (a) the acceptance criteria are as they were frozen, (b) the run of the changed and new test files fails at the commit the story was cut from, (c) every frozen test is still there by name, (d) every staffed test reviewer approves the tests as they are, and (e) the story has a correction left under freeze.max_corrections; the message names each that failed. Nothing was written. Each refusal's own fix says who clears what it names: where a correction clears it, the test author corrects what the message names, the test reviewer looks again, and "sdlc refreeze" is run once more; where a correction cannot clear it, or the same refusal comes twice, it goes to a person with sdlc escalate frozen_test_wrong --message "<each test, its criterion, the condition refused>", and only a person lifts the freeze, with "/sdlc:unfreeze", or "sdlc unfreeze --reason ..." in their own terminal`)
+
+	// LandingInterrupted is a landing ended by a signal to sdlc itself, not by a
+	// command that failed: SDLC-E0055 told a session to rework a story whose stop
+	// had only been interrupted, and a code never takes a second meaning
+	// (US-157 AC-3).
+	LandingInterrupted = register("SDLC-E0098",
+		`run "sdlc stop" in .sdlc/worktrees/<ID> again: a configured command that passed on the same tree is not run again. The stop was interrupted while it ran the configured commands, so nothing failed and nothing landed. An assistant counts this among its three stops, and once the third has not landed, hands the story to a person with "sdlc escalate" and stops`)
 )
 
 // entry is one row of the catalogue.

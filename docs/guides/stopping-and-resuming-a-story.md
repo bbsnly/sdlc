@@ -207,9 +207,9 @@ the story's directory under `.sdlc/stories/`.
 A landing that is refused leaves trunk where it was, and the story finished and
 waiting in its worktree. The refusal says what to do. Where it says to stop
 again, as it does when another story is still landing, when trunk moved while
-the landing ran, or after a stop that was cut short, nothing is lost. The
-session stops again, up to three times, and if the third stop does not land the
-story either, it hands the story to a person.
+the landing ran, or after a stop that was cut short or interrupted, nothing is
+lost. The session stops again, up to three times, and if the third stop does
+not land the story either, it hands the story to a person.
 [Done when it lands](../the-loop.md#done-when-it-lands) says what a landing
 checks.
 

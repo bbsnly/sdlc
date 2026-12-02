@@ -395,6 +395,13 @@ func TestEveryCodeKeepsTheNumberItWasReleasedWith(t *testing.T) {
 	// either is released. TestAC3TheRefreezeCodeIsDocumentedAndItsFixSendsTheStoryToAPerson
 	// says what it is for.
 	released = append(released, pin{registered("SDLC-E0097"), "SDLC-E0097"})
+	// US-157 AC-3 with D-3: a landing whose command ended because sdlc itself
+	// was interrupted, the next after SDLC-E0097; SDLC-E0055 keeps a command
+	// that failed. Pinned outright and found by number, as SDLC-E0097 is: the
+	// row fails by rendering as nothing until it is registered.
+	// TestAC3TheInterruptedCodeIsDocumentedAndItsFixSaysToStopAgain says what
+	// it is for.
+	released = append(released, pin{registered("SDLC-E0098"), "SDLC-E0098"})
 	for _, r := range released {
 		if got := r.code.String(); got != r.id {
 			t.Errorf("%s now renders as %s: a released code was renumbered", r.id, got)
