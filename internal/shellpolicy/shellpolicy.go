@@ -11,6 +11,25 @@
 // stop one that is determined to get out. Saying that plainly is better than
 // implying a guarantee nobody can keep -- so the rules here are deliberately
 // narrow, and each one names the sanctioned route rather than just refusing.
+//
+// It reads shell text four ways. The lexer behind programsAt (commands.go)
+// follows quotes, so a `;` inside a quoted word is text to the program rules.
+// The path rules split blind to quotes (splitSegments, spacedFields), so a
+// separator a misread quote hides still cuts the line: a misreading costs a
+// refusal and not an allow. scanLine (named.go) finds where a command only
+// names a path, and plainScan (outside.go) where a word of a command read
+// whole can be placed; both follow quotes, give up at what they do not
+// follow, and neither reads what the other found. A word is let go as a
+// mention or as outside the repository only where the readers agree, and
+// every further reading of a command (readings.go) can only add refusals.
+//
+// It reads nothing from the disk or the environment itself. The hook hands it
+// what it may know through State: Resolve, Shared, Outside, Checkouts and
+// Carried. The lists that let a word go as a mention, TextFlags and gitReads
+// (named.go) and readers (here, shared with the find rules), are each a
+// security decision to widen. The tables of commands in this package's tests
+// are the only evasion shapes the repository keeps; no test compares the
+// classifier with an earlier release of itself.
 package shellpolicy
 
 import (
@@ -2221,7 +2240,9 @@ func personsChecks() []func([]string) (Finding, bool) {
 }
 
 // humanDecisionBy refuses one command, run from here, that makes a decision
-// a person keeps, or that takes AI_AGENT away. text is the reading.
+// a person keeps, or that takes AI_AGENT away. text is the reading. It asks
+// the program rules below and no path rule: HumanDecisions is asked where no
+// story is held, and a path rule there would refuse what no story protects.
 func humanDecisionBy(r ran, here decisionPlace, text string, powerShell, undecoded bool, storyWaits func(dir string) bool) (Finding, bool) {
 	// An assignment is refused whatever the project holds, as an
 	// acknowledgement is: a person can assign to a story at any point after
@@ -4343,6 +4364,11 @@ func (m *memo) first(rule, spelling string) bool {
 // command, but the words kept for another line are not trusted, as configAsked
 // does not trust its set: kept from the first line asked, a second line would
 // be answered with the first one's words.
+//
+// The whole line's words, and not only a command's own arguments, go to the
+// rules from three places: an interpreter given inline code (runsInlineCode),
+// a writer xargs or GNU parallel feeds (addWritten, addFrozenWritten), and,
+// for the freeze alone, awk, gawk and sed (addProgramWords).
 func (m *memo) words(line string) []string {
 	if !m.split || m.lineFor != line {
 		m.line, m.lineFor, m.split = wordsIn(line), line, true

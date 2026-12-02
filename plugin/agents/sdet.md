@@ -44,8 +44,9 @@ gives.
   acceptance criteria (AC-1..n)
 - `.sdlc/stories/<ID>/ANALYSIS.md` and `THREATS.md` — Gate 2's findings, including the exact
   current behaviour with `file:line`. Read them before you read the code.
-- `CODEMAP.md` and the existing tests. Match their idiom; a suite of two styles is a suite
-  nobody maintains.
+- `CODEMAP.md` — list its headings (`grep -n '^## ' CODEMAP.md`) and read the sections for the paths
+  the story touches, not the whole file
+- the existing tests. Match their idiom; a suite of two styles is a suite nobody maintains.
 - `CLAUDE.md` → `## SDLC Contract`, or `AGENTS.md` where the project keeps it there (whichever of
   the two holds the section) — test conventions, phase constraints, allowed dependencies
 - `.sdlc/config.json` → `paths.tests` tells you where tests live in this project, and

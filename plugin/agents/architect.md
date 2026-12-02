@@ -44,7 +44,9 @@ gives.
 - the frozen acceptance tests — they are the specification the plan has to satisfy
 - `CLAUDE.md` → `## SDLC Contract`, or `AGENTS.md` where the project keeps it there (whichever of
   the two holds the section) — architecture rules, phase constraints, layering
-- `CODEMAP.md` and the code the plan touches
+- `CODEMAP.md` — list its headings (`grep -n '^## ' CODEMAP.md`) and read the sections for the paths
+  the story touches, not the whole file
+- the code the plan touches
 
 ## Procedure
 

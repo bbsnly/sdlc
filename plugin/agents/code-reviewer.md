@@ -52,7 +52,9 @@ gives.
 - `.sdlc/config.json` → `paths.src` and `paths.tests` — which files in the diff are production
   code and which are its tests. A change to production code outside `paths.src` is worth a
   question, not a block on its own.
-- `CODEMAP.md` and the existing code, for the conventions this should match
+- `CODEMAP.md` — list its headings (`grep -n '^## ' CODEMAP.md`) and read the sections for the paths
+  the story touches, not the whole file
+- the existing code, for the conventions this should match
 
 ## Procedure
 

@@ -5,6 +5,13 @@
 // half-written and unparseable. And every story id is checked before it becomes
 // part of a path, because ids come from a JSON file that an assistant may have
 // written, and "../../.." is a perfectly good JSON string.
+//
+// Not all of it is under .sdlc. The claims (claim.go) and a story's kept
+// sections of CODEMAP.md (mapsections.go) are under git's common directory,
+// and the hook's commit observations (commits.go) under the checkout's git
+// directory, each in sdlc/, so that git never shows, commits or pushes them.
+// Every lock is under the user's cache directory (guard.go), outside the
+// project.
 package store
 
 import (

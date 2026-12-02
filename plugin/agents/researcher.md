@@ -39,7 +39,9 @@ gives.
 
 - the story, in the backlog file that `backlog.path` in `.sdlc/config.json` names — with its
   EARS acceptance criteria (AC-1..n)
-- `CODEMAP.md` — read this FIRST; it is the cheapest way to find the right modules
+- `CODEMAP.md` first, the cheapest way to find the right modules — list its headings
+  (`grep -n '^## ' CODEMAP.md`), read the package table, and read the sections for the paths the
+  story touches, not the whole file
 - `CLAUDE.md` → `## SDLC Contract`, or `AGENTS.md` where the project keeps it there (whichever of
   the two holds the section) — architecture rules, phase constraints, glossary
 - `.sdlc/config.json` → `spec.paths` — where this project's specifications live — and
@@ -108,7 +110,9 @@ The command prints where it stored each one. Use the headings of `.sdlc/template
 if that file exists. If the document contains a line that is exactly the delimiter, change the
 delimiter.
 
-If you found structure missing from `CODEMAP.md`, append it there. Facts only, no opinions.
+If a package is missing from the table in `CODEMAP.md`, or a place a reader could not guess has no
+section, add it there: a row, or a section of at most twelve lines that says where something is
+and never how it behaves. Facts only, no opinions.
 
 ## Never
 

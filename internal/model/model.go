@@ -4,6 +4,10 @@
 // Nothing here touches the disk. The types are the shapes the JSON files on
 // disk already have, so that a project set up by an earlier version of this
 // tool -- or by the shell kit it replaces -- keeps working.
+//
+// cli and hook never import each other, so a rule both of them ask, such as
+// which review stands (Record.StandingReview), lives here, where neither can
+// keep a copy of its own that drifts.
 package model
 
 import (

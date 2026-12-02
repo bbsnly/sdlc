@@ -975,6 +975,11 @@ type gateRun struct {
 	ran *gateResult
 }
 
+// runGate is `sdlc gate`. It works in this order: noteForks, which may save
+// the record as it was read with the list grown; checkAndStaff; SetGate;
+// noteAccepted; noteCommits; then the gate's one save. A refusal from
+// checkAndStaff or noteCommits returns before that save, so a refused gate
+// leaves nothing of itself on the record but the forks.
 func runGate(cmd *cobra.Command, args []string, flags gateFlags) (err error) {
 	gate, status, err := parseGate(args)
 	if err != nil {

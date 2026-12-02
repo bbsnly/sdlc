@@ -39,7 +39,8 @@ gives.
 - `.sdlc/stories/<ID>/` — the analysis, the threats, the test plan, the plan, the verification,
   and everything under `reviews/`
 - the diff that was committed: `git show --stat HEAD` and `git show HEAD`
-- `CODEMAP.md`
+- `CODEMAP.md` — list its headings (`grep -n '^## ' CODEMAP.md`) and read the sections for the paths
+  the story touches, not the whole file
 
 ## Procedure
 
@@ -54,8 +55,14 @@ gives.
    `findings` of each review in `gate-record.json`. They are with the person, who decides what
    becomes of each. Write nothing meant to be turned into a new story, and add nothing to the
    backlog.
-5. **CODEMAP.** If the change added a module, a boundary, or an entry point, add it. Facts only,
-   no opinions, and nothing that duplicates what the code says. How depends on the brief:
+5. **CODEMAP.** `CODEMAP.md` is a map, for a reader who cannot guess where something is. A
+   section of the map states where something is and never how it behaves, since how a package
+   behaves belongs in its doc comment. A section is at most twelve lines, its heading included,
+   and a place has one section. Where the map opens with a table of packages, a new package is a
+   row in it, and you add the row by replacing the table's section whole: copy every other row
+   unchanged and keep the table sorted by path. Add or replace a section only for a place the
+   change made that a reader could not find from the table and a directory listing. Facts only,
+   no opinions. How depends on the brief:
    - **The brief names a worktree.** Do not edit `CODEMAP.md`: a file changed there stops the
      landing. Store the sections you add or replace, as below, and `sdlc stop` puts them on trunk
      after the story has landed.
@@ -68,15 +75,18 @@ send whole sections, each after a line that says what to do with it:
 
 ```bash
 sdlc codemap write <<'SDLC_SECTIONS'
-<!-- sdlc:add -->
-## internal/refund
-
-Package `refund`. Works out what a customer is owed.
-
 <!-- sdlc:replace -->
-## internal/billing
+## Packages
 
-Package `billing`. Keeps the accounts and, now, invoices.
+| Path | What it is | Start at |
+| --- | --- | --- |
+| `internal/billing` | The accounts and their invoices | `billing.go` |
+| `internal/refund` | What a customer is owed | `refund.go` |
+
+<!-- sdlc:add -->
+## Where a refund is approved
+
+`internal/refund/approve.go`, and the ledger entry in `internal/billing/ledger.go`.
 SDLC_SECTIONS
 ```
 

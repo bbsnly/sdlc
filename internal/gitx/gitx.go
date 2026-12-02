@@ -6,6 +6,13 @@
 // thing only: it already knows which files are part of the project and which
 // are build output, vendored code or anything else the ignore rules exclude.
 // Walking the tree ourselves would mean reimplementing that, badly.
+//
+// The calls that change a repository are few, so that each can be held to
+// what it made: AddWorktree and RemoveWorktree (worktree.go), FastForward and
+// RemoveLandedWorktree (fastforward.go), CommitFile (commitfile.go) and Replay
+// (replay.go). Every other call reads, and the landing's reads are sealed
+// (landing.go). Every call goes through gitInput, which passes --work-tree and
+// takes git's location variables out of the environment.
 package gitx
 
 import (

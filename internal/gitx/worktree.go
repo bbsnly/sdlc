@@ -15,7 +15,7 @@ import (
 	"github.com/bbsnly/sdlc/internal/sdlcerr"
 )
 
-// These are the binary's only git commands that change a repository. Each of
+// These change a repository, as the package comment's few others do. Each of
 // them acts on what this call made and on nothing else: a branch or a worktree
 // that was already there may hold somebody's work, and is never reused, reset
 // or removed (THREATS T6).

@@ -141,15 +141,11 @@ func TestAC11TheRunbookAsksAPersonForTheOnePasteAndBriefsTheSDETWithTheFindings(
 }
 
 // THREATS T-7 and AC-6: the findings section is left out of what a design
-// review is of, so the implementer keeps it to cross-references, and every
-// design reviewer still reads it and blocks on anything else in it.
-func TestAC6TheAgentsKeepTheFindingsSectionToCrossReferences(t *testing.T) {
+// review is of, so every design reviewer still reads it and blocks on anything
+// in it but cross-references. US-160 AC-4 stops the implementer being told to
+// write the section at all, so its definition is no longer held to it here.
+func TestAC6TheDesignReviewersBlockOnAnythingButCrossReferencesInTheFindingsSection(t *testing.T) {
 	t.Parallel()
-	for _, m := range dkSays(rpAgentBody(t, "implementer"),
-		rpDuty{"to keep the findings section to cross-references", [][]string{{uxSection}, {"f-", "cross-reference"}}},
-	) {
-		t.Errorf("AC-6 T-7 the implementer's definition does not say %s", m)
-	}
 	agents, err := Agents(pluginDir)
 	if err != nil {
 		t.Fatal(err)
