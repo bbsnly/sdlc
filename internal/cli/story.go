@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -36,12 +37,45 @@ func newStoryCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "story",
 		Short:   "Work with the backlog",
-		Example: "  sdlc story list",
+		Example: "  sdlc story list\n  sdlc story show US-001",
 		Args:    cobra.NoArgs,
 		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(newStoryListCmd())
+	cmd.AddCommand(newStoryListCmd(), newStoryShowCmd())
 	return cmd
+}
+
+type storyShowPayload struct {
+	OK    bool            `json:"ok"`
+	Story json.RawMessage `json:"story"`
+}
+
+func newStoryShowCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   verbShow + " ID",
+		Short: "Print one story as the backlog holds it",
+		Long: "show prints the story with this id as the backlog holds it: every key, in the\n" +
+			"file's order and spelling, the ones sdlc has no name for included, so that\n" +
+			"reading one story does not take reading the whole backlog.\n\n" +
+			"With --json it is under story, with ok beside it.",
+		Example: "  sdlc story show US-001\n  sdlc story show US-001 --json",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, _, err := openStore(cmd)
+			if err != nil {
+				return err
+			}
+			story, err := s.StoryAsHeld(args[0])
+			if err != nil {
+				return err
+			}
+			if wantJSON(cmd) {
+				return emitJSON(cmd.OutOrStdout(), storyShowPayload{OK: true, Story: story})
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "%s\n", story)
+			return nil
+		},
+	}
 }
 
 func newStoryListCmd() *cobra.Command {

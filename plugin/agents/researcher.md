@@ -37,8 +37,7 @@ With a story worktree, the code is under the worktree the brief names, and comma
 the backlog and `.sdlc/stories/<ID>/` stay in the main checkout, at the absolute paths the brief
 gives.
 
-- the story, in the backlog file that `backlog.path` in `.sdlc/config.json` names — with its
-  EARS acceptance criteria (AC-1..n)
+- the story, from `sdlc story show <ID>` — with its EARS acceptance criteria (AC-1..n)
 - `CODEMAP.md` first, the cheapest way to find the right modules — list its headings
   (`grep -n '^## ' CODEMAP.md`), read the package table, and read the sections for the paths the
   story touches, not the whole file

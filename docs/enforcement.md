@@ -398,6 +398,21 @@ your own terminal.
 Refuses `sdlc staffing assign` from an agent's tool call, in every session. A
 run of `sdlc` whose subcommand the hook cannot read, such as one built from a
 variable, is refused under this rule too, because it could be this command.
+The same holds where the shell makes a flag, or a flag's value, in front of the
+subcommand: what `$X` holds in `sdlc --json$X status` can hand `sdlc` another
+command first. Put such a flag after the subcommand, as in
+`sdlc finding list --gate code_review --role security --story "$ID"`. While a story is
+being worked on, a flag like this in front of the subcommand is refused under
+[`review-is-recorded-by-its-reviewer`](#review-is-recorded-by-its-reviewer)
+first, unless a rule for the command written after it answers before that one.
+
+So is any `sdlc staffing` command, `show`, `set` and `amend` included, in which
+the shell makes a word anywhere from `sdlc` up to the word after `staffing`,
+from a variable, `$(...)`, backticks or a pattern. In
+`sdlc staffing --json$X show`, what `$X` holds can hand `sdlc` the word
+`assign` in front of `show`. Write those words out, and put a flag that takes a
+variable after the verb, as in `sdlc staffing show --story "$ID"`. This holds
+for every agent and for the session itself, not only the project manager.
 
 What `sdlc staffing assign` records says that a person chose a model or an
 effort for an agent, and the project manager cannot change it afterwards. A
@@ -706,8 +721,20 @@ what happened.
 Refuses the `sdlc:project-manager` agent every `sdlc` command but the ones it
 is for: `sdlc staffing show`, `sdlc staffing set`, `sdlc staffing amend`, the
 commands that only read (`sdlc status`, `sdlc review list`, `sdlc story list`,
-`sdlc artifact list`, `sdlc log`, `sdlc cost`, `sdlc doctor` and
-`sdlc version`), and any command asked for its help.
+`sdlc story show`, `sdlc finding list`, `sdlc artifact list`, `sdlc log`,
+`sdlc cost`, `sdlc doctor` and `sdlc version`), and any command asked for its
+help.
+
+Some spellings of those reads are refused as well. A read of `story`,
+`finding`, `review` or `artifact` is allowed only with `show` or `list`
+straight after that word, only `--json` between, and every other flag after:
+with `sdlc finding --gate code_review list`, which `sdlc` itself accepts, the
+word after a flag cannot be told from the verb, and a variable glued to a flag
+there can hand `sdlc` a write. Those reads, and `sdlc cost`, are also refused
+where `$(...)` or backticks stand anywhere in that `sdlc` command, its
+redirects included, since the shell can make other words, a write among them,
+of what is left around them. `sdlc cost` has no verb, so it is refused too
+where any word after it holds a variable or a pattern. Write the values out.
 
 The project manager decides who takes part. An agent that could also record a
 gate or a review, or hand the story to you, would be deciding the story.

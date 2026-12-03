@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -22,6 +23,9 @@ import (
 
 const (
 	flagFinding = "finding"
+	// findingLabel opens a printed finding's line. It is output, so it does
+	// not follow the name of the flag.
+	findingLabel = "finding"
 	// flagNeedsTestChange is a finding only a change to a frozen test fixes (US-128 AC-10).
 	flagNeedsTestChange = "needs-test-change"
 )
@@ -135,17 +139,132 @@ var listedFindings = sync.OnceValue(func() *regexp.Regexp {
 func newFindingCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "finding",
-		Short: "Close a finding a review listed",
+		Short: "Read and close the findings reviews listed",
 		Long: "A finding a review lists with --finding stays open until it is closed: fixed,\n" +
 			"declined with a reason, or referred to a person with a reason. A design\n" +
 			"review's open finding stops the verification gate, and a design or code\n" +
-			"review's stops the commit gate.",
-		Example: "  sdlc finding close code_review code-reviewer F-1 --fixed",
-		Args:    cobra.NoArgs,
-		RunE:    func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+			"review's stops the commit gate. list reads one reviewer's findings of a gate,\n" +
+			"and close closes one.",
+		Example: "  sdlc finding list --gate code_review --role code-reviewer\n" +
+			"  sdlc finding close code_review code-reviewer F-1 --fixed",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
 	}
-	cmd.AddCommand(newFindingCloseCmd())
+	cmd.AddCommand(newFindingListCmd(), newFindingCloseCmd())
 	return cmd
+}
+
+// findingList is the flags `sdlc finding list` was given.
+type findingList struct{ gate, role, story string }
+
+func newFindingListCmd() *cobra.Command {
+	var l findingList
+	cmd := &cobra.Command{
+		Use:   verbList,
+		Short: "List one reviewer's findings of a gate, with their closings",
+		Long: "list prints the findings one reviewer listed at one gate, in every round, and\n" +
+			"nothing else. The role is the name the review is recorded under, an\n" +
+			"instance's or an arbiter's included; any instance number is read, whether or\n" +
+			"not the team seats it. It reads the story being worked on, or --story.\n\n" +
+			"A line holds a finding's latest closing: its reason, and how many times it\n" +
+			"was closed. --json holds every closing.",
+		Example: "  sdlc finding list --gate code_review --role code-reviewer\n" +
+			"  sdlc finding list --gate design_review --role security --story US-001 --json",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return runFindingList(cmd, l) },
+	}
+	cmd.Flags().StringVar(&l.gate, "gate", "", "the gate whose findings to list")
+	cmd.Flags().StringVar(&l.role, "role", "", "the reviewer whose findings to list")
+	cmd.Flags().StringVar(&l.story, "story", "", "for this story instead of the one being worked on")
+	return cmd
+}
+
+// read is the gate and the reviewer the flags name, or a refusal, before
+// anything is opened.
+func (l findingList) read(cmd *cobra.Command) (model.Gate, string, error) {
+	if l.gate == "" || l.role == "" {
+		return "", "", usageWith(cmd, "finding list needs both --gate and --role",
+			`give both, as "sdlc finding list --gate code_review --role code-reviewer"`)
+	}
+	gate, reviewer, err := namedReviewer(l.gate, l.role)
+	if err != nil {
+		return "", "", err
+	}
+	// close takes a name in any case. Here the name is what findings are picked
+	// by, and one read otherwise than it was typed is refused: an empty list
+	// reads as nothing to look at.
+	if reviewer.Role != l.role {
+		return "", "", noSuchReviewer(gate, l.role)
+	}
+	return gate, reviewer.Role, nil
+}
+
+type findingListPayload struct {
+	OK       bool          `json:"ok"`
+	Story    string        `json:"story"`
+	Gate     string        `json:"gate"`
+	Role     string        `json:"role"`
+	Findings []findingInfo `json:"findings"`
+}
+
+func runFindingList(cmd *cobra.Command, l findingList) error {
+	gate, role, err := l.read(cmd)
+	if err != nil {
+		return err
+	}
+	s, _, err := openStore(cmd)
+	if err != nil {
+		return err
+	}
+	id, err := namedStory(s, l.story, "without --story, finding list reads the story being worked on")
+	if e, ok := errors.AsType[*sdlcerr.Error](err); ok && e.Code == sdlcerr.NoActiveIteration {
+		// The catalogue's way on starts the next story, which shows nothing of
+		// the one whose findings were asked for.
+		return e.WithFix(`name the story with --story, as "sdlc finding list --gate ` + string(gate) +
+			" --role " + role + ` --story US-001"`)
+	}
+	if err != nil {
+		return err
+	}
+	record, err := s.Record(id)
+	if err != nil {
+		return err
+	}
+	found := slices.DeleteFunc(findingsOf(record), func(f findingInfo) bool {
+		return f.Gate != string(gate) || f.Role != role
+	})
+	if wantJSON(cmd) {
+		return emitJSON(cmd.OutOrStdout(), findingListPayload{
+			OK: true, Story: id, Gate: string(gate), Role: role, Findings: append([]findingInfo{}, found...),
+		})
+	}
+	if len(found) == 0 {
+		fmt.Fprintf(cmd.OutOrStdout(), "%s  %s %s has listed no finding\n", id, gate, role)
+	}
+	for _, f := range found {
+		printFinding(cmd.OutOrStdout(), findingLabel, f)
+	}
+	return nil
+}
+
+// namedReviewer is the gate and the reviewer a finding command names, or a
+// refusal of whichever it does not know.
+func namedReviewer(gateName, role string) (model.Gate, model.Reviewer, error) {
+	gate := model.Gate(gateName)
+	if !gate.Valid() {
+		return "", model.Reviewer{}, sdlcerr.New(sdlcerr.UnknownGate,
+			"there is no gate called "+quote(gateName), "this version knows "+model.GateNames())
+	}
+	reviewer, ok := model.FindReviewer(gate, role)
+	if !ok {
+		return "", model.Reviewer{}, noSuchReviewer(gate, role)
+	}
+	return gate, reviewer, nil
+}
+
+func noSuchReviewer(gate model.Gate, role string) error {
+	return sdlcerr.New(sdlcerr.UnknownReviewer,
+		string(gate)+" has no reviewer called "+quote(role), "it has "+model.ReviewerNames(gate))
 }
 
 func newFindingCloseCmd() *cobra.Command {
@@ -187,14 +306,9 @@ func (c findingClose) read(args []string) (string, model.Gate, model.Reviewer, e
 	if err != nil {
 		return "", "", none, err
 	}
-	gate := model.Gate(args[0])
-	if !gate.Valid() {
-		return "", "", none, sdlcerr.New(sdlcerr.UnknownGate, "there is no gate called "+quote(args[0]), "this version knows "+model.GateNames())
-	}
-	reviewer, ok := model.FindReviewer(gate, args[1])
-	if !ok {
-		return "", "", none, sdlcerr.New(sdlcerr.UnknownReviewer,
-			string(gate)+" has no reviewer called "+quote(args[1]), "it has "+model.ReviewerNames(gate))
+	gate, reviewer, err := namedReviewer(args[0], args[1])
+	if err != nil {
+		return "", "", none, err
 	}
 	if !findingID().MatchString(args[2]) {
 		return "", "", none, sdlcerr.New(sdlcerr.BadArgument, quote(args[2])+" is not a finding's number",
@@ -723,7 +837,7 @@ func printHeldFindings(w io.Writer, findings []findingInfo) {
 		if first == "" {
 			first = oneLine(f.Gate) + " " + oneLine(f.Role) + " " + oneLine(f.ID)
 		}
-		printFinding(w, "finding", f)
+		printFinding(w, findingLabel, f)
 	}
 	if first != "" {
 		fmt.Fprintln(w, "  to close   sdlc finding close "+first+` --fixed once it is fixed, or --declined --reason "<why>"`)

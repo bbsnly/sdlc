@@ -15,7 +15,6 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -361,8 +360,8 @@ func (s *Store) readBacklog() ([]byte, *model.Backlog, error) {
 			"opening it failed").WithCause(err)
 	}
 
-	var b model.Backlog
-	if err := json.Unmarshal(bytes.TrimPrefix(raw, byteOrderMark), &b); err != nil {
+	b, err := s.reads.backlog(path, raw)
+	if err != nil {
 		return nil, nil, sdlcerr.New(sdlcerr.BacklogUnreadable,
 			relative(s.root, path)+isNotValidJSON,
 			"the loop reads every story from this file, so it stops rather than guess").WithCause(err)
@@ -416,7 +415,7 @@ func (s *Store) readBacklog() ([]byte, *model.Backlog, error) {
 		}
 		seen[strings.ToLower(story.ID)] = i
 	}
-	return raw, &b, nil
+	return raw, b, nil
 }
 
 // Story reads one story from the backlog.

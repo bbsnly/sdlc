@@ -187,7 +187,7 @@ func runChecks(ctx context.Context) []check {
 		// The loop's state does not come from the configuration, and a broken
 		// configuration is when the hook warns about both and sends you here --
 		// so this is the one check that still runs.
-		add(stateCheck(ctx, store.New(&config.Project{Root: root, Config: config.Default()}).WithEnv(env.getenv)))
+		add(stateCheck(ctx, store.New(&config.Project{Root: root, Config: config.Default()}).WithEnv(env.getenv).Reading(env.reads())))
 		return append(out, skipRest(checkLoopState, checkConfiguration)...)
 	}
 	stack, _ := scaffold.Detect(root)
@@ -211,7 +211,7 @@ func runChecks(ctx context.Context) []check {
 		add(check{Name: checkConfiguration, State: stateOK, Detail: detail + "\n" + intended})
 	}
 
-	s := store.New(&config.Project{Root: root, Config: cfg}).WithEnv(env.getenv)
+	s := store.New(&config.Project{Root: root, Config: cfg}).WithEnv(env.getenv).Reading(env.reads())
 	add(backlogCheck(s, root))
 	add(stateCheck(ctx, s))
 	add(policyFileCheck(ctx, s, cfg, root))

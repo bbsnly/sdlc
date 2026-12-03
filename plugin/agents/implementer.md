@@ -42,8 +42,7 @@ With a story worktree, the code is under the worktree the brief names, and comma
 the backlog and `.sdlc/stories/<ID>/` stay in the main checkout, at the absolute paths the brief
 gives.
 
-- the story, in the backlog file that `backlog.path` in `.sdlc/config.json` names — and its
-  acceptance criteria
+- the story, from `sdlc story show <ID>` — and its acceptance criteria
 - `.sdlc/stories/<ID>/ANALYSIS.md`, `THREATS.md` — Gate 2's facts, with `file:line`
 - `.sdlc/stories/<ID>/TEST-PLAN.md` and the frozen tests themselves — read them before you plan.
   They are the specification now.

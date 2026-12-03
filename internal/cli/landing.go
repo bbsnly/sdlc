@@ -1504,7 +1504,11 @@ func (l *lander) approvalCarried(ctx context.Context, st landState, a model.Appr
 // the change is its commits. A change that cannot be read refuses the stop: it
 // is never read as no pause.
 func (l *lander) pauseAtLanding(ctx context.Context, st landState) (config.CommitPause, error) {
-	story, _, err := store.New(&config.Project{Root: l.m.main, Config: l.m.cfg}).Story(l.id)
+	// The tier is read from disk here and not from what the stop kept earlier:
+	// it decides whether a person is waited for. The same bytes are not decoded
+	// a second time (US-159, AC-5).
+	l.s.Reads().Forget(l.m.cfg.BacklogPath(l.m.main))
+	story, _, err := store.New(&config.Project{Root: l.m.main, Config: l.m.cfg}).Reading(l.s.Reads()).Story(l.id)
 	if err != nil {
 		return config.CommitPause{}, err
 	}

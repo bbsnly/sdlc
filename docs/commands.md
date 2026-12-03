@@ -11,6 +11,7 @@ Commands you run:
   - [The story worktrees check](#the-story-worktrees-check)
 - [`sdlc status`](#sdlc-status)
 - [`sdlc story list`](#sdlc-story-list)
+- [`sdlc story show ID`](#sdlc-story-show-id)
 - [`sdlc start`](#sdlc-start)
   - [What start checks first](#what-start-checks-first)
 - [`sdlc stop`](#sdlc-stop)
@@ -43,6 +44,7 @@ Commands the loop runs:
 - [`sdlc codemap write`](#sdlc-codemap-write)
 - [`sdlc review list`](#sdlc-review-list)
 - [`sdlc review add GATE ROLE VERDICT`](#sdlc-review-add-gate-role-verdict)
+- [`sdlc finding list`](#sdlc-finding-list)
 - [`sdlc finding close GATE ROLE F-N`](#sdlc-finding-close-gate-role-f-n)
 - [`sdlc decide ID`](#sdlc-decide-id)
 - [`sdlc staffing`](#sdlc-staffing)
@@ -611,6 +613,41 @@ With `--json`, each story in `stories` has `next` where it is the one that
 would start, `blocked_by` where it waits for others, and `held_by` where a
 checkout holds it. [Choose what runs next](guides/writing-stories.md#choose-what-runs-next)
 explains statuses, priorities and dependencies.
+
+## `sdlc story show ID`
+
+Read one story without reading the whole backlog. The agents and the runbook
+read a story this way.
+
+```text
+sdlc story show ID [flags]
+```
+
+`story show` has no flags of its own.
+
+```console
+$ sdlc story show AUTH-3
+{
+      "id": "AUTH-3",
+      "title": "Reject expired sessions",
+      "status": "in_progress",
+      "priority": 1,
+      "acceptance_criteria": [
+        {"id": "AC-1", "type": "WHEN", "text": "WHEN an expired session is presented, the service shall answer 401"}
+      ],
+      "updated": "2026-12-02T20:26:23Z"
+    }
+```
+
+It prints the story as the backlog holds it: every key, the ones `sdlc` has no
+name for included, in the order and the spelling of the file, indentation and
+all. A control character is printed spelled out. From a story's worktree it
+reads the main checkout's backlog, as every command does. With `--json`, the
+story is under `story`, compacted, beside `ok`.
+
+**When it refuses.** An id the backlog does not have, matched as it is written
+([SDLC-E0009](troubleshooting.md#sdlc-e0009)); and a backlog that is missing or
+cannot be read, as for every command that reads it.
 
 ## `sdlc start`
 
@@ -2309,6 +2346,50 @@ command again with its `--finding` flags
 [What each verdict does](guides/when-a-reviewer-blocks.md#what-each-verdict-does)
 says how the three verdicts affect a gate.
 
+## `sdlc finding list`
+
+Read one reviewer's findings of one gate, with how each was closed, and nothing
+else. A reviewer asked to look again reads its own this way.
+
+```text
+sdlc finding list --gate GATE --role ROLE [flags]
+```
+
+| Flag | What it does |
+| --- | --- |
+| `--gate` | the gate whose findings to list; required |
+| `--role` | the name the review is recorded under, such as `security-2` or `architect-arbiter`; required |
+| `--story` | for this story instead of the one being worked on |
+
+```console
+$ sdlc finding list --gate design_review --role architect
+  finding    design_review architect F-1 fixed, important, internal/session.go: the expiry is read in local time
+  finding    design_review architect F-2 declined, nit: the plan: step 2 is vague; reason: step 2 names the function
+$ sdlc finding list --gate design_review --role red-team
+AUTH-3  design_review red-team has listed no finding
+```
+
+The findings of every round are listed, in the order they were recorded. A line
+holds a finding's latest closing: its reason, and `(closed 2 times)` or more
+where it was closed again. With `--json` you get `ok`, `story`, `gate`, `role`
+and `findings`, each as `sdlc status --json` has it, with every closing under
+`closings`; `findings` is an empty array where there is none.
+
+A reviewer the team has since disabled, or the staffing leaves out, can still be
+read. So can any instance number, whether or not the team seats it, because the
+record keeps the findings of a seat the team no longer has: check a number you
+typed yourself before reading an empty list as nothing found.
+
+**When it refuses.**
+
+| It refuses when | Code |
+| --- | --- |
+| `--gate` or `--role` is missing | [SDLC-E0034](troubleshooting.md#sdlc-e0034) |
+| there is no gate of that name | [SDLC-E0013](troubleshooting.md#sdlc-e0013) |
+| the gate has no reviewer of that name, written as the record has it | [SDLC-E0027](troubleshooting.md#sdlc-e0027) |
+| `--story` names a story the backlog does not have | [SDLC-E0009](troubleshooting.md#sdlc-e0009) |
+| there is no `--story` and no story is being worked on | [SDLC-E0011](troubleshooting.md#sdlc-e0011) |
+
 ## `sdlc finding close GATE ROLE F-N`
 
 Close one finding a review listed, on the story being worked on. The loop
@@ -2508,6 +2589,7 @@ sdlc staffing show [flags]
 | --- | --- |
 | `--gate` | who to delegate to at this gate, instead of the one the story is at |
 | `--story` | for this story instead of the one being worked on |
+| `--brief` | with `--json`, only `ok`, `story`, `gate`, `at_gate` and `by_hand` |
 
 ```console
 $ sdlc staffing show
@@ -2550,6 +2632,19 @@ agent: `needed`, `reason`,
 is who to delegate to at the gate, with what each is asked for, and
 `amendments` is every change, each with `at`, `agent`, `change`, `reason` and
 `by`.
+
+**Brief.** The runbook asks only who to delegate to, before every delegation.
+`--brief` prints `at_gate` and `by_hand` as the form above has them, with the
+story and the gate, and leaves the rest out. `by_hand` is there only where the
+gate's work is a person's.
+
+```console
+$ sdlc staffing show --gate design_review --json --brief
+{"ok":true,"story":"AUTH-3","gate":"design_review","at_gate":[{"agent":"architect","asked_model":"opus","asked_effort":"high"},{"agent":"red-team","asked_model":"opus","asked_effort":"high"},{"agent":"security","asked_model":"opus","asked_effort":"high"},{"agent":"perf","asked_model":"opus","asked_effort":"high"},{"agent":"human-advocate","asked_model":"opus","asked_effort":"high"}]}
+```
+
+Without `--json`, `--brief` is refused
+([SDLC-E0034](troubleshooting.md#sdlc-e0034)).
 
 **An arbiter.** Where a gate has
 [gone to a reviewer's arbiter](the-loop.md#the-arbiter),

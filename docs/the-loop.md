@@ -752,7 +752,10 @@ story itself changes.
 The findings and how each was closed make up the story's **ledger**. While the
 story is under way, `sdlc status` in its worktree lists the findings still
 open, and those declined or referred. Once it has landed, `sdlc log` keeps
-every one, with how it was closed. The loop holds the rule in three places:
+every one, with how it was closed. For one reviewer's findings of one gate, the
+fixed ones among them, run
+[`sdlc finding list --gate <gate> --role <role>`](commands.md#sdlc-finding-list).
+The loop holds the rule in three places:
 
 - **The gates.** A design review finding that is still open stops Gate 6 from
   passing, and an open finding from either review stops the commit.

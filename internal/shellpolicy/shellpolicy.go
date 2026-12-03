@@ -1836,7 +1836,7 @@ func (w *programWalk) place(group int) (dir string, unplaced bool) {
 // under its own name and in this order. cut is set for a command a word of
 // which held a substitution, where a help flag is not believed.
 func checkSdlcCommands(words, marked []string, piped, cut bool, s State) (Finding, bool) {
-	if f, ok := checkAssign(words, piped, cut); ok {
+	if f, ok := checkAssign(words, marked, piped, cut, s.PowerShell); ok {
 		return f, true
 	}
 	if f, ok := checkRecorder(words, s); ok {
@@ -1866,14 +1866,14 @@ func checkSdlcCommands(words, marked []string, piped, cut bool, s State) (Findin
 // checkManagerAndLast applies the project manager's rule and the two after
 // it.
 func checkManagerAndLast(words, marked []string, piped, cut bool, s State) (Finding, bool) {
-	f, ok := checkManager(words, s, func(args []string) bool { return !cut && asksForHelp(args) })
+	f, ok := checkManager(words, s, cut, func(args []string) bool { return !cut && asksForHelp(args) })
 	if !ok {
 		return checkLast(words, marked, piped, cut, s.PowerShell, s.undecoded)
 	}
 	// A command with a help flag that sdlc would not read as help alone was
 	// let past this rule before, and some were then refused by one after it.
 	// Those keep the name they were refused under.
-	if _, before := checkManager(words, s, namesHelp); !before {
+	if _, before := checkManager(words, s, cut, namesHelp); !before {
 		if later, ok := checkLast(words, marked, piped, cut, s.PowerShell, s.undecoded); ok {
 			return later, true
 		}
@@ -2247,7 +2247,7 @@ func humanDecisionBy(r ran, here decisionPlace, text string, powerShell, undecod
 	// An assignment is refused whatever the project holds, as an
 	// acknowledgement is: a person can assign to a story at any point after
 	// it is started, so whether one waits is never asked.
-	if f, ok := checkAssign(r.words, r.piped, r.substituted); ok {
+	if f, ok := checkAssign(r.words, r.marked, r.piped, r.substituted, powerShell); ok {
 		return f, true
 	}
 	for _, check := range anywhereChecks() {
@@ -2640,11 +2640,12 @@ func runsSubcommand(words []string, sub string) bool {
 // subcommand as well as the flag's value: read only as the value, a command only
 // a person runs that was refused there stopped being refused. The flags of
 // `sdlc decide` are read both ways for the same reason (US-131 T-8), so an
-// option or a choice worded as a person's command is refused with it.
+// option or a choice worded as a person's command is refused with it, and so is
+// the --role of `sdlc finding list` (US-159).
 func flagReadBothWays(word string) bool {
 	switch word {
 	case "--model", "--effort", "--important", "--nits", "--finding", "--needs-test-change",
-		"--question", "--option", "--chosen", "--by":
+		"--question", "--option", "--chosen", "--by", "--role":
 		return true
 	}
 	return false
@@ -2658,7 +2659,7 @@ var ValueFlags = map[string]bool{
 	"--reason": true, "--reject": true, "--since": true, "--story": true, "--through": true,
 	"--usd": true, "--model": true, "--effort": true,
 	"--important": true, "--nits": true, "--finding": true, "--needs-test-change": true,
-	"--question": true, "--option": true, "--chosen": true, "--by": true,
+	"--question": true, "--option": true, "--chosen": true, "--by": true, "--role": true,
 }
 
 // checkCommit puts the commit gate in front of the commit, for a commit in this

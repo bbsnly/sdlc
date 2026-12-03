@@ -223,14 +223,29 @@ const assignmentRule = "assignment-is-a-human-decision"
 // takes the substitution out of the word, so `--help"$(...)"` is read here as
 // `--help` while sdlc may be handed `--help=false` and run the command; a help
 // flag is not believed there.
-func checkAssign(words []string, piped, cut bool) (Finding, bool) {
+func checkAssign(words, marked []string, piped, cut, powerShell bool) (Finding, bool) {
+	made := madeUpToStaffingVerb(words, marked, powerShell)
 	for _, u := range sdlcUses(words) {
 		first, rest, _ := nextWord(u.args)
 		if first != "staffing" {
 			continue
 		}
 		verb, _, found := nextWord(rest)
-		if found && verb != "show" && verb != "set" && verb != "amend" ||
+		// A verb that reads as one the three know, with a word up to it that
+		// the shell makes, says why in words of its own: the refusal below
+		// would say the verb is none of them.
+		if made && knownStaffingVerb(verb) {
+			return Finding{
+				Rule: assignmentRule,
+				Reason: "a word of this `sdlc staffing` command, up to the one after `staffing`, is made by the " +
+					"shell when the command runs, so sdlc may be handed `staffing assign`, which records that " +
+					"a person chose a model or an effort for an agent",
+				Route: "to show or record the staffing, write each word after `sdlc` out as far as `show`, `set` " +
+					"or `amend`, and put a flag that takes a variable or `$(...)` after that word; " +
+					"`sdlc staffing assign` is a person's to run",
+			}, true
+		}
+		if found && !knownStaffingVerb(verb) ||
 			!found && u.way == ranSdlc && (cut || !asksForHelp(u.args)) {
 			return Finding{
 				Rule: assignmentRule,
@@ -245,6 +260,31 @@ func checkAssign(words []string, piped, cut bool) (Finding, bool) {
 		}
 	}
 	return Finding{}, false
+}
+
+// knownStaffingVerb reports whether the word after `staffing` is one of the
+// three the reading knows.
+func knownStaffingVerb(verb string) bool {
+	return verb == "show" || verb == "set" || verb == "amend"
+}
+
+// madeUpToStaffingVerb reports whether the shell makes a word of a staffing
+// command, read on the marks, between sdlc and the word after `staffing`, that
+// word included. What is left of such a word can read as `show` while sdlc is
+// handed `assign` in front of it: `sdlc staffing $(echo 'assign architect
+// --reason ')show`, or `--json$X` before the verb (US-159).
+func madeUpToStaffingVerb(words, marked []string, powerShell bool) bool {
+	words, marks := linedUp(words, marked)
+	made := func(mark string) bool { return madeWord(mark, powerShell) }
+	for _, u := range sdlcUses(words) {
+		first, rest, _ := nextWord(u.args)
+		_, after, found := nextWord(rest)
+		if first == "staffing" && found &&
+			slices.ContainsFunc(marks[len(words)-len(u.args):len(words)-len(after)], made) {
+			return true
+		}
+	}
+	return false
 }
 
 // checkUnread refuses a run of sdlc whose subcommand cannot be read: the word
@@ -271,14 +311,14 @@ func checkUnread(words, marked []string, piped, cut, powerShell, undecoded bool)
 		case at > 0 && programMade(words[at-1], marks[at-1], powerShell) && !asksForHelp(u.args):
 			return madeProgramUnread(), true
 		case subcommandMade(marks[at:], powerShell):
-			return unread(false), true
+			return unreadUpToSubcommand(marks[at:], powerShell), true
 		}
 	}
 	m, ok := readMadeProgram(words, marks, uses, cut, powerShell, undecoded)
 	switch {
 	case !ok:
 	case m.wrapped && subcommandMade(m.marks, powerShell):
-		return unread(false), true
+		return unreadUpToSubcommand(m.marks, powerShell), true
 	case m.sdlcRead && !asksForHelp(m.args), !m.sdlcRead && personOnly(m.args):
 		return madeProgramUnread(), true
 	}
@@ -297,11 +337,36 @@ func madeSubcommand(words, marked []string, powerShell bool) bool {
 	return false
 }
 
-// subcommandMade reports whether the subcommand in marks, sdlc's words read
-// on their marks, is made.
+// subcommandMade reports whether the shell makes the subcommand in marks,
+// sdlc's words read on their marks, or a flag or a value in front of it. Where
+// no subcommand is written, that is any word. Read on the subcommand alone,
+// `sdlc --json$X status` handed sdlc whatever $X held, a person's command
+// among it, wherever no story was held (US-159).
 func subcommandMade(marks []string, powerShell bool) bool {
+	_, rest, _ := nextWord(marks)
+	made := func(mark string) bool { return madeWord(mark, powerShell) }
+	return slices.ContainsFunc(marks[:len(marks)-len(rest)], made)
+}
+
+// unreadUpToSubcommand is checkUnread's refusal of marks subcommandMade
+// holds. A subcommand that is itself made is refused in unread's words. Where
+// only a flag or a value in front of it is, those words were untrue and asked
+// for what was already done: `sdlc --story "$ID" finding list` has its
+// subcommand written out.
+func unreadUpToSubcommand(marks []string, powerShell bool) Finding {
 	first, _, found := nextWord(marks)
-	return found && madeWord(first, powerShell)
+	return map[bool]Finding{
+		true: unread(false),
+		false: {
+			Rule: assignmentRule,
+			Reason: "a word of this `sdlc` command, up to and including the subcommand, is made when the " +
+				"command runs, so the hook cannot read what sdlc is handed, and it could be a command only " +
+				"a person runs",
+			Route: "write each word up to and including the subcommand out, with no variable, substitution or " +
+				"pattern in it, or move a flag that takes one, with its value, after the subcommand, as in " +
+				"`sdlc finding list --gate code_review --role security --story \"$ID\"`",
+		},
+	}[found && madeWord(first, powerShell)]
 }
 
 // madeProgramUnread is checkUnread's refusal of a program word the shell
@@ -375,15 +440,15 @@ var sdlcCommands = []string{
 // checkManager holds the project manager to the staffing and to what only
 // reads. It decides who takes part in a story; an agent that could also record
 // a gate or a review would be deciding the story. help says whether the words
-// handed to sdlc ask it for help alone.
-func checkManager(words []string, s State, help func(args []string) bool) (Finding, bool) {
+// handed to sdlc ask it for help alone, and cut is checkAssign's.
+func checkManager(words []string, s State, cut bool, help func(args []string) bool) (Finding, bool) {
 	if s.Agent != "project-manager" {
 		return Finding{}, false
 	}
 	for _, u := range sdlcUses(words) {
 		first, rest, found := nextWord(u.args)
 		if u.way == afterFlag || u.way == laterWord && !slices.Contains(sdlcCommands, first) ||
-			managerMay(first, rest, found, help(u.args)) {
+			managerMay(first, rest, found, help(u.args), cut, s.PowerShell) {
 			continue
 		}
 		return Finding{
@@ -391,11 +456,15 @@ func checkManager(words []string, s State, help func(args []string) bool) (Findi
 			Reason: "the project manager says who takes part in a story and what each is asked for, " +
 				"and runs no sdlc command that writes anything else",
 			Route: "record the staffing with `sdlc staffing set` or change it with `sdlc staffing amend`, " +
-				"and read with `sdlc staffing show`, `sdlc status` or `sdlc review list`; anything else, " +
-				"handing the story to a person included, is for the main conversation running the " +
-				"runbook: say so in your result and stop. If you only meant to read, `sdlc version`, " +
-				"`sdlc status` and any command with `--help` are allowed; a word that ends in sdlc, " +
-				"a path included, is read as a run of it",
+				"and read with `sdlc staffing show`, `sdlc status`, `sdlc review list`, `sdlc story show` " +
+				"or `sdlc finding list`; anything else, handing the story to a person included, is for " +
+				"the main conversation running the runbook: say so in your result and stop. If you only " +
+				"meant to read, `sdlc version`, `sdlc status` and any command with `--help` are allowed. " +
+				"In a read of `story`, `finding`, `review` or `artifact`, put `show` or `list` straight " +
+				"after that word, as in `sdlc story show <ID>` and `sdlc finding list --gate <gate> " +
+				"--role <role>`, with only `--json` between and every other flag after. Put no `$(...)` " +
+				"or backticks in those reads or in `sdlc cost`, and no variable in `sdlc cost`. A word " +
+				"that ends in sdlc, a path included, is read as a run of it",
 		}, true
 	}
 	return Finding{}, false
@@ -404,7 +473,15 @@ func checkManager(words []string, s State, help func(args []string) bool) (Findi
 // managerMay is the list of what the project manager may run: a list of what
 // it may, so a command this version does not have, or a subcommand that
 // cannot be read, is not one of them.
-func managerMay(first string, rest []string, found, help bool) bool {
+//
+// A read under a noun that also writes is refused where a substitution was cut
+// out of any word of the command, and its verb is read only straight after the
+// noun: what is left of a word can read as the verb while the shell makes
+// other words of it. `sdlc artifact $(echo 'write plan --file ')list` passed
+// as the list and wrote the plan, and so did `--json$X` in front of `list`
+// (US-159). `sdlc cost` has no verb to read, so each word after it has to be
+// written out.
+func managerMay(first string, rest []string, found, help, cut, powerShell bool) bool {
 	next, _, more := nextWord(rest)
 	switch {
 	case help:
@@ -416,11 +493,27 @@ func managerMay(first string, rest []string, found, help bool) bool {
 	case "status", "log", "doctor", "version", "help":
 		return true
 	case "staffing":
-		return next == "show" || next == "set" || next == "amend"
-	case "review", "story", "artifact":
-		return next == "list"
+		return knownStaffingVerb(next)
+	case "review", "artifact", "finding":
+		return !cut && verbAtOnce(rest) == "list"
+	case "story":
+		verb := verbAtOnce(rest)
+		return !cut && (verb == "list" || verb == "show")
 	case "cost":
-		return !more
+		made := func(w string) bool { return madeWord(w, powerShell) }
+		return !cut && !more && !slices.ContainsFunc(rest, made)
 	}
 	return false
+}
+
+// verbAtOnce is the word straight after a noun, `--json` alone passed over.
+// nextWord passes over a flag it does not know, and cobra takes the word after
+// one for its value: `sdlc finding --reason list close` closes.
+func verbAtOnce(rest []string) string {
+	for _, w := range rest {
+		if w != "--json" {
+			return w
+		}
+	}
+	return ""
 }

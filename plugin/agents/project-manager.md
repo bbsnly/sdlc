@@ -41,7 +41,7 @@ With a story worktree, the code is under the worktree the brief names, and comma
 the backlog and `.sdlc/stories/<ID>/` stay in the main checkout, at the absolute paths the brief
 gives.
 
-- the story's text and its acceptance criteria
+- the story's text and its acceptance criteria, from `sdlc story show <ID>`
 - `.sdlc/stories/<ID>/ANALYSIS.md` and `THREATS.md`, once they exist
 - the code the story touches
 - `sdlc staffing show`, once a staffing is recorded: it prints the staffing, every amendment, and

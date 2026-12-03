@@ -278,7 +278,7 @@ func runReviewAdd(cmd *cobra.Command, args []string, f reviewFlags) error {
 		return err
 	}
 	defer unlock()
-	id, err := reviewedStory(s, f.story)
+	id, err := namedStory(s, f.story, "a review belongs to the story being worked on")
 	if err != nil {
 		return err
 	}
@@ -412,14 +412,14 @@ func refuseUnwaited(ctx context.Context, s *store.Store, record *model.Record, g
 		"the staffing left "+name+" out of this story; delegate to sdlc:project-manager to amend the staffing if the story needs it")
 }
 
-// reviewedStory is the story a review is recorded against: the one named, or
-// the one being worked on.
-func reviewedStory(s *store.Store, named string) (string, error) {
+// namedStory is the story a command is about: the one named, or the one being
+// worked on, and what says why there has to be one.
+func namedStory(s *store.Store, named, what string) (string, error) {
 	if named == "" {
-		return activeStory(s, "a review belongs to the story being worked on")
+		return activeStory(s, what)
 	}
 	// As gate --story does: a mistyped id is refused, not given a
-	// review that no gate will ever read.
+	// review that no gate will ever read, or read as a story with no finding.
 	if _, _, err := s.Story(named); err != nil {
 		return "", err
 	}

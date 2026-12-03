@@ -2,12 +2,17 @@ package store
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+
+	"github.com/bbsnly/sdlc/internal/model"
 )
 
 // Reads is what one invocation has read of the loop's files -- the backlog, a
@@ -28,10 +33,21 @@ import (
 // the kept ones, read and never written to by their callers, since a copy of
 // a record on every ask cost a hook call more than the read it saved (AC-8);
 // the parsed values are made afresh from them on each call, so that no
-// caller's edit of a record reaches the next reader.
+// caller's edit of a record reaches the next reader. The backlog is the one
+// exception (US-159, AC-5): its decode is kept with the bytes it was made
+// from, answers only where those are the bytes just read, and is handed out
+// as a copy.
 type Reads struct {
-	mu    sync.Mutex
-	files map[string]read
+	mu       sync.Mutex
+	files    map[string]read
+	backlogs map[string]decodedBacklog
+}
+
+// decodedBacklog is a backlog's bytes and what decoding them gave.
+type decodedBacklog struct {
+	raw []byte
+	b   model.Backlog
+	err error
 }
 
 type read struct {
@@ -63,6 +79,64 @@ func (r *Reads) File(path string) ([]byte, error) {
 	}
 	r.files[key] = read{raw: raw, err: err, info: opened}
 	return raw, err
+}
+
+// backlog is raw, the bytes just read of path, decoded into stories, and
+// decoded once for as long as the same bytes are read: a command decoded its
+// 1.3 MB backlog up to five times. Forget leaves what is kept here alone,
+// since a decode depends on the bytes alone and the bytes still come through
+// File; so reading them again after a lock decodes only what has changed. A
+// failure is kept too, and each store words its own refusal of it.
+func (r *Reads) backlog(path string, raw []byte) (*model.Backlog, error) {
+	if r == nil {
+		r = NewReads()
+	}
+	d := r.decodedOnce(filepath.Clean(path), raw)
+	if d.err != nil {
+		return nil, d.err
+	}
+	return copyBacklog(d.b), nil
+}
+
+// decodedOnce is the kept decode of raw, made and kept where there is none.
+// What it returns is shared: nothing writes to it.
+func (r *Reads) decodedOnce(key string, raw []byte) decodedBacklog {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	d, ok := r.backlogs[key]
+	if !ok || !bytes.Equal(d.raw, raw) {
+		d = decodeBacklog(raw)
+		if r.backlogs == nil {
+			r.backlogs = map[string]decodedBacklog{}
+		}
+		r.backlogs[key] = d
+	}
+	return d
+}
+
+// decodeBacklog is the one place the backlog's bytes become stories.
+func decodeBacklog(raw []byte) decodedBacklog {
+	d := decodedBacklog{raw: raw}
+	d.err = json.Unmarshal(bytes.TrimPrefix(raw, byteOrderMark), &d.b)
+	slog.Debug("the backlog was decoded")
+	return d
+}
+
+// copyBacklog is b with nothing a caller can write through to the kept one. A
+// new slice, map or pointer field of model.Story is copied here.
+func copyBacklog(b model.Backlog) *model.Backlog {
+	b.Stories = slices.Clone(b.Stories)
+	for i := range b.Stories {
+		s := &b.Stories[i]
+		if s.Priority != nil {
+			s.Priority = new(*s.Priority)
+		}
+		s.DependsOn = slices.Clone(s.DependsOn)
+		s.AcceptanceCriteria = slices.Clone(s.AcceptanceCriteria)
+		s.NonGoals = slices.Clone(s.NonGoals)
+		s.Decisions = slices.Clone(s.Decisions)
+	}
+	return &b
 }
 
 // readThrough is os.ReadFile(path) and the FileInfo of the handle the bytes

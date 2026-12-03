@@ -40,8 +40,7 @@ With a story worktree, the code is under the worktree the brief names, and comma
 the backlog and `.sdlc/stories/<ID>/` stay in the main checkout, at the absolute paths the brief
 gives.
 
-- the story, in the backlog file that `backlog.path` in `.sdlc/config.json` names — and its
-  acceptance criteria (AC-1..n)
+- the story, from `sdlc story show <ID>` — and its acceptance criteria (AC-1..n)
 - `.sdlc/stories/<ID>/ANALYSIS.md` and `THREATS.md` — Gate 2's findings, including the exact
   current behaviour with `file:line`. Read them before you read the code.
 - `CODEMAP.md` — list its headings (`grep -n '^## ' CODEMAP.md`) and read the sections for the paths

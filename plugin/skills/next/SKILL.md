@@ -62,7 +62,7 @@ Bash command of the iteration, `sdlc` ones included, with `cd -- '<worktree>' &&
 single quotes, and any `'` in the path written as `'\''`. On PowerShell: `Set-Location
 '<worktree>';`, `'` as `''`, and nothing after `sdlc freeze` or `sdlc gate implementation pass`.
 
-Every brief names the worktree and its branch, the backlog as `<main>/<backlog.path>` and the
+Every brief names the worktree and its branch, the backlog to diff as `<main>/<backlog.path>`, the
 story's documents as `<main>/.sdlc/stories/<ID>/`, all absolute, and says every code file the
 agent reads or writes is under the worktree: the main checkout is the person's, and nothing stops
 a write there. Without `worktree`, every path is this checkout's.
@@ -129,7 +129,7 @@ If it fails with `SDLC-E0040`, `SDLC-E0041`, `SDLC-E0053`, or with `git.worktree
 `SDLC-E0038` or `SDLC-E0039`, trunk is the person's to fix. Show the error and stop; do not
 commit, stash, discard or fix anything on trunk.
 
-Read the story in the backlog, in the main checkout. Each
+Read the story with `sdlc story show <ID>`. Each
 acceptance criterion must name an observable behaviour, not an implementation. One that cannot
 become a failing test is a Definition-of-Ready problem, a product decision: record it, and hand
 it to a person:
@@ -151,8 +151,8 @@ sdlc gate dor pass --note "<why it is ready, in one clause>"
 If `staffing` in `sdlc status --json` is `none`, delegate to `sdlc:project-manager` with the
 story, to record it. Do not write or amend the staffing yourself. With no `staffing` in the
 status, the project manager is disabled: skip every step that names it. Before every later
-delegation run `sdlc staffing show --gate <gate> --json` and delegate only to its `at_gate`, each
-with the model and effort asked for, and one run per instance (`security-2`
+delegation run `sdlc staffing show --gate <gate> --json --brief` and delegate only to its
+`at_gate`, each with the model and effort asked for, and one run per instance (`security-2`
 for `sdlc:security`), with that one name in its brief. When an agent's work falls short or the work
 changes, tell `sdlc:project-manager`; if its `details.cannot_staff` is set, escalate with it.
 
@@ -169,7 +169,7 @@ stand in or do its work yourself.
 
 Delegate to `sdlc:researcher`, with:
 
-- the story's full text, including every acceptance criterion
+- the story's full text, from `sdlc story show <ID>`
 - the paths to `CODEMAP.md`, `## SDLC Contract` in `CLAUDE.md` or `AGENTS.md`, and `spec.paths` from
   `.sdlc/config.json`
 - that it stores its two documents with `sdlc artifact write analysis` and
@@ -203,7 +203,7 @@ sdlc escalate product_decision --message "<each product question, its options, y
 
 Delegate to `sdlc:sdet`, with:
 
-- the backlog file the story is in, and the paths to `ANALYSIS.md` and `THREATS.md`
+- `sdlc story show <ID>`, and the paths to `ANALYSIS.md` and `THREATS.md`
 - that it stores its test plan with `sdlc artifact write test_plan`
 - that it runs `commands.freeze_check`, where set, before handing back
 - if a person lifted the freeze: their `unfreeze` reason, and the findings `sdlc status
@@ -254,7 +254,7 @@ cannot wait is referred, not escalated.
 
 ## Gate 4 — The plan, and its review
 
-Delegate to `sdlc:implementer` with the backlog file and the paths to `ANALYSIS.md`,
+Delegate to `sdlc:implementer` with `sdlc story show <ID>` and the paths to `ANALYSIS.md`,
 `THREATS.md`, `TEST-PLAN.md` and the frozen tests, to store the plan with
 `sdlc artifact write plan`: the plan only, no code yet.
 

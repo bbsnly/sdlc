@@ -339,7 +339,7 @@ func personOnly(args []string) bool {
 			return true
 		}
 	}
-	_, ok := checkAssign(words, false, false)
+	_, ok := checkAssign(words, words, false, false, false)
 	return ok
 }
 

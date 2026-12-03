@@ -509,9 +509,10 @@ $ cd .sdlc/worktrees/<ID>
 The `held` line of `sdlc status` names the worktree.
 
 > [!NOTE]
-> The refusal's `fix` line says to run `sdlc start` or type `/sdlc:next`. That
-> is right only when no story has been started. For a story that is already
-> under way, change to its worktree instead.
+> The refusal's `fix` line usually says to run `sdlc start` or type
+> `/sdlc:next`. That is right only when no story has been started. For a story
+> that is already under way, change to its worktree instead.
+> `sdlc finding list` asks you to name the story with `--story` instead.
 
 Three cases have their own way through:
 
@@ -839,7 +840,11 @@ again with one line of reason:
 ### SDLC-E0027
 
 **What happened.** A review was recorded for a role the gate does not take a
-review from now.
+review from now. `sdlc finding list` and `sdlc finding close` also print this
+code for a name the gate has no reviewer of. Nothing was recorded then: run the
+command again with one of the roles the message names, or its instance or
+arbiter form. `finding list` takes the name only as the record has it, in lower
+case.
 
 **Why.** Each gate has its own reviewers: the architect reviews the plan, the
 code reviewer reviews the change, and so on. And a gate takes a reviewer's

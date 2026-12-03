@@ -520,6 +520,22 @@ type staffingPayload struct {
 	ByHand   string   `json:"by_hand,omitempty"`
 }
 
+// briefStaffingPayload is what the runbook reads before every delegation: the
+// whole payload runs to some 7 KB, and these are a few hundred bytes of it.
+type briefStaffingPayload struct {
+	OK     bool         `json:"ok"`
+	Story  string       `json:"story"`
+	Gate   string       `json:"gate"`
+	AtGate []atGateInfo `json:"at_gate"`
+	ByHand string       `json:"by_hand,omitempty"`
+}
+
+// brief is copied from the whole payload once that is built, so that at_gate
+// and by_hand cannot be worked out a second way and drop a reviewer.
+func (p *staffingPayload) brief() briefStaffingPayload {
+	return briefStaffingPayload{OK: p.OK, Story: p.Story, Gate: p.Gate, AtGate: p.AtGate, ByHand: p.ByHand}
+}
+
 // staffingInfos is the staffing a row to an agent, with the floor applied as a
 // gate applies it: an agent the staffing leaves out and the floor keeps reads
 // as needed.
@@ -558,6 +574,7 @@ func describeStaffing(team config.Team, record *model.Record) string {
 
 func newStaffingShowCmd() *cobra.Command {
 	var storyID, gateName string
+	var brief bool
 	cmd := &cobra.Command{
 		Use:   verbShow,
 		Short: "Show the story's staffing, and who to delegate to at a gate",
@@ -565,17 +582,24 @@ func newStaffingShowCmd() *cobra.Command {
 			"and the model and effort it is asked for.\n\n" +
 			"at_gate, in --json, is who to delegate to at the gate the story is at, or at\n" +
 			"--gate: the agent that does the gate's work and each reviewer the gate waits\n" +
-			"for, a reviewer a changed path brought back included.",
-		Example: "  sdlc staffing show\n  sdlc staffing show --gate code_review --json",
-		Args:    cobra.NoArgs,
-		RunE:    func(cmd *cobra.Command, _ []string) error { return runStaffingShow(cmd, storyID, gateName) },
+			"for, a reviewer a changed path brought back included.\n\n" +
+			"--brief, with --json, prints the story, the gate, at_gate and by_hand only.",
+		Example: "  sdlc staffing show\n  sdlc staffing show --gate code_review --json\n" +
+			"  sdlc staffing show --gate code_review --json --brief",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error { return runStaffingShow(cmd, storyID, gateName, brief) },
 	}
 	cmd.Flags().StringVar(&gateName, "gate", "", "who to delegate to at this gate, instead of the one the story is at")
 	cmd.Flags().StringVar(&storyID, "story", "", "for this story instead of the one being worked on")
+	cmd.Flags().BoolVar(&brief, "brief", false, "with --json, only the story, the gate, at_gate and by_hand")
 	return cmd
 }
 
-func runStaffingShow(cmd *cobra.Command, storyID, gateName string) error {
+func runStaffingShow(cmd *cobra.Command, storyID, gateName string, brief bool) error {
+	if brief && !wantJSON(cmd) {
+		return usageWith(cmd, "--brief shortens the JSON form, and --json was not given",
+			`add --json, as "sdlc staffing show --gate code_review --json --brief"`)
+	}
 	gate := model.Gate(gateName)
 	if gateName != "" && !gate.Valid() {
 		return sdlcerr.New(sdlcerr.UnknownGate,
@@ -603,7 +627,10 @@ func runStaffingShow(cmd *cobra.Command, storyID, gateName string) error {
 	if err := staffedAtGate(cmd.Context(), s, record, gate, &payload); err != nil {
 		return err
 	}
-	if wantJSON(cmd) {
+	switch {
+	case brief:
+		return emitJSON(cmd.OutOrStdout(), payload.brief())
+	case wantJSON(cmd):
 		return emitJSON(cmd.OutOrStdout(), payload)
 	}
 	printStaffing(cmd.OutOrStdout(), team, payload)

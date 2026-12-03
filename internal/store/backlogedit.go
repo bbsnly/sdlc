@@ -15,6 +15,8 @@ import (
 
 	"github.com/bbsnly/sdlc/internal/fsx"
 	"github.com/bbsnly/sdlc/internal/gitx"
+	"github.com/bbsnly/sdlc/internal/model"
+	"github.com/bbsnly/sdlc/internal/sdlcerr"
 )
 
 // The backlog belongs to the people who write it. The tool changes two fields
@@ -133,6 +135,33 @@ func (s *Store) ReviewSubjectAt(ctx context.Context, commit string) (string, err
 		return gitx.CommitTreeHash(ctx, s.root, commit)
 	}
 	return gitx.CommitTreeHash(ctx, s.root, commit, gitx.Override{Path: slash, Content: normal})
+}
+
+// StoryAsHeld is the bytes of the story id as the backlog holds it: every key,
+// the ones sdlc has no name for included, in the file's own order and
+// spelling. The story is found by its position among the ones decoded, so that
+// it is the one every other command reads.
+func (s *Store) StoryAsHeld(id string) ([]byte, error) {
+	raw, b, err := s.readBacklog()
+	if err != nil {
+		return nil, err
+	}
+	at := slices.IndexFunc(b.Stories, func(story model.Story) bool { return story.ID == id })
+	if at < 0 {
+		return nil, storyNotFound(b, id)
+	}
+	data := bytes.TrimPrefix(raw, byteOrderMark)
+	// A step that fails leaves the next nothing to find, so the one check
+	// after them answers for all three.
+	top, _ := objectMembers(data, 0, len(data))
+	stories, _ := lastMember(top, "stories")
+	elements, _ := arrayElements(data, stories.valueStart, stories.valueEnd)
+	if at >= len(elements) {
+		return nil, sdlcerr.New(sdlcerr.BacklogUnreadable,
+			relative(s.root, s.BacklogPath())+" could not be read story by story",
+			"it was read, but the story "+quote(id)+" could not be found in its bytes; this is a bug")
+	}
+	return bytes.Clone(data[elements[at][0]:elements[at][1]]), nil
 }
 
 // byteOrderMark is what Windows PowerShell 5 starts a file it saves with. The
