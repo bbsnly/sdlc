@@ -153,8 +153,11 @@ func TestAC6AnOverrideIsAppliedToTheCommitsTreeAsTreeHashAppliesIt(t *testing.T)
 		{name: "AC-6 a path the tree has no file at changes nothing", o: Override{Path: "absent.txt", Content: []byte("x\n")}, same: true},
 		{name: "AC-6 a path under .sdlc changes nothing", o: Override{Path: ".sdlc/config.json", Content: []byte("{\"x\": 1}\n")}, same: true},
 	}
+	// US-167 AC-4: each override in parallel, on a copy of its own.
+	ladder := us167Start(t, root)
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(strings.Replace(c.name, "AC-6 ", "AC-6 AC-4 ", 1), func(t *testing.T) {
+			root := ladder.shape(t)
 			got := cthHash(t, root, second, c.o)
 			if want := us129ByHand(t, root, c.o); got != want {
 				t.Errorf("with the override, CommitTreeHash = %s, want %s, the tree git writes with it", got, want)

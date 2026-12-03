@@ -1,43 +1,28 @@
 package checklegs
 
-// US-129 AC-1, AC-10 and AC-11, the criteria that live in the
-// repository rather than in a package: no base test file changed on the
-// story's branch; `./task bench` and the benchmarks it runs; the
-// `./task perf-report` tool.
+// US-129 AC-1 and AC-10, the criteria that live in the repository rather
+// than in a package: no base test file changed on the story's branch, and
+// `./task bench` and the benchmarks it runs. AC-11's report is run end to
+// end in internal/tools/perf, with AC-11's own list of events and commands;
+// the task's wiring is in us167_test.go (US-167 AC-1).
 //
-// The names these rows look for are the test plan's (Gate 3), since nothing of
-// AC-10 and AC-11 exists at the base:
-//
-//   - each benchmark of AC-10 is a top-level Benchmark function whose name,
-//     lower-cased with everything but letters and digits taken out, holds
-//     one of us129Benchmarks: BenchmarkHookPreToolUseBash,
-//     BenchmarkCommandStoryList, BenchmarkRecordRead and so on;
-//   - perf-report is a task of Taskfile.yml that runs one program under
-//     ./internal/tools/, takes RUNS=<n> for the number of runs and
-//     BASE=<binary> for the base's binary to compare with.
+// Each benchmark of AC-10 is a top-level Benchmark function whose name,
+// lower-cased with everything but letters and digits taken out, holds one of
+// us129Benchmarks: BenchmarkHookPreToolUseBash, BenchmarkCommandStoryList,
+// BenchmarkRecordRead and so on.
 
 import (
-	"context"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/bbsnly/sdlc/internal/config"
 	"github.com/bbsnly/sdlc/internal/testset"
-)
-
-// us129Events are AC-8's hook events, and us129Commands AC-3's commands, as
-// a report or a refusal names them.
-var (
-	us129Events   = []string{"PreToolUse", "PostToolUse", "SubagentStart", "SubagentStop", "Stop", "SessionStart"}
-	us129Commands = []string{"start", "status", "story list", "staffing", "artifact write", "review add",
-		"review list", "gate", "freeze", "cost", "trace", "stop", "release", "doctor"}
 )
 
 // us129Benchmarks are the benchmarks AC-10 asks for, by the word each name
@@ -94,21 +79,6 @@ func TestAC1NoTestFileThatExistsAtTheStorysBaseIsChangedRenamedOrRemoved(t *test
 	}
 }
 
-// us129Task runs task with args against the live Taskfile, as taskWith does,
-// with the time a measuring task needs.
-func us129Task(t *testing.T, taskfile string, args ...string) (string, error) {
-	t.Helper()
-	version := pinnedVersion(t, "TASK_VERSION")
-	requireGoModule(t, "github.com/go-task/task/v3", version, "run any ./task command once with network access to fetch it")
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Minute)
-	defer cancel()
-	argv := append([]string{"run", "github.com/go-task/task/v3/cmd/task@v" + version, "-d", repoRoot(t), "-t", taskfile}, args...)
-	cmd := exec.CommandContext(ctx, "go", argv...)
-	cmd.Env = append(os.Environ(), fileProxyEnv(t), "npm_config_offline=true")
-	out, err := cmd.CombinedOutput()
-	return strings.ReplaceAll(string(out), "\r\n", "\n"), err
-}
-
 func us129Live(t *testing.T) string {
 	t.Helper()
 	return filepath.Join(repoRoot(t), "Taskfile.yml")
@@ -121,7 +91,13 @@ func TestAC10TheBenchTaskRunsABenchmarkForEveryHookEventStoreLoadAndCommand(t *t
 	if !strings.Contains(dry, "-bench") || !strings.Contains(dry, "./...") {
 		t.Fatalf("AC-10 a dry run of bench runs no benchmarks of the whole module:\n%s", dry)
 	}
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-list", "^Benchmark", "./...")
+	// US-167 AC-2: only the packages whose sources declare a benchmark, not
+	// ./..., which compiled every test binary of the module to list them.
+	pkgs, err := us167BenchmarkPackages(repoRoot(t))
+	if err != nil {
+		t.Fatalf("AC-10 %v", err)
+	}
+	cmd := exec.CommandContext(t.Context(), "go", append([]string{"test", "-list", "^Benchmark"}, pkgs...)...)
 	cmd.Dir = repoRoot(t)
 	cmd.Env = append(os.Environ(), "GOFLAGS=")
 	out, err := cmd.CombinedOutput()
@@ -141,6 +117,13 @@ func TestAC10TheBenchTaskRunsABenchmarkForEveryHookEventStoreLoadAndCommand(t *t
 			}
 			names = nil
 		}
+	}
+	// US-167 AC-2 on the live tree: every package the scan handed go holds a
+	// benchmark it lists, so the scan names none go would not run one in.
+	if len(byPackage) != len(pkgs) {
+		listed := slices.Sorted(maps.Keys(byPackage))
+		t.Errorf("AC-2 the scan named %d packages, %q, and go test -list found a benchmark in %d: %q",
+			len(pkgs), pkgs, len(listed), listed)
 	}
 	found := map[string]string{} // word -> package
 	var runs []string
@@ -182,41 +165,4 @@ func TestAC10TheBenchTaskRunsABenchmarkForEveryHookEventStoreLoadAndCommand(t *t
 func us129Program(dry string) string {
 	m := regexp.MustCompile(`\./internal/tools/[a-z0-9_-]+`).FindString(dry)
 	return m
-}
-
-func us129Says(out string, words ...string) bool {
-	lower := strings.ToLower(out)
-	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(lower, strings.ToLower(w)) })
-}
-
-func TestAC11PerfReportTimesEveryEventAndCommandAndComparesTwoBinaries(t *testing.T) {
-	if program := us129Program(dryRun(t, us129Live(t), "perf-report")); program == "" {
-		t.Fatal("AC-11 perf-report runs no program under ./internal/tools/")
-	}
-	base := filepath.Join(t.TempDir(), "sdlc-base")
-	if runtime.GOOS == "windows" {
-		base += ".exe"
-	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", base, "./cmd/sdlc")
-	build.Dir = repoRoot(t)
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
-	out, err := us129Task(t, us129Live(t), "perf-report", "RUNS=3", "BASE="+base)
-	if err != nil {
-		t.Fatalf("AC-11 ./task perf-report failed: %v\n%s", err, out)
-	}
-	for _, name := range append(slices.Clone(us129Events), us129Commands...) {
-		if !strings.Contains(out, name) {
-			t.Errorf("AC-11 the report names no %s", name)
-		}
-	}
-	for _, want := range [][]string{{"median", "p50"}, {"p95", "95th"}, {"wall"}, {"cpu"}, {"peak", "rss", "memory"}, {"base"}, {"change", "delta"}} {
-		if !us129Says(out, want...) {
-			t.Errorf("AC-11 the report says none of %q", want)
-		}
-	}
-	if runtime.GOOS == "windows" && !us129Says(out, "not reported") {
-		t.Error("AC-11 on Windows the peak memory column does not say it is not reported")
-	}
 }

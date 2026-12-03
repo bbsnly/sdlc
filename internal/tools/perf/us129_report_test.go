@@ -1,12 +1,14 @@
 package main
 
-// US-129 AC-11 in the tool's own package: test/checklegs runs ./task
-// perf-report as a process, which no coverage profile of this package sees.
-// Here the report is run in this process against the checkout, with a base
-// binary built from it, and its parts are held to what AC-11 asks of them:
-// each name's median and 95th percentile of wall time, CPU time and peak
-// memory, the base's beside them with the change, and a column a platform
-// does not report saying so rather than showing zero.
+// US-129 AC-11 in the tool's own package, and the one run of the whole report
+// (US-167 AC-1): test/checklegs holds only that ./task perf-report runs this
+// program and hands it RUNS and BASE, and us167_names_test.go holds names()
+// to AC-11's own list of events and commands. Here the report is run in this
+// process against the checkout, with a base binary built from it, and its
+// parts are held to what AC-11 asks of them: each name's median and 95th
+// percentile of wall time, CPU time and peak memory, the base's beside them
+// with the change, and a column a platform does not report saying so rather
+// than showing zero.
 
 import (
 	"bytes"

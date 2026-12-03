@@ -99,11 +99,14 @@ func dryRun(t *testing.T, taskfile, name string) string {
 	return out
 }
 
-// hookTimeCommands is every line of a dry run that runs the program.
+// hookTimeCommands is every line of a dry run that runs the program. It
+// matches the run, not the path: once NO_RACE_PKGS named the package, the go
+// list line of `test` and its error message mentioned the path too, and a
+// count of mentions read three runs of the leg where check made one.
 func hookTimeCommands(dry string) []string {
 	var out []string
 	for line := range strings.SplitSeq(dry, "\n") {
-		if strings.Contains(line, "./internal/tools/hooktime") {
+		if strings.Contains(line, hookTimeProgram) {
 			out = append(out, line)
 		}
 	}

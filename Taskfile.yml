@@ -54,20 +54,36 @@ vars:
   # Its reasons are in `test`.
   TEST_TIMEOUT: '{{if eq OS "windows"}}60m{{else if eq OS "darwin"}}40m{{else}}20m{{end}}'
 
-  # The packages `test` and `check-linux` run without the race detector. Their
-  # code, and the packages of this module it imports, starts no goroutine and
-  # uses no channel or sync, and writes no package state after init, so the
-  # detector has no race of theirs to find, and it made their tests several
-  # times slower: internal/shellpolicy took 82 s under it on a ten-core Mac and
-  # 24 s without. The second property matters as much as the first: their own
-  # tests run in parallel, so a memo map or cache filled on first use would be
-  # written from several tests at once, and nothing would report it here. The
-  # one thing their tests take from elsewhere that does use sync,
-  # shellx.Command, is run under it in internal/shellx's tests, and the code of
-  # all three under it in internal/hook's, which import them. A package that
-  # gains a goroutine, or state it fills after init, leaves this list in the
-  # same change.
-  NO_RACE_PKGS: ./internal/shellpolicy ./internal/pathrules ./internal/testset
+  # The packages `test` and `check-linux` run without the race detector. Each is
+  # named, so a new package is raced until somebody names it here.
+  #
+  # internal/shellpolicy, internal/pathrules and internal/testset: their code,
+  # and the packages of this module it imports, starts no goroutine, uses no
+  # channel and nothing of sync but sync.OnceValue, which any number of callers
+  # may share, and writes no other package state after init. So the detector has
+  # no race of theirs to find, and it made their tests several times slower:
+  # internal/shellpolicy took 82 s under it on a ten-core Mac and 24 s without.
+  # The state matters as much as the goroutines: their own tests run in
+  # parallel, so a plain memo map or cache filled on first use would be written
+  # from several tests at once, and nothing would report it here. The one thing
+  # their tests take from elsewhere in this module that does use sync,
+  # shellx.Command, is run under the detector in internal/shellx's tests, and
+  # the code of all three in internal/hook's, which imports them. One of the
+  # three that gains a goroutine, or other state it fills after init, leaves
+  # this list in the same change.
+  #
+  # test/checklegs, test/install and the packages under internal/tools, named
+  # one by one because ./internal/tools/... would take in a tool nobody had
+  # looked at: none is in the shipped binary, and none has a go statement of its
+  # own. They test task legs, the installers and the build's own tools, where
+  # the detector cost time and had little of theirs to find. No shipped code
+  # loses it: several of them run packages of this module in their own process,
+  # and each of those is raced by its own tests or, for the three above, in
+  # internal/hook's. What goes unseen is a race in the ten's own code and test
+  # helpers, such as the builds test/install shares between parallel tests and
+  # the count its mirror keeps behind a test server. One of the ten that gains a
+  # goroutine in its own code leaves this list in the same change.
+  NO_RACE_PKGS: ./internal/shellpolicy ./internal/pathrules ./internal/testset ./test/checklegs ./test/install ./internal/tools/hooktime ./internal/tools/linkcheck ./internal/tools/migrationguide ./internal/tools/perf ./internal/tools/release ./internal/tools/sandbox ./internal/tools/testreport ./internal/tools/testtime
 
   GOLICENSES: go run github.com/google/go-licenses/v2@v{{.GOLICENSES_VERSION}}
   GOLANGCI: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v{{.GOLANGCI_VERSION}}

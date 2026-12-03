@@ -10,9 +10,10 @@
 // takes microseconds and only a stated pathological one makes a ceiling
 // measurable at all.
 //
-// It is a program and not a test because `./task test` runs every test under
-// the race detector, where the three US-038 named took two minutes and not
-// nine seconds.
+// It is a program and not a test because a test is timed beside whatever else
+// go test is running, and may be run under the race detector, where the three
+// US-038 named took two minutes and not nine seconds. The leg runs the program
+// by itself, without the detector.
 //
 // The three US-038 named have budgets of their own. The six US-035 added are
 // held to the perl shape's: four single-dash words, one for each tool whose

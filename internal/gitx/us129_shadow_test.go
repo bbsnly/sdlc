@@ -40,8 +40,12 @@ func TestAC2ABranchThatIsNotThereIsNotAnsweredByARefThatShadowsItsName(t *testin
 	// is there.
 	us129Run(t, root, nil, "", "update-ref", "refs/tags/refs/heads/ghost", first)
 	us129Run(t, root, nil, "", "update-ref", "refs/heads/refs/heads/spook", first)
+	// US-167 AC-4: each name in parallel, on a copy of its own: each writes
+	// HEAD and adds and removes a worktree.
+	ladder := us167Start(t, root)
 	for _, name := range []string{"ghost", "spook"} {
-		t.Run("AC-2 "+name, func(t *testing.T) {
+		t.Run("AC-2 AC-4 "+name, func(t *testing.T) {
+			root := ladder.shape(t)
 			if _, err := us129Try(t, root, "show-ref", "--verify", "--quiet", "refs/heads/"+name); err == nil {
 				t.Fatalf("git has refs/heads/%s", name)
 			}

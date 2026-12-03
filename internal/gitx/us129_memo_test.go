@@ -496,8 +496,11 @@ func TestAC2TheTreeHashWithEveryOverrideIsTheTreeGitWritesWithAndWithoutTheMemo(
 		"a commit git does not have":           {{Path: "a.txt", At: absent}},
 		"a commit by a short name":             {{Path: "a.txt", At: "main"}},
 	}
+	// US-167 AC-4: each override in parallel, on a copy of its own.
+	ladder := us167Start(t, root)
 	for name, overrides := range cases {
-		t.Run("AC-2 "+name, func(t *testing.T) {
+		t.Run("AC-2 AC-4 "+name, func(t *testing.T) {
+			root := ladder.shape(t)
 			ctx := WithMemo(context.Background())
 			got, gotErr := TreeHash(ctx, root, overrides...)
 			Close(ctx)

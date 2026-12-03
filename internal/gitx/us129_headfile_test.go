@@ -94,13 +94,14 @@ func TestAC2HeadAndBranchReadEveryHEADFileGitReadsAsGitReadsIt(t *testing.T) {
 	for name, ref := range us129RefusedRefs("refs/heads/main") {
 		shapes["a ref git refuses: "+name] = "ref: " + ref + "\n"
 	}
-	headPath := filepath.Join(root, ".git", "HEAD")
+	// US-167 AC-4: each shape writes HEAD in a copy of its own, in parallel.
+	ladder := us167Start(t, root)
 	for name, body := range shapes {
-		t.Run("AC-2 "+name, func(t *testing.T) {
-			if err := os.WriteFile(headPath, []byte(body), 0o644); err != nil {
+		t.Run("AC-2 AC-4 "+name, func(t *testing.T) {
+			root := ladder.shape(t)
+			if err := os.WriteFile(filepath.Join(root, ".git", "HEAD"), []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			t.Cleanup(func() { _ = os.WriteFile(headPath, []byte("ref: refs/heads/main\n"), 0o644) })
 			wantHead, headOK := us129BaseHead(t, root)
 			wantBranch, branchOK := us129BaseBranch(t, root)
 			for _, memo := range []bool{false, true} {
@@ -132,12 +133,6 @@ func TestAC2HeadAndBranchReadALinkedWorktreesHEADFileAsGitReadsIt(t *testing.T) 
 	us129Write(t, main, "a.txt", "a\n")
 	us129Run(t, main, nil, "", "add", "-A")
 	us129Run(t, main, nil, "", "commit", "--quiet", "-m", "one")
-	wt := filepath.Join(t.TempDir(), "story")
-	us129Run(t, main, nil, "", "worktree", "add", "--quiet", "-b", "story/US-001", wt, "main")
-	gitDir, _, err := GitDirOf(wt)
-	if err != nil {
-		t.Fatal(err)
-	}
 	shapes := map[string]string{
 		"a space at the end":               "ref: refs/heads/story/US-001 \n",
 		"two spaces after ref: and a CRLF": "ref:  refs/heads/story/US-001\r\n",
@@ -146,8 +141,24 @@ func TestAC2HeadAndBranchReadALinkedWorktreesHEADFileAsGitReadsIt(t *testing.T) 
 	for name, ref := range us129RefusedRefs("refs/heads/story/US-001") {
 		shapes["a ref git refuses: "+name] = "ref: " + ref + "\n"
 	}
+	// US-167 AC-4: each shape in parallel, on a copy of the main checkout made
+	// before any worktree, with the worktree added in the copy. A byte copy of
+	// a linked worktree keeps the absolute paths of its .git file and of the
+	// main checkout's worktrees/<name>/gitdir, so its HEAD would still be the
+	// original's, shared by every shape.
+	ladder := us167Start(t, main)
 	for name, body := range shapes {
-		t.Run("AC-2 "+name, func(t *testing.T) {
+		t.Run("AC-2 AC-4 "+name, func(t *testing.T) {
+			main := ladder.shape(t)
+			wt := filepath.Join(t.TempDir(), "story")
+			us129Run(t, main, nil, "", "worktree", "add", "--quiet", "-b", "story/US-001", wt, "main")
+			gitDir, _, err := GitDirOf(wt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !us167Inside(t, gitDir, main) {
+				t.Fatalf("AC-4 the worktree's git directory %s is not in the shape's own copy %s", gitDir, main)
+			}
 			if err := os.WriteFile(filepath.Join(gitDir, "HEAD"), []byte(body), 0o644); err != nil {
 				t.Fatal(err)
 			}

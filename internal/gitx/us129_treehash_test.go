@@ -155,8 +155,12 @@ func TestAC2TheReviewSubjectIsTheTreeGitWritesForEveryShape(t *testing.T) {
 			us129Run(t, root, nil, "", "config", "core.autocrlf", "true")
 		}},
 	}
+	// US-167 AC-4: each shape in parallel; each already builds a repository
+	// of its own.
+	ladder := us167Start(t, "")
 	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
+		t.Run(strings.Replace(c.name, "AC-2 ", "AC-2 AC-4 ", 1), func(t *testing.T) {
+			ladder.shape(t)
 			if c.posix && runtime.GOOS == "windows" {
 				t.Skip("the clean filter is tr, which Windows does not have")
 			}
@@ -165,6 +169,7 @@ func TestAC2TheReviewSubjectIsTheTreeGitWritesForEveryShape(t *testing.T) {
 				setup = func(root string) { c.setup(t, root) }
 			}
 			root, first := us129Shapes(t, c.format, setup)
+			ladder.own(root)
 			ctx := context.Background()
 			sets := map[string][]Override{
 				"no override": nil,
