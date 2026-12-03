@@ -1096,10 +1096,14 @@ These are the ones you are likely to meet:
 | `sdlc approve --reject` | A rejection with no reason. |
 | `sdlc trace` | No story id and no `--all`, more than one id, or an id together with `--all`. |
 | `sdlc review add --important`, `--nits` | A count that is negative, above 1,000,000 or not a number. |
+| `sdlc review add --finding` | A finding it cannot read: no importance, an empty text, a path that is absolute or leaves the repository, or the `pre-existing` mark spelt otherwise, such as `Pre-existing`, `pre_existing`, with a Unicode dash, a minus sign or a combining accent, or with punctuation after it other than a colon, or given twice. Reword a text that only starts with the word `pre-existing`, which is read as the mark. |
 | Any command | An unknown command, an unknown flag, or the wrong number of arguments. |
 
 If the message is `unknown flag: --important`, your `sdlc` command is older
-than the plugin. Update it.
+than the plugin. Update it. An `sdlc` older than the `pre-existing` mark does
+not refuse it: it records the mark as part of the finding's text, or, with a
+colon straight after it, as the finding's path, and the path you wrote is lost.
+`sdlc version` says which you run.
 
 **Read more.** [Commands](commands.md).
 
@@ -2491,7 +2495,9 @@ block, it passes `--important` with the number of important findings. For a
 review with only nits, it records `approve` with `--nits`.
 
 If the message is `unknown flag: --important`, that is
-[SDLC-E0034](#sdlc-e0034): your `sdlc` command is older than the plugin.
+[SDLC-E0034](#sdlc-e0034): your `sdlc` command is older than the plugin. One
+that knows `--important` but is older than the `pre-existing` mark takes a
+marked finding without a refusal and loses its path, as SDLC-E0034 says.
 
 **Read more.** [`sdlc review add`](commands.md#sdlc-review-add-gate-role-verdict).
 

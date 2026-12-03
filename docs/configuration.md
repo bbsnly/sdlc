@@ -1665,7 +1665,8 @@ first. How much a reviewer's word counts is set for each agent in
 
 The review policy tells every reviewer which passes to make, what counts as
 important, what is a nit, how many nits to report, and what not to review.
-`init` writes one as `REVIEW.md`. Name `reviews.policy` only to keep the file
+A reviewer reports at most five nits, or fewer where the policy's cap is
+lower. `init` writes one as `REVIEW.md`. Name `reviews.policy` only to keep the file
 somewhere else:
 
 ```json

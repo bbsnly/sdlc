@@ -45,6 +45,11 @@ type Finding struct {
 	// its reviewer gave it (US-128 AC-10). It lifts nothing: the runbook reads
 	// it to hand every such finding to a person at once.
 	NeedsTestChange bool `json:"needs_test_change,omitempty"`
+	// PreExisting is a defect already there at the commit the story was cut
+	// from, as its reviewer marked it (US-135 AC-2). It lifts nothing: a
+	// finding in a file the story changes is still fixed in the story, and only
+	// what lists findings and trace's figures read it.
+	PreExisting bool `json:"pre_existing,omitempty"`
 }
 
 // Closing is one closing of a finding. A later one replaces an earlier one, and
@@ -57,8 +62,10 @@ type Closing struct {
 	Session string `json:"session,omitempty"`
 }
 
-// ParseFinding reads `<important|nit> [path]: <text>`. The value is split on
-// its first ": " (a colon that ends it counts), and what comes before is a path
+// ParseFinding reads `<important|nit> [pre-existing] [path]: <text>`. The mark,
+// where given, is taken off first, so that what follows it is read as an
+// unmarked finding is and meets the same refusals. The value is split on its
+// first ": " (a colon that ends it counts), and what comes before is a path
 // only where it is one word: "the plan: step 2 is vague" is text with a colon in
 // it, and so is a path with a space in it.
 func ParseFinding(value string) (Finding, error) {
@@ -70,7 +77,11 @@ func ParseFinding(value string) (Finding, error) {
 		}
 		return Finding{}, errors.New(why)
 	}
-	f := Finding{Importance: importance, Text: strings.TrimSpace(rest)}
+	rest, marked, err := cutMark(rest)
+	if err != nil {
+		return Finding{}, err
+	}
+	f := Finding{Importance: importance, Text: strings.TrimSpace(rest), PreExisting: marked}
 	if head, text, ok := strings.Cut(rest+" ", ": "); ok && !strings.ContainsFunc(strings.TrimSpace(head), unicode.IsSpace) {
 		p, err := findingPath(strings.TrimSpace(head))
 		if err != nil {
@@ -82,6 +93,48 @@ func ParseFinding(value string) (Finding, error) {
 		return Finding{}, errors.New("a finding says what was found: the text after its importance, and after the colon that ends any path, is empty")
 	}
 	return f, nil
+}
+
+// preExistingMark is the word, straight after the importance, that marks a
+// defect already there at the commit the story was cut from.
+const preExistingMark = "pre-existing"
+
+// cutMark takes the pre-existing mark, and one colon after it, off the front of
+// what follows a finding's importance. A first word that is the mark in another
+// spelling -- another case, an underscore, a Unicode dash or minus sign, a
+// combining accent, no hyphen, punctuation after it -- is refused, and so is
+// the mark given twice: read silently as text, it took the path with it, so a
+// marked finding about a changed file could be referred. The fold keeps only
+// letters, so that no mark or punctuation between them gets past it (security
+// F-1 of the code review); a letter of another script that only looks Latin is
+// text the reviewer chose, not a slip of the keyboard.
+func cutMark(rest string) (after string, marked bool, err error) {
+	rest = strings.TrimLeftFunc(rest, unicode.IsSpace)
+	word := markWord(rest)
+	if word == preExistingMark {
+		rest, _ = strings.CutPrefix(rest[len(word):], ":")
+		rest = strings.TrimLeftFunc(rest, unicode.IsSpace)
+		marked, word = true, markWord(rest)
+	}
+	folded := strings.Map(func(r rune) rune {
+		if !unicode.IsLetter(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, word)
+	if folded == "preexisting" {
+		return "", false, errors.New("a defect already there before the story is marked pre-existing, once, straight after the importance, " +
+			"in lower case with a plain hyphen and nothing after it but a space or a colon; reword a text that only starts with the word")
+	}
+	return rest, marked, nil
+}
+
+// markWord is s up to its first space or colon, where the mark would end.
+func markWord(s string) string {
+	if end := strings.IndexFunc(s, func(r rune) bool { return r == ':' || unicode.IsSpace(r) }); end >= 0 {
+		return s[:end]
+	}
+	return s
 }
 
 // findingPath is a finding's path as the loop keeps one: slash-separated,

@@ -161,6 +161,9 @@ type storyTrace struct {
 	Refusals     []refusalRow    `json:"refusals"`
 	Diff         *diffFigures    `json:"diff"`
 	Reviews      []reviewRow     `json:"reviews"`
+	// Reviewers is each reviewer at each gate: the rounds it took and each
+	// round's important findings, new, repeated or pre-existing (US-135 AC-7).
+	Reviewers []model.ReviewerTally `json:"reviewers"`
 	// ImplementationCommands is what sdlc ran at the implementation gate's
 	// last pass, from the record and apart from the test runs the trace
 	// counts, so that it is there for a story with no trace too.
@@ -290,6 +293,7 @@ func storyReport(id string, rp *replay, record *model.Record, reading trace.Read
 		Gates:      []spanFigures{},
 		Unfinished: []unfinishedRun{},
 		Reviews:    reviewRows(record),
+		Reviewers:  record.ReviewerRounds(),
 		unpaired:   rp.unpaired,
 	}
 	if reading.TruncatedAt != "" {
@@ -665,7 +669,7 @@ func writeStoryTrace(w io.Writer, st storyTrace) error {
 	} else {
 		writeGateCommands(p, st)
 	}
-	writeReviews(p, st.Reviews)
+	writeReviews(p, st)
 	writeMaturity(p, st)
 	return p.err
 }
@@ -781,16 +785,46 @@ func writeMeasures(p *printer, st storyTrace) {
 	}
 }
 
-func writeReviews(p *printer, rows []reviewRow) {
-	if len(rows) == 0 {
+func writeReviews(p *printer, st storyTrace) {
+	if len(st.Reviews) == 0 {
 		return
 	}
 	p.linef("")
 	p.linef("reviews, by gate:")
-	for _, r := range rows {
+	for _, r := range st.Reviews {
 		p.linef("  %s: %d %s, %d %s", r.Gate, r.Rounds, plural(r.Rounds, "round", "rounds"),
 			r.Blocks, plural(r.Blocks, "block", "blocks"))
 	}
+	p.linef("important findings, by reviewer and round:")
+	for _, t := range st.Reviewers {
+		p.linef("  %s", reviewerText(t))
+	}
+}
+
+// reviewerText is one reviewer at one gate on one line: whether its latest
+// review approved and after how many rounds, then each round's important
+// findings by kind. A round is labelled with its number, since "1: 2 new" read
+// as two counts (human advocate F-5 of the design review).
+func reviewerText(t model.ReviewerTally) string {
+	outcome := "approved in"
+	if !t.Approved {
+		outcome = "not approved after"
+	}
+	rounds := make([]string, len(t.ByRound))
+	for i, r := range t.ByRound {
+		var counts []string
+		for _, c := range []struct {
+			n    int
+			kind string
+		}{{r.New, "new"}, {r.Repeated, "repeated"}, {r.PreExisting, "pre-existing"}, {r.NotListed, "not listed"}} {
+			if c.n > 0 {
+				counts = append(counts, fmt.Sprintf("%d %s", c.n, c.kind))
+			}
+		}
+		rounds[i] = fmt.Sprintf("round %d: %s", r.Round, cmp.Or(strings.Join(counts, ", "), "none"))
+	}
+	return fmt.Sprintf("%s at %s %s %d %s (%s)", oneLine(t.Role), oneLine(string(t.Gate)), outcome, t.Rounds,
+		plural(t.Rounds, "round", "rounds"), strings.Join(rounds, "; "))
 }
 
 func prefixed(prefix, s string) string {
@@ -850,20 +884,23 @@ type allTraceRow struct {
 	Escalations map[string]int `json:"escalations"`
 	// Decisions is how many implementation decisions the loop recorded with
 	// `sdlc decide` (US-131 AC-9).
-	Decisions         int            `json:"decisions"`
-	Unfreezes         int            `json:"unfreezes"`
-	ReviewRounds      map[string]int `json:"review_rounds"`
-	FirstPass         *bool          `json:"first_pass"`
-	DesignToEnd       *float64       `json:"design_to_end"`
-	FailedAfterCommit bool           `json:"failed_after_commit"`
-	Tokens            *float64       `json:"tokens"`
-	PeakContext       *float64       `json:"peak_context"`
-	TestTime          *float64       `json:"test_time"`
-	Refusals          *float64       `json:"refusals"`
-	DiffFiles         *float64       `json:"diff_files"`
-	DiffLines         *float64       `json:"diff_lines"`
-	SkippedLines      int            `json:"skipped_lines"`
-	Truncated         bool           `json:"truncated"`
+	Decisions    int            `json:"decisions"`
+	Unfreezes    int            `json:"unfreezes"`
+	ReviewRounds map[string]int `json:"review_rounds"`
+	// Reviewers is the story's figures for each reviewer at each gate, as
+	// `sdlc trace <ID> --json` gives them (US-135 AC-7).
+	Reviewers         []model.ReviewerTally `json:"reviewers"`
+	FirstPass         *bool                 `json:"first_pass"`
+	DesignToEnd       *float64              `json:"design_to_end"`
+	FailedAfterCommit bool                  `json:"failed_after_commit"`
+	Tokens            *float64              `json:"tokens"`
+	PeakContext       *float64              `json:"peak_context"`
+	TestTime          *float64              `json:"test_time"`
+	Refusals          *float64              `json:"refusals"`
+	DiffFiles         *float64              `json:"diff_files"`
+	DiffLines         *float64              `json:"diff_lines"`
+	SkippedLines      int                   `json:"skipped_lines"`
+	Truncated         bool                  `json:"truncated"`
 	maturityFigures
 	Earlier []earlierRecord `json:"earlier,omitempty"`
 }
@@ -929,7 +966,7 @@ func allRowOf(cmd *cobra.Command, s *store.Store, id string) (allTraceRow, bool,
 	lines, _ := measuredLines(reading.Records)
 	row := allTraceRow{
 		Story: id, Start: trace.Stamp(rp.whole.from), Wall: st.Total.Wall, Agents: st.Total.Agents, Person: st.Total.Person,
-		Escalations: map[string]int{}, ReviewRounds: map[string]int{}, FirstPass: firstPass(record, rp.ended),
+		Escalations: map[string]int{}, ReviewRounds: map[string]int{}, Reviewers: st.Reviewers, FirstPass: firstPass(record, rp.ended),
 		FailedAfterCommit: failedAfterCommit(rp), SkippedLines: st.SkippedLines, Truncated: st.Truncated,
 		maturityFigures: st.maturityFigures, Earlier: earlierOf(cmd, id, kept, latest),
 	}
@@ -1113,6 +1150,11 @@ func writeAllTrace(w io.Writer, doc allTrace) error {
 		p.linef("%-10s escalations: %s; decisions: %d; unfreezes: %d; review rounds: %s; a gate failed after the commit gate: %s", "",
 			namedCounts(r.Escalations, slices.Sorted(maps.Keys(r.Escalations))), r.Decisions, r.Unfreezes,
 			namedCounts(r.ReviewRounds, gates), yesNo(r.FailedAfterCommit))
+		reviewers := make([]string, len(r.Reviewers))
+		for i, t := range r.Reviewers {
+			reviewers[i] = reviewerText(t)
+		}
+		p.linef("%-10s reviewers: %s", "", listText(reviewers, noCounts))
 	}
 	m := doc.Medians
 	p.linef("%s", strings.TrimRight(fmt.Sprintf(format, "median", "", "", shown(m["wall"]), shown(m["agents"]),

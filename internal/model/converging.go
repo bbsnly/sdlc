@@ -56,6 +56,82 @@ func (r *Record) Converges(i int) (converges bool, now, before int) {
 	return true, now, before
 }
 
+// RoundTally is one round of one reviewer's important findings at a gate, as
+// US-135 AC-7 sorts them. A nit is not counted.
+type RoundTally struct {
+	Round       int `json:"round"`
+	New         int `json:"new"`
+	Repeated    int `json:"repeated"`
+	PreExisting int `json:"pre_existing"`
+	// NotListed is the reviewer's own count where it listed no finding.
+	NotListed int `json:"not_listed"`
+}
+
+// ReviewerTally is one reviewer name at one gate: how many rounds it took,
+// whether its latest review is not a block, and each round's figures.
+type ReviewerTally struct {
+	Gate     Gate         `json:"gate"`
+	Role     string       `json:"role"`
+	Rounds   int          `json:"rounds"`
+	Approved bool         `json:"approved"`
+	ByRound  []RoundTally `json:"by_round"`
+}
+
+// ReviewerRounds is US-135 AC-7's figures, an entry for each reviewer name at
+// each gate in the order the name first reviewed it, worked out as the record
+// is read and written nowhere. A finding is repeated by the rule Converges
+// uses (D-4), so the figure and the review limit never disagree about what a
+// repeat is; an arbiter is a name of its own, as there. The latest review
+// decides whether the name approved, and a note is not a block (D-5).
+func (r *Record) ReviewerRounds() []ReviewerTally {
+	out := []ReviewerTally{}
+	at := map[string]int{}
+	earlier := map[string][]Finding{}
+	for _, rev := range r.Reviews {
+		key := string(rev.Gate) + " " + rev.Role
+		i, seen := at[key]
+		if !seen {
+			i = len(out)
+			at[key] = i
+			out = append(out, ReviewerTally{Gate: rev.Gate, Role: rev.Role})
+		}
+		t := &out[i]
+		round := roundTally(rev, earlier[key])
+		t.Rounds++
+		round.Round = t.Rounds
+		t.ByRound = append(t.ByRound, round)
+		t.Approved = rev.Verdict != VerdictBlock
+		earlier[key] = append(earlier[key], rev.Findings...)
+	}
+	return out
+}
+
+// roundTally sorts a review's important findings against the same name's
+// earlier ones at the gate: repeated first, since a defect raised again is a
+// round that did not fix it whether or not it is marked, then pre-existing,
+// then new.
+func roundTally(rev Review, earlier []Finding) RoundTally {
+	var t RoundTally
+	listed := 0
+	for _, f := range rev.Findings {
+		if f.Importance != FindingImportant {
+			continue
+		}
+		listed++
+		switch {
+		case repeatsAny(f, earlier):
+			t.Repeated++
+		case f.PreExisting:
+			t.PreExisting++
+		default:
+			t.New++
+		}
+	}
+	n, _ := importantCount(rev)
+	t.NotListed = n - listed
+	return t
+}
+
 // importantCount is how many important findings a review names: those it
 // lists, or, where it lists none at all, the reviewer's own count (D-6). A
 // listed finding cannot be inflated with a bare number; the count stands in

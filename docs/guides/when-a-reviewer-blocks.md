@@ -55,9 +55,11 @@ What follows is a rework round, and the loop runs it without you:
 1. The gate is recorded as failed, with the reviewer's finding as its note.
 2. The findings go back to the author: the test author, who corrects the tests
    at Gate 3, or the implementer, who revises the plan at Gate 4, or the code
-   at Gates 6 and 7.
-3. The same reviewer reads the revised work and gives a new verdict. Earlier
-   rounds are kept, so the second round can see what the first one said.
+   at Gates 6 and 7. The findings and nits of every reviewer of the round go
+   back together, in one brief, once the last of them has recorded.
+3. The same reviewer reads the revised work and gives a new verdict, once that
+   rework is done and not before. Earlier rounds are kept, so the second round
+   can see what the first one said.
 4. The other reviewers of that gate look again as well, because
    [what they reviewed has changed](#why-the-other-reviewers-look-again).
 

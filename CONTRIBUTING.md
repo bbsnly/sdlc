@@ -502,7 +502,8 @@ Every reviewer is told to:
 
 - Read the review policy before anything else. That is the project's
   `REVIEW.md`, at the path `sdlc review list` names. It sets what counts as
-  important, what is a nit, and how many nits a review may report.
+  important, what is a nit, and how many nits a review may report, up to
+  five, most useful first.
 - Record `approve` or `block` from its own rules, whether or not the project
   lets its block stop the gate. The project's `can_block` setting decides
   that, not the reviewer. A block names at least one important finding.
@@ -510,6 +511,16 @@ Every reviewer is told to:
   be agreeable.
 - Count what it found, with `--important` and `--nits`, and list each finding
   with `--finding`.
+- Raise a defect as a class: one finding that names every place in the
+  story's change where it occurs. Another instance found in a later round is a
+  new finding whose text names the earlier one's number, which `sdlc` counts
+  as a repeat.
+- Name in its first review of a gate every defect already there before the
+  story in a file the story changes, marked `pre-existing`.
+- End its second block of a gate in a story with a section `## Approach`,
+  saying whether the plan's approach is the cause and what it would do instead.
+  At Gate 3, before there is a plan, the test reviewer asks it of the test
+  plan, and at Gate 1 the human advocate of the story.
 
 The implementer then closes every finding with `sdlc finding close`: as
 `--fixed`, as `--declined` with a reason, or as `--referred` for something

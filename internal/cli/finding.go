@@ -32,7 +32,8 @@ const (
 
 // findingExample is a finding as --finding takes it, for a refusal to show.
 const findingExample = `write it as --finding "important internal/a.go: the zero case is not tested", ` +
-	`or with no path, as --finding "nit the plan: step 2 is vague"`
+	`or with no path, as --finding "nit the plan: step 2 is vague", ` +
+	`or marked as there before the story, as --finding "important pre-existing internal/a.go: the error is swallowed"`
 
 // findingFlagsGiven names the flags the cap counted. Counted together, they
 // are named together: a reviewer told only of --finding gave it fewer times
@@ -779,6 +780,9 @@ type findingInfo struct {
 	// NeedsTestChange is the reviewer's mark on a finding only a change to a
 	// frozen test fixes (US-128 AC-10).
 	NeedsTestChange bool `json:"needs_test_change,omitempty"`
+	// PreExisting is the reviewer's mark on a defect already there before the
+	// story (US-135 AC-2).
+	PreExisting bool `json:"pre_existing,omitempty"`
 }
 
 const findingOpen = "open"
@@ -791,7 +795,7 @@ func findingsOf(record *model.Record) []findingInfo {
 		for _, f := range rev.Findings {
 			i := findingInfo{Gate: string(rev.Gate), Role: rev.Role, Round: rev.Round, Subject: rev.Subject, ID: f.ID,
 				Importance: f.Importance, Path: f.Path, Text: f.Text, State: findingOpen, Closings: f.Closings,
-				NeedsTestChange: f.NeedsTestChange}
+				NeedsTestChange: f.NeedsTestChange, PreExisting: f.PreExisting}
 			if n := len(f.Closings); n > 0 {
 				i.State, i.Reason = f.Closings[n-1].As, f.Closings[n-1].Reason
 			}
@@ -805,8 +809,11 @@ func findingsOf(record *model.Record) []findingInfo {
 // the record is flattened onto the line: none of it starts one.
 func printFinding(w io.Writer, label string, i findingInfo) {
 	where := ""
+	if i.PreExisting {
+		where = ", pre-existing"
+	}
 	if i.Path != "" {
-		where = ", " + oneLine(i.Path)
+		where += ", " + oneLine(i.Path)
 	}
 	line := fmt.Sprintf("  %-9s  %s %s %s %s, %s%s: %s", label, oneLine(i.Gate), oneLine(i.Role), oneLine(i.ID),
 		oneLine(i.State), oneLine(i.Importance), where, oneLine(i.Text))

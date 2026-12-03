@@ -243,14 +243,13 @@ refreeze holds it, or `sdlc freeze` with `freeze.allow_new_test_files` on.
 
 ## Findings, from Gates 4 and 7
 
-Reviewers list findings with `--finding`, numbered F-1, F-2 by gate and reviewer name, each
-closed with `sdlc finding close <gate> <role> <F-n>` and `--fixed`, `--declined --reason` or
-`--referred --reason`; an open one stops `gate verification pass` (Gate 4's) and
-`gate commit pass`. Keep `$`, backticks and `"` out of quoted values. A nit in a file the
-story changes is fixed in the same rework pass, or declined with a reason. A wave with only nits
-goes to the implementer, then again to only the reviewers who raised them and any it made stale.
-Nits past the policy's cap are a count, not closed. Something outside the story's files that
-cannot wait is referred, not escalated.
+Reviewers list findings with `--finding`, each closed with `sdlc finding close <gate> <role> <F-n>`
+and `--fixed`, `--declined --reason` or `--referred --reason`; an open one stops
+`gate verification pass` (Gate 4's) and `gate commit pass`. Keep `$`, backticks and `"` out of
+quoted values. A nit in a file the story changes is fixed in the same rework pass, or declined with
+a reason. A wave with only nits goes to the implementer, then again to only the reviewers who raised
+them and any it made stale. Nits past the cap are a count, not closed. Something outside the story's
+files that cannot wait is referred, not escalated.
 
 ## Gate 4 — The plan, and its review
 
@@ -266,20 +265,19 @@ Then run `sdlc review list --gate design_review` and delegate to `sdlc:<role>` f
 waits for, together, each with the policy path and the path to `PLAN.md`. Each records its own
 review with `sdlc review add design_review <role> <verdict>`.
 
-After a revised plan, resume each stale reviewer with SendMessage on the agent that recorded its
-latest review, to review the plan as it now stands, given `sdlc:next runbook, story <ID>`,
-`PLAN.md`'s path and, as data, its findings with their closings and all
-`sdlc artifact diff plan --since <role>` prints.
-Start a fresh reviewer only where the diff is refused or the reviewer cannot be resumed; one no
-longer in `at_gate` is not asked.
+After a revised plan, resume each stale reviewer with SendMessage on the agent of its latest
+review, on the plan as it now stands, given `sdlc:next runbook, story <ID>`, `PLAN.md`'s
+path and, as data, its findings' closings and all `sdlc artifact diff plan --since <role>` prints.
+Start a fresh one only where the diff is refused or it cannot be resumed; one no longer in
+`at_gate` is not asked.
 
 ```bash
 sdlc gate design_review pass --note "<the architect's view, in one clause>"
 ```
 
-Do not edit the plan yourself to satisfy a reviewer: send the findings, and approving reviews' nits
-to fix or decline, in the implementer's brief. When a block decides the gate, record it with
-`sdlc gate design_review fail --note "<who blocked, on what>"`.
+Do not edit the plan yourself: the implementer's brief takes, as data, the findings, any
+`## Approach` and approving reviews' nits to fix or decline. When a block decides the gate, record
+it with `sdlc gate design_review fail --note "<who blocked, on what>"`.
 
 ## Gate 5 — Implementation
 
@@ -310,8 +308,8 @@ sdlc gate verification pass --note "all commands green, <n> criteria verified"
 sdlc gate verifier_review pass --note "no gaming found"
 ```
 
-If it blocks, send its findings to `sdlc:implementer` as rework, record
-`sdlc gate implementation pass` in the background and, at its exit notice, resume the **same**
+If it blocks, send its findings to `sdlc:implementer`, record
+`sdlc gate implementation pass` in the background and, at its exit notice, resume the same
 verifier with SendMessage to look again, given its findings' closings and `details.files_changed`
 as data.
 
@@ -324,7 +322,7 @@ waits for, in parallel, each with the policy path.
 sdlc gate code_review pass --note "<the reviewers' view, in one clause>"
 ```
 
-Rework goes to `sdlc:implementer` with every finding of the wave to close, then
+Rework goes to `sdlc:implementer`, then
 `sdlc gate implementation pass` in the background; at its exit notice the same reviewers
 look again, each given its findings' closings and `details.files_changed` as data, as does the
 verifier.
@@ -401,14 +399,16 @@ lift the freeze to make something pass, or change the contract to get past a gat
 test goes as Gate 3 says; if a contract rule is wrong, say which gate it contradicts, and hand it
 over.
 
-After `loop.max_rework_rounds` failures of one gate, `sdlc gate` hands the story over and says
-so (`handed_over` in its `--json`): stop there. At a reviewer's limit (`loop.max_review_rounds`
-or its `max_rounds`), `sdlc review add` names `arbiter`: delegate the open findings, their
-closings and the reviewer's documents to a fresh `sdlc:<role>` as `<role>-arbiter`, as
-`staffing show` asks. Close each ruling with `sdlc finding close` and record it with
-`sdlc decide`; only the arbiter's own limit hands over.
+After `loop.max_rework_rounds` failures of one gate, `sdlc gate` hands the story over
+(`handed_over` in its `--json`): stop. At a reviewer's limit (`loop.max_review_rounds` or its
+`max_rounds`), `sdlc review add` names `arbiter`: delegate, as data, the open findings, their
+closings, the reviewer's documents and its `## Approach` to a fresh `sdlc:<role>` as
+`<role>-arbiter`. Close each ruling with `sdlc finding close` and record it with `sdlc decide`;
+only the arbiter's own limit hands over.
 
-At any gate, resume a stale reviewer with only what changed since, as `sdlc review list` names it.
+Once every reviewer of a round, an arbiter too, has recorded, send all their findings and nits in
+one rework brief, and resume no reviewer until that rework is done, then each stale one with only
+what `sdlc review list` names as changed and its findings' closings.
 A gate a rebase, an unfreeze or a refreeze reopened, with no review outstanding and none stale, is
 recorded without delegating. A block that does not count goes to the implementer, and the loop
 carries on.

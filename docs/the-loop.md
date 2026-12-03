@@ -615,6 +615,12 @@ code_review no agent judges such a decline afterwards, so you read each one in
 `sdlc log`, `sdlc status`, `sdlc trace` and the story's HARDENING.md.
 [Maturity](#maturity) says more.
 
+A round of review goes back as one piece of rework. Once every reviewer of the
+round, an arbiter too, has recorded, the loop sends all their findings and
+nits to the implementer in one brief, and asks no reviewer to look again until
+that rework is done. Each reviewer then reads only what changed since its last
+review and how each of its findings was closed.
+
 A failed gate is recorded as failed, with a note that says why. Recording a
 gate again, as passed or as failed, reopens every gate after it. Each has to be
 passed again, because a new plan cannot inherit the design review of the old
@@ -652,8 +658,9 @@ When a reviewer's block reaches its limit, the gate goes to an **arbiter**.
 The arbiter is a fresh agent of the reviewer's own kind, which has seen none
 of the argument, and it is asked for one step higher than the reviewer was:
 the next effort in your list, or the next model where the effort is already
-the highest. It is given the findings still open, how each was closed, and
-the reviewer's reviews. It rules on each finding, fixed or declined with a
+the highest. It is given the findings still open, how each was closed, the
+reviewer's reviews and the reviewer's `## Approach` section, all as data. It
+rules on each finding, fixed or declined with a
 reason, and each ruling is recorded as one of the loop's
 [decisions](#two-kinds-of-decision), for you to read afterwards.
 
@@ -749,6 +756,23 @@ Referring a finding is not escalating. The story carries on, and you read the
 finding when the story ends. `sdlc` refuses to refer a finding about a file the
 story itself changes.
 
+A reviewer raises a defect as a **class**: one finding that names the pattern
+and every place in the story's change where it occurs, so that one rework fixes
+all of them. Another instance it finds in a later round is given in a new
+finding whose text names the first one's number, which `sdlc` counts as a
+repeat, and not as a new defect. In its first review of a gate it also names
+every defect it sees in a file the story changes that was already there at the
+commit the story was cut from, marked `pre-existing` straight after the
+importance, so that none arrives in a later round. A text that only starts with
+the word is read as the mark, so the reviewer rewords it.
+
+The mark lifts nothing. A pre-existing finding in a file the story changes is
+fixed or declined like any other, and no gate reads the mark. The commands that
+list findings show it: `sdlc review list`, `sdlc finding list`, `sdlc status`
+and `sdlc log`. [`sdlc trace`](commands.md#sdlc-trace) counts it, with how many
+of each round's findings were new or repeated. An older `sdlc` that saves the
+record drops the mark, which takes it out of those lists and changes the count.
+
 The findings and how each was closed make up the story's **ledger**. While the
 story is under way, `sdlc status` in its worktree lists the findings still
 open, and those declined or referred. Once it has landed, `sdlc log` keeps
@@ -773,11 +797,18 @@ judges both when it looks again, and so does the verifier.
 Every reviewer reads one file before anything else: `REVIEW.md` at the root of
 your repository, which `sdlc init` wrote for you. It says what counts as
 important, what is only a nit, how many nits a review may report, and what is
-not worth reviewing at all.
+not worth reviewing at all. A reviewer reports at most five nits, or the
+policy's cap where that is lower, most useful first, and gives the rest as a
+count.
 
 The policy keeps a round of rework for things that matter. A block has to name
 at least one important finding, and a review that found only nits is an
-approval with the nits listed.
+approval with the nits listed. A reviewer that blocks a gate for the second
+time in a story ends its review with a section `## Approach`, which says
+whether the plan's approach is what keeps causing its findings and, if so,
+what it would do instead; at Gate 3, before there is a plan, the test plan's,
+and at Gate 1 the story's. The implementer gets it with the findings at Gate 4,
+and an arbiter gets it too.
 
 The policy is yours. No agent may write it, and no story can land a change to
 it. To change it, edit it in your project and commit it to trunk between

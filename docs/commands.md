@@ -1190,11 +1190,39 @@ reviews, by gate:
   design_review: 2 rounds, 1 block
   verifier_review: 1 round, 0 blocks
   code_review: 1 round, 0 blocks
+important findings, by reviewer and round:
+  architect at design_review approved in 2 rounds (round 1: 1 new, 1 pre-existing; round 2: none)
+  security at design_review approved in 1 round (round 1: none)
+  human-advocate at design_review approved in 1 round (round 1: none)
+  verifier at verifier_review approved in 1 round (round 1: none)
+  code-reviewer at code_review approved in 1 round (round 1: none)
+  security at code_review approved in 1 round (round 1: none)
 
   maturity  production
   frozen test rows  1  (test files new or changed at the first freeze)
   findings declined for maturity  0
 ```
+
+**How each reviewer's rounds went.** Under `important findings, by reviewer
+and round` is a line for each reviewer at each gate it reviewed, an arbiter or
+an instance under its own name. It says `approved in` and the number of rounds
+where the reviewer's latest review is not a block, and `not approved after`
+where it is. A note is not a block, so an advisory reviewer that only notes
+reads as approved. Then, round by round, it sorts the important findings the
+reviewer listed; nits are not counted:
+
+| It reads | What it means |
+| --- | --- |
+| `new` | raised for the first time |
+| `repeated` | one the same reviewer raised in an earlier round at that gate, on the same path with the same text, or naming it by its number; the rule that tells a block that converges from one that does not |
+| `pre-existing` | marked [`pre-existing`](#sdlc-review-add-gate-role-verdict) by the reviewer, as there before the story, and not repeated |
+| `not listed` | counted with `--important`, where the review listed no finding |
+| `none` | nothing counted that round |
+
+The figures are worked out as the command reads the record, and written
+nowhere. A record an older `sdlc` saved has lost the mark, so its marked
+findings count as new or repeated here, and the commands that list findings no
+longer show it.
 
 **What else it tells you.** The last lines are the story's
 [maturity](the-loop.md#maturity), the test files new or changed since the
@@ -1265,6 +1293,7 @@ time in seconds, and `null` for a figure that was not recorded:
 | refusals | `refusals`, each with `rule`, `agent_type`, `code` and `count` |
 | the change at the commit gate | `diff`: `files`, `added`, `removed`, `test_files`, `test_added` and `test_removed` |
 | reviews | `reviews`, each with `gate`, `rounds` and `blocks` |
+| important findings, by reviewer and round | `reviewers`, each with `gate`, `role`, `rounds`, `approved` and `by_round`, a round each with `round`, `new`, `repeated`, `pre_existing` and `not_listed`; an empty array where there is no review |
 | maturity | `maturity`, `frozen_test_rows` (`null` where it was not recorded) and `maturity_declines`, the count; the same on each row of `--all` |
 | earlier records | `earlier`, one item for each record `sdlc promote` kept, lowest level first, each with `maturity`, `frozen_test_rows`, `maturity_declines`, `total` and `spent_usd`; on the story's row of `--all` too. Absent where there is none. |
 
@@ -1277,19 +1306,24 @@ Every story that has a record, one row each, with the median of each column
 under them. A second line under each row gives what the gates recorded: the
 escalations, the decisions recorded with [`sdlc decide`](#sdlc-decide-id),
 the freezes lifted, the review rounds, and whether a gate failed after the
-commit gate had passed.
+commit gate had passed. A third gives each reviewer's rounds as
+[`sdlc trace <ID>`](#sdlc-trace) does, one after another, or `none`.
 
 ```console
 $ sdlc trace --all
 story      start                     end                       wall         agents       waiting on a person  design review to end  tokens         largest context  test time    refusals     diff files   diff lines   first pass
 AUTH-1     2026-11-17T09:00:00.000Z  2026-11-17T14:30:00.000Z  5h30m        not recorded 0s                   3h50m                 not recorded   not recorded     not recorded not recorded not recorded not recorded no
            escalations: none; decisions: 0; unfreezes: 0; review rounds: code_review 1; a gate failed after the commit gate: no
+           reviewers: code-reviewer at code_review approved in 1 round (round 1: none)
 AUTH-2     2026-11-19T13:10:00.000Z  2026-11-19T16:50:00.000Z  3h40m        40m          0s                   2h00m                 360000         70200            12s          0            3            65           yes
            escalations: none; decisions: 0; unfreezes: 0; review rounds: none; a gate failed after the commit gate: no
+           reviewers: none
 AUTH-3     2026-11-23T09:20:00.000Z  2026-11-23T13:45:00.000Z  4h25m        2h52m        42m                  2h32m                 2771640        88600            42.7s        1            4            103          yes
            escalations: pre_commit_approval 1; decisions: 0; unfreezes: 0; review rounds: design_review 2, verifier_review 1, code_review 1; a gate failed after the commit gate: no
+           reviewers: architect at design_review approved in 2 rounds (round 1: 1 new, 1 pre-existing; round 2: none); security at design_review approved in 1 round (round 1: none); human-advocate at design_review approved in 1 round (round 1: none); verifier at verifier_review approved in 1 round (round 1: none); code-reviewer at code_review approved in 1 round (round 1: none); security at code_review approved in 1 round (round 1: none)
 AUTH-4     2026-11-24T10:05:00.000Z  in progress               40m          0s           0s                   not yet               30100          29500            0s           0            not recorded not recorded not yet
            escalations: none; decisions: 0; unfreezes: 0; review rounds: none; a gate failed after the commit gate: no
+           reviewers: none
 median                                                         4h25m        1h46m        0s                   2h32m                 1565820        79400            27.35s       0            4            84
 first-pass success, of the stories that ended: 67%
 a story still in progress is left out of the medians; not recorded is a figure its story did not record
@@ -1302,7 +1336,7 @@ until it ends or has one of those on its record.
 
 With `--json`, each row in `stories` has `story`, `start`, `end`, `wall`,
 `agents`, `person`, `escalations`, `decisions`, `unfreezes`, `review_rounds`,
-`first_pass`,
+`reviewers`, as `sdlc trace <ID> --json` has it, `first_pass`,
 `design_to_end`, `failed_after_commit`, `tokens`, `peak_context`, `test_time`,
 `refusals`, `diff_files` and `diff_lines`. After them come `medians` and
 `first_pass_share`.
@@ -2198,9 +2232,19 @@ reviewer's place, and names the arbiter:
   design_review   architect       blocking  approve (by architect-arbiter, round 1)
 ```
 
+**Findings marked pre-existing.** A reviewer that marked findings
+[`pre-existing`](#sdlc-review-add-gate-role-verdict), as there before the
+story, has their numbers at the end of its row, from every round at that gate.
+The text of a finding is not shown here; `sdlc finding list` shows it:
+
+```text
+  design_review   architect       blocking  block (round 1); pre-existing: F-2
+```
+
 With `--json`, `policy` is the path of the review policy, empty where there is
 none, and each entry in `reviews` has `gate`, `role`, `blocking`, `verdict` and
-`round`. It has `left_out` and `reason` for a reviewer the staffing leaves out,
+`round`, and `pre_existing`, the numbers of the findings marked so, where there
+are any. It has `left_out` and `reason` for a reviewer the staffing leaves out,
 `brought_back_by` for one a changed path brought back to the code review,
 `reviewed_subject`, the plan's hash, for a stale design review, `gone_to` for
 a gate that waits for an arbiter, and `reviewed_by` where the review is the
@@ -2258,6 +2302,23 @@ from the repository's root where it is about one file, then a colon, a space
 and the text. A line number after the path is fine. Put a value that holds
 backticks, `$` or `"` in single quotes, because the shell expands them in
 double quotes before `sdlc` reads it.
+
+A defect that was already there at the commit the story was cut from is marked
+`pre-existing`, straight after the importance:
+`--finding "important pre-existing internal/session.go: the error is swallowed"`,
+or with no path, `--finding "nit pre-existing: the names are long"`. A colon
+straight after the mark is taken off with it, so
+`--finding "important pre-existing: internal/session.go: the error is swallowed"`
+keeps its path too. The mark is kept apart from the text. `sdlc review list`, `sdlc finding list`,
+`sdlc status` and `sdlc log` show it, [`sdlc trace`](#sdlc-trace) counts it,
+and no gate reads it. It lifts nothing: a pre-existing finding in
+a file the story changes is still fixed in the story, or declined with a reason,
+as the [scout rule](the-loop.md#the-scout-rule) asks. A text whose first word
+is `pre-existing` is read as the mark, so reword one that only starts with the
+word. The mark in another spelling, such as `Pre-existing`, `pre_existing`,
+`preexisting`, with a Unicode dash, a minus sign or a combining accent, or with
+punctuation after it other than a colon, is refused and records nothing
+([SDLC-E0034](troubleshooting.md#sdlc-e0034)), and so is the mark given twice.
 
 Findings are numbered F-1, F-2 and so on for each gate and reviewer, across
 every round. At `design_review` and `code_review` the findings listed have to
@@ -2365,15 +2426,18 @@ sdlc finding list --gate GATE --role ROLE [flags]
 $ sdlc finding list --gate design_review --role architect
   finding    design_review architect F-1 fixed, important, internal/session.go: the expiry is read in local time
   finding    design_review architect F-2 declined, nit: the plan: step 2 is vague; reason: step 2 names the function
+  finding    design_review architect F-3 open, important, pre-existing, internal/store.go: the error is swallowed
 $ sdlc finding list --gate design_review --role red-team
 AUTH-3  design_review red-team has listed no finding
 ```
 
 The findings of every round are listed, in the order they were recorded. A line
 holds a finding's latest closing: its reason, and `(closed 2 times)` or more
-where it was closed again. With `--json` you get `ok`, `story`, `gate`, `role`
-and `findings`, each as `sdlc status --json` has it, with every closing under
-`closings`; `findings` is an empty array where there is none.
+where it was closed again. A finding its reviewer marked as there before the
+story reads `pre-existing` after its importance. With `--json` you get `ok`,
+`story`, `gate`, `role` and `findings`, each as `sdlc status --json` has it,
+with every closing under `closings` and `pre_existing` true on a marked one;
+`findings` is an empty array where there is none.
 
 A reviewer the team has since disabled, or the staffing leaves out, can still be
 read. So can any instance number, whether or not the team seats it, because the

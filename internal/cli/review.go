@@ -98,6 +98,9 @@ type reviewInfo struct {
 	// review still stands, from its limit-th block to the arbiter's first
 	// review: the row showed only the refused reviewer's block (verifier F-9).
 	GoneTo string `json:"gone_to,omitempty"`
+	// PreExisting is the ids of the reviewer's findings at the gate, every
+	// round's, that it marked as there before the story (US-135 AC-2).
+	PreExisting []string `json:"pre_existing,omitempty"`
 }
 
 func newReviewCmd() *cobra.Command {
@@ -138,6 +141,10 @@ func newReviewAddCmd() *cobra.Command {
 			"place, in the same form: it only marks the finding, and a person lifts the\n" +
 			"freeze. A path with a space in it is read as text. Keep $, backticks and\n" +
 			"double quotes out of a finding and a note: the shell expands them.\n\n" +
+			"A defect already there at the commit the story was cut from is marked with\n" +
+			"pre-existing straight after the importance, with or without a colon after\n" +
+			"it. review list, finding list, status and log show the mark, trace counts\n" +
+			"it, and it lifts nothing.\n\n" +
 			"The document comes from standard input, or from --file.",
 		Example: "  sdlc review add design_review architect block --important 1 \\\n" +
 			"      --finding \"important the plan: AC-3 has no step\" < review.md\n" +
@@ -159,7 +166,7 @@ func newReviewAddCmd() *cobra.Command {
 	// An array, not a slice: a slice flag splits its value at commas, and a
 	// finding's text has them.
 	cmd.Flags().StringArrayVar(&findings, flagFinding, nil,
-		`one finding, as "<important|nit> [path]: <text>"; once for each finding the review counts, and left out at 0`)
+		`one finding, as "<important|nit> [pre-existing] [path]: <text>"; once for each finding the review counts, and left out at 0`)
 	cmd.Flags().StringArrayVar(&testChanges, flagNeedsTestChange, nil,
 		`one finding only a change to a frozen test fixes, in the form --finding takes; counted with the others`)
 	return cmd
@@ -702,8 +709,12 @@ func runReviewList(cmd *cobra.Command, storyID, gateName string) error {
 	w := cmd.OutOrStdout()
 	fmt.Fprintln(w, describePolicyFile(s.Config(), policyFile))
 	for _, i := range infos {
-		fmt.Fprintf(w, "  %-15s %-15s %-9s %s\n", i.Gate, i.Role,
-			describeReviewPower(i), describeReviewState(i))
+		state := describeReviewState(i)
+		if len(i.PreExisting) > 0 {
+			// The ids alone: a finding's text is the reviewer's, and finding list shows it.
+			state += "; pre-existing: " + oneLine(strings.Join(i.PreExisting, ", "))
+		}
+		fmt.Fprintf(w, "  %-15s %-15s %-9s %s\n", i.Gate, i.Role, describeReviewPower(i), state)
 	}
 	return nil
 }
@@ -772,6 +783,7 @@ func describeReviewer(ctx context.Context, rd *reading, record *model.Record, id
 		Gate: string(r.Gate), Role: r.Role,
 		Blocking:       r.Blocks(policy),
 		BlocksOnBreach: !r.Blocks(policy) && r.OnBreach(policy),
+		PreExisting:    preExistingOf(record, r.Gate, r.Role),
 	}
 	if latest, ok := record.StandingReview(r.Gate, r.Role); ok {
 		// Asked only where there is a review to compare it with: the tests
@@ -800,6 +812,23 @@ func describeReviewer(ctx context.Context, rd *reading, record *model.Record, id
 		info.Reason = row.Reason
 	}
 	return info, nil
+}
+
+// preExistingOf is the ids of a reviewer's findings at a gate, in every round,
+// that it marked pre-existing.
+func preExistingOf(record *model.Record, gate model.Gate, role string) []string {
+	var ids []string
+	for _, rev := range record.Reviews {
+		if rev.Gate != gate || rev.Role != role {
+			continue
+		}
+		for _, f := range rev.Findings {
+			if f.PreExisting {
+				ids = append(ids, f.ID)
+			}
+		}
+	}
+	return ids
 }
 
 func describeReviewPower(i reviewInfo) string {
