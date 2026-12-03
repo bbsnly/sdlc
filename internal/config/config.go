@@ -381,6 +381,8 @@ func Default() Config {
 		Freeze:     Freeze{AllowNewTestFiles: false, MaxCorrections: new(defaultCorrections)},
 		HumanGates: HumanGates{PreCommitPauseTiers: []string{"high"}, PreCommitPausePaths: []string{}},
 		Budget:     Budget{PerStoryUSD: 60, AlertFractions: []float64{0.5, 0.8, 1.0}},
+		// What the default efforts give. A load does not start from it (decode).
+		Team: Team{EffortCeiling: new(DefaultEffortCeiling)},
 		// A project that sets nothing is nudged: two stories are the least a
 		// pattern can stand on, and three keeps the line from nagging after each.
 		Consolidate: Consolidate{NudgeAfter: 3},

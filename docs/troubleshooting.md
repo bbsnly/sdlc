@@ -15,7 +15,7 @@
   - [Landing a finished story](#landing-a-finished-story)
   - [Your settings](#your-settings)
   - [Nothing is being refused](#nothing-is-being-refused)
-- [Error codes](#error-codes): `SDLC-E0001` to `SDLC-E0097`, in order
+- [Error codes](#error-codes): `SDLC-E0001` to `SDLC-E0099`, in order
 - [Warnings the hook prints](#warnings-the-hook-prints)
 - [Where to go next](#where-to-go-next)
 
@@ -221,6 +221,7 @@ its worktree.
 | A setting holds a value `sdlc` cannot use | Change each setting the message names. | [SDLC-E0045](#sdlc-e0045) |
 | The file still has a `staffing` section | Move each setting to its key under `team`. | [SDLC-E0087](#sdlc-e0087) |
 | The `team` section cannot be used | Correct each problem the message lists. | [SDLC-E0088](#sdlc-e0088) |
+| An agent `cannot go from` one staffing `to` another, or `cannot be brought back` at one | Usually nothing: the project manager takes the one step the message names. | [SDLC-E0099](#sdlc-e0099) |
 | The backlog cannot be read | Correct the story the message names. | [SDLC-E0008](#sdlc-e0008) |
 
 ### Nothing is being refused
@@ -864,7 +865,9 @@ The message says which of six reasons it is:
 - **The agent is turned off**, in `team.agents.<agent>.enabled`. Its review is
   not waited for. Turn it back on in `.sdlc/config.json`, on trunk.
 - **The staffing left it out of this story.** The project manager brings it
-  back with `sdlc staffing amend <agent> --needed --reason "<why>"`.
+  back with
+  `sdlc staffing amend <agent> --needed --model <model> --effort <effort> --reason "<why>"`,
+  judged against what it was last asked for where an amendment left it out.
 - **The name is past the agent's `instances`.** A second reviewer of a role is
   named with a number, as in `security-2`, and `team.agents.<agent>.instances`
   says how many there are. Use a name within it, or raise the number.
@@ -2031,7 +2034,7 @@ The message says which part was missing.
 
 **What to do.** Usually nothing: the project manager gives the whole staffing
 again. A staffing that is already recorded is changed one agent at a time, with
-`sdlc staffing amend <agent> --reason "<why>"`.
+`sdlc staffing amend <agent> --model <model> --effort <effort> --reason "<why>"`.
 
 **Read more.** [`sdlc staffing`](commands.md#sdlc-staffing).
 
@@ -2876,6 +2879,39 @@ after the stop died. On Windows, the commands end with the stop.
 **Read more.**
 [Landing a story from its worktree](commands.md#landing-a-story-from-its-worktree)
 and [At landing](configuration.md#at-landing).
+
+### SDLC-E0099
+
+**What happened.** `sdlc staffing amend` was asked to raise an agent by more
+than one step of the order at a time, or its effort past `team.effort_ceiling`.
+Nothing was recorded.
+
+**Why.** When an agent's work falls short, the project manager raises it one
+step at a time, and names the step as the first word of the reason. The steps
+are `check`, which gives the agent a check it lacked and leaves its model and
+effort as they are; `effort`, one step up `team.efforts`, no higher than
+`team.effort_ceiling`; and `model`, one step up `team.models`, with the effort
+one step lower where the agent's `lowest` allows. Moving the model up and
+raising the effort at once, or moving either by two steps, skips one. The
+binary does not check that `check` or `effort` was tried before `model`: which
+step applies is the project manager's call. An agent
+an amendment left out is judged, when it is brought back, against what it was
+last asked for. A lowering is not limited.
+
+**What to do.** Usually nothing: the project manager amends again with the one
+step the message names, which spells the whole command. Where you raised the
+agent's `lowest` above what it is asked for, the message first takes it up to
+that `lowest`, which the order does not judge. Where no raise is left,
+because the agent is at the top of `team.models` at the ceiling or a person
+pinned what would move, the message says so, and a check or a lowering is still
+taken. Only you raise the agent further: type `/sdlc:assign` in Claude Code, or
+run `sdlc staffing assign` in your own terminal, which the order does not
+limit. To raise the ceiling for every story, change `team.effort_ceiling` in
+`.sdlc/config.json`, in your project on trunk.
+
+**Read more.**
+[Models, efforts and floors](configuration.md#models-efforts-and-floors) and
+[`sdlc staffing amend`](commands.md#sdlc-staffing-amend-agent).
 
 ## Warnings the hook prints
 

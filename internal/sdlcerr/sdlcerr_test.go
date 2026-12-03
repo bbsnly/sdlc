@@ -402,6 +402,12 @@ func TestEveryCodeKeepsTheNumberItWasReleasedWith(t *testing.T) {
 	// TestAC3TheInterruptedCodeIsDocumentedAndItsFixSaysToStopAgain says what
 	// it is for.
 	released = append(released, pin{registered("SDLC-E0098"), "SDLC-E0098"})
+	// US-141 AC-3: `sdlc staffing amend` refused a re-staffing that skips a
+	// step of the order, the next after SDLC-E0098. Pinned outright and found
+	// by number, as SDLC-E0098 is: the row fails by rendering as nothing until
+	// it is registered. TestUS141AC3TheLadderCodeIsDocumentedAndItsFixSaysTheOrder
+	// says what it is for.
+	released = append(released, pin{registered("SDLC-E0099"), "SDLC-E0099"})
 	for _, r := range released {
 		if got := r.code.String(); got != r.id {
 			t.Errorf("%s now renders as %s: a released code was renumbered", r.id, got)

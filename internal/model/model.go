@@ -1257,6 +1257,18 @@ type Amendment struct {
 	Change string `json:"change"`
 	Reason string `json:"reason"`
 	By     string `json:"by"`
+	// Step is the step of the order a project manager's amendment took (check,
+	// effort, model, or lower for one that only lowers), worked out from what
+	// changed and not read from the reason. It is empty for an agent left out
+	// or brought in, for a person's assign, and on an amendment recorded
+	// before the order (US-141 D-1, D-3, D-10).
+	Step string `json:"step,omitempty"`
+	// HadModel and HadEffort are what an agent left out by an amendment was
+	// asked for, which bringing it back is judged against (US-141 D-5). They
+	// are the tool's to write: kept on the row, a staffing document could
+	// plant them.
+	HadModel  string `json:"had_model,omitempty"`
+	HadEffort string `json:"had_effort,omitempty"`
 }
 
 // The events a staffing leaves in the record's history. An sdlc from before

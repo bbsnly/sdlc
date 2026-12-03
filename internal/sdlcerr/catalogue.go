@@ -338,6 +338,12 @@ var (
 	// (US-157 AC-3).
 	LandingInterrupted = register("SDLC-E0098",
 		`run "sdlc stop" in .sdlc/worktrees/<ID> again: a configured command that passed on the same tree is not run again. The stop was interrupted while it ran the configured commands, so nothing failed and nothing landed. An assistant counts this among its three stops, and once the third has not landed, hands the story to a person with "sdlc escalate" and stops`)
+
+	// StaffingStepSkipped is a re-staffing that skips a step of the order
+	// (US-141 AC-3). The fix each refusal sets names the one step it would
+	// take; this one is for a reader who arrives from the code alone.
+	StaffingStepSkipped = register("SDLC-E0099",
+		`an amendment raises an agent one step of the order at a time: its effort one step up "team.efforts", no higher than "team.effort_ceiling"; at the ceiling, its model one step up "team.models", with its effort one lower where the agent's "lowest" allows; never both at once. A check, a lowering and leaving an agent out are not limited, and an agent brought back is judged against what it last had. Amend again with the one step the message names; where no raise is left, a person raises the agent with "/sdlc:assign", or "sdlc staffing assign" in their own terminal`)
 )
 
 // entry is one row of the catalogue.

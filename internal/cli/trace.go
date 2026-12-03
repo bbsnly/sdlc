@@ -884,7 +884,10 @@ type allTraceRow struct {
 	Escalations map[string]int `json:"escalations"`
 	// Decisions is how many implementation decisions the loop recorded with
 	// `sdlc decide` (US-131 AC-9).
-	Decisions    int            `json:"decisions"`
+	Decisions int `json:"decisions"`
+	// Restaffings is how many of each step of the order the project manager's
+	// amendments took (US-141 AC-5).
+	Restaffings  map[string]int `json:"restaffings"`
 	Unfreezes    int            `json:"unfreezes"`
 	ReviewRounds map[string]int `json:"review_rounds"`
 	// Reviewers is the story's figures for each reviewer at each gate, as
@@ -966,7 +969,8 @@ func allRowOf(cmd *cobra.Command, s *store.Store, id string) (allTraceRow, bool,
 	lines, _ := measuredLines(reading.Records)
 	row := allTraceRow{
 		Story: id, Start: trace.Stamp(rp.whole.from), Wall: st.Total.Wall, Agents: st.Total.Agents, Person: st.Total.Person,
-		Escalations: map[string]int{}, ReviewRounds: map[string]int{}, Reviewers: st.Reviewers, FirstPass: firstPass(record, rp.ended),
+		Escalations: map[string]int{}, Restaffings: restaffingsOf(record), ReviewRounds: map[string]int{}, Reviewers: st.Reviewers,
+		FirstPass:         firstPass(record, rp.ended),
 		FailedAfterCommit: failedAfterCommit(rp), SkippedLines: st.SkippedLines, Truncated: st.Truncated,
 		maturityFigures: st.maturityFigures, Earlier: earlierOf(cmd, id, kept, latest),
 	}
@@ -993,6 +997,21 @@ func allRowOf(cmd *cobra.Command, s *store.Store, id string) (allTraceRow, bool,
 		addTracedColumns(&row, lines, st)
 	}
 	return row, true, nil
+}
+
+// restaffingsOf counts the steps of the order the project manager's amendments
+// took. A lowering is no re-staffing, and an amendment recorded before the
+// order has no step and is not counted (US-141 D-10).
+func restaffingsOf(record *model.Record) map[string]int {
+	counts := map[string]int{}
+	if record.Staffing != nil {
+		for _, a := range record.Staffing.Amendments {
+			if slices.Contains(restaffingSteps, a.Step) {
+				counts[a.Step]++
+			}
+		}
+	}
+	return counts
 }
 
 func addTracedColumns(row *allTraceRow, lines []measured, st storyTrace) {
@@ -1147,9 +1166,10 @@ func writeAllTrace(w io.Writer, doc allTrace) error {
 			count(r.PeakContext), shown(r.TestTime), count(r.Refusals), count(r.DiffFiles), count(r.DiffLines), first)
 		// What the gate record counts goes on a line of its own under the row,
 		// without the story's id: a table twenty columns wide is not read.
-		p.linef("%-10s escalations: %s; decisions: %d; unfreezes: %d; review rounds: %s; a gate failed after the commit gate: %s", "",
-			namedCounts(r.Escalations, slices.Sorted(maps.Keys(r.Escalations))), r.Decisions, r.Unfreezes,
-			namedCounts(r.ReviewRounds, gates), yesNo(r.FailedAfterCommit))
+		p.linef("%-10s escalations: %s; decisions: %d; re-staffings: %s; unfreezes: %d; review rounds: %s; "+
+			"a gate failed after the commit gate: %s", "",
+			namedCounts(r.Escalations, slices.Sorted(maps.Keys(r.Escalations))), r.Decisions,
+			namedCounts(r.Restaffings, restaffingSteps), r.Unfreezes, namedCounts(r.ReviewRounds, gates), yesNo(r.FailedAfterCommit))
 		reviewers := make([]string, len(r.Reviewers))
 		for i, t := range r.Reviewers {
 			reviewers[i] = reviewerText(t)

@@ -15,7 +15,7 @@ Compaction keeps only the first part of a long runbook. If this runbook no longe
 "Rework, at any gate", do not work from memory: tell the person to type `/sdlc:next` again, which
 picks the story up where it is, and stop.
 
-All you know of the loop's state comes from the `sdlc` command, not the conversation.
+The loop's state comes from the `sdlc` command, not the conversation.
 Do not write to `.sdlc/state/` yourself.
 
 ## The story to work
@@ -43,7 +43,7 @@ Run `sdlc status --json`.
 - `SDLC-E0002`: the project is not set up. Tell the user, offer to run `sdlc init`, and stop until
   they answer.
 - `SDLC-E0001`: this is not a Git repository. Say so and stop.
-- Otherwise read `active` and `next_gate`, the first gate that has not passed. With a story
+- Otherwise read `active` and `next_gate`. With a story
   active, run `sdlc start --json` first: it makes this session the one the hook holds to the
   loop's rules. Check its `session` as Gate 1 says, and its `worktree`, then go straight to the
   section for `next_gate`; where `staffing` is `none`, first do Gate 1's staffing step.
@@ -97,7 +97,7 @@ Hand over a product decision, a refused correction, or a gate that keeps failing
 sdlc escalate <type> --message "<the question, and what you found>"
 ```
 
-Then stop, and tell the user what you asked. The story waits until a
+Then stop; tell the user what you asked. The story waits until a
 person answers with `sdlc approve <ID>` in their own terminal, in the story's worktree if it has
 one. Do not run `sdlc approve` yourself.
 
@@ -142,7 +142,7 @@ sdlc escalate spec_unclear --message "AC-2: what should a user see?"
 If `sdlc review list --gate dor --json` lists `human-advocate`, delegate to `sdlc:human-advocate`
 with the path in its `policy`, and read what it found before deciding.
 
-When the story is ready:
+If the story is ready:
 
 ```bash
 sdlc gate dor pass --note "<why it is ready, in one clause>"
@@ -154,7 +154,8 @@ status, the project manager is disabled: skip every step that names it. Before e
 delegation run `sdlc staffing show --gate <gate> --json --brief` and delegate only to its
 `at_gate`, each with the model and effort asked for, and one run per instance (`security-2`
 for `sdlc:security`), with that one name in its brief. When an agent's work falls short or the work
-changes, tell `sdlc:project-manager`; if its `details.cannot_staff` is set, escalate with it.
+changes, tell `sdlc:project-manager`; if its `details.cannot_staff` is set, escalate with it. Put
+the check a `check` amendment names (`sdlc staffing show`) in that agent's next brief.
 
 An agent `staffing show` lists in `by_hand` is disabled, and its work is a person's: delegate the
 rest of `at_gate`, then `sdlc escalate work_by_hand --message "<the gate, what it needs>"`, and
@@ -294,8 +295,8 @@ sdlc gate implementation pass --note "<n> files"
 names, then record the gate again. One that could not run records nothing; the same refusal twice
 goes to a person.
 
-If the gate finds the freeze broken, hand it to a person with
-`sdlc escalate freeze_broken --message "..."` rather than freezing again.
+If the gate finds the freeze broken, run `sdlc escalate freeze_broken --message "..."`; do
+not freeze again.
 
 ## Gate 6 — Independent verification
 

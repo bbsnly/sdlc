@@ -24,6 +24,11 @@ type Team struct {
 	Retries *int     `json:"retries,omitempty"`
 	Models  []string `json:"models,omitempty"`
 	Efforts []string `json:"efforts,omitempty"`
+	// EffortCeiling is the highest of Efforts the project manager raises an
+	// agent to before it moves the agent to the next model (US-141).
+	// Left out, it is DefaultEffortCeiling where Efforts lists it, and the top
+	// of Efforts where they do not (D-6).
+	EffortCeiling *string `json:"effort_ceiling,omitempty"`
 	// Agents is keyed by the name the plugin gives an agent, exactly.
 	Agents map[string]AgentEntry `json:"agents,omitempty"`
 	// repeated is each key given more than once under agents, which the decode
@@ -56,6 +61,11 @@ const (
 // The lists a staffing may ask from where the section sets none, lowest first.
 func defaultModels() []string  { return []string{"haiku", "sonnet", "opus"} }
 func defaultEfforts() []string { return []string{"low", "medium", "high", "xhigh", "max"} }
+
+// DefaultEffortCeiling is team.effort_ceiling where a file sets none and
+// team.efforts lists it (US-141 AC-2). Default gives it, and the staffing reads
+// it for a loaded team, so the two cannot drift apart.
+const DefaultEffortCeiling = "high"
 
 // The agent whose being disabled turns the staffing off.
 const projectManager = "project-manager"
@@ -370,6 +380,12 @@ func (t Team) check(p *problems) {
 	}
 	t.checkList(p, "team.models", t.Models)
 	t.checkList(p, "team.efforts", t.Efforts)
+	// Matched exactly, as a lowest is: only a name set is judged, so a file
+	// that leaves the key out is never refused for it (US-141 D-6).
+	if c := t.EffortCeiling; c != nil && !slices.Contains(t.EffortList(), *c) {
+		p.addTeam(fmt.Sprintf("team.effort_ceiling is %s, which team.efforts does not list: it lists %s",
+			quoted(*c), strings.Join(t.EffortList(), ", ")))
+	}
 	for _, agent := range t.repeated {
 		p.addTeam(fmt.Sprintf("team.agents has %s more than once; only the last entry would count, "+
 			"so keep one entry for it and put what the others say into it", quoted(agent)))
@@ -489,6 +505,10 @@ func checkBringBack(p *problems, agent, key string, paths []string) {
 // here, so neither reads the file differently from the other.
 func decode(raw []byte) (Config, error) {
 	cfg := Default()
+	// Left out, the ceiling follows team.efforts: high where they list it, and
+	// otherwise none (US-141 D-6). Started from Default's, a file listing no
+	// high and setting no ceiling was refused for a name it never wrote.
+	cfg.Team.EffortCeiling = nil
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return cfg, err
 	}

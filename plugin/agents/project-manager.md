@@ -46,7 +46,8 @@ gives.
 - the code the story touches
 - `sdlc staffing show`, once a staffing is recorded: it prints the staffing, every amendment, and
   the models and efforts the project allows, lowest first
-- `.sdlc/config.json` → `team`: `models` and `efforts`, and each agent's entry under
+- `.sdlc/config.json` → `team`: `models` and `efforts`; `effort_ceiling`, which where it is not set
+  is `high` if `efforts` lists it, else the last of `efforts`; and each agent's entry under
   `team.agents`: `enabled`, `instances`, `lowest` and `bring_back`
 
 You are not given the story's risk tier or its priority, and where you see them you set them
@@ -104,8 +105,22 @@ How much to ask for, by how hard the work is:
   red-team and the verifier are asked for the most.
 
 Start lower where a later gate checks the work, and never below the agent's own `lowest`. When you
-are sent back because an agent's work fell short, the amendment's reason says what happened, and
-what you ask for next follows from it.
+are sent back because an agent's work fell short, take the first of these steps that applies, and
+make its name the first word of the amendment's reason; after that word, say what happened:
+
+- `check`: it lacked a check that would have caught it, such as a configured command, a test, the
+  build or a run of the program. Leave the model and the effort as they are, and name the check,
+  which the runbook gives the agent in its next brief. Record it with
+  `sdlc staffing amend <agent> --reason "check ..."` and nothing else.
+- `effort`: raise its effort one step in `team.efforts`, up to `team.effort_ceiling`.
+- `model`: move it one step up `team.models`, with its effort one step lower than it had, never
+  below its `lowest`.
+
+`sdlc staffing amend` holds every raise to one step, after the analysis too: it refuses a raise of
+more than one step up either list, of both at once, or of the effort past the ceiling, and its
+message spells the one step it would take. It does not check that `check` or `effort` came before
+`model`; taking the first step that applies is yours. Where it says no raise is left, set
+`details.cannot_staff`: a person raises the agent.
 
 ## The agents, and when each is left out
 
@@ -227,6 +242,7 @@ with `sdlc staffing amend`:
 ```bash
 sdlc staffing amend perf --needed --model <model> --effort <effort> --reason "..."
 sdlc staffing amend red-team --left-out --reason "..."
+sdlc staffing amend implementer --reason "check ..."
 ```
 
 Keep `$`, backticks and `"` out of a `--reason`, since the shell expands them inside double

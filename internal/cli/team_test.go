@@ -1649,7 +1649,8 @@ func TestAC8TheProjectManagerStaffsEachCopyWithAModelAndEffortOfItsOwn(t *testin
 		stfSet(t, stfFull().with("security", func(a *stfAgent) { a.AskedModel = "opus" }).plus("security-2", "opus", "low"))
 		r = stfUnchanged(t, other, "", "staffing", "amend", "security-2", "--model", "haiku", "--reason", "cheaper")
 		stfRefused(t, r, stfCodeLimits, "security-2", "opus")
-		mustRun(t, "staffing", "amend", "security-2", "--effort", "max", "--reason", "harder")
+		// One effort step: US-141 refuses a raise that skips one.
+		mustRun(t, "staffing", "amend", "security-2", "--effort", "medium", "--reason", "harder")
 		// The verifier's copy is never left out.
 		verifier := teamAtAnalysis(t, teamOf(agentEntries{"verifier": {"instances": 2}}))
 		r = stfUnchanged(t, verifier, stfFull().plus("verifier-2", "opus", "high").leaving("verifier-2").text(t), "staffing", "set")

@@ -401,6 +401,7 @@ three keys any agent's entry may hold, `max_rounds`, `lowest` and
     "retries": 2,                            // 0 to 20: runs of an agent that may fail at a gate before the story is handed to you
     "models": ["haiku", "sonnet", "opus"],   // the models a staffing may ask for, lowest first
     "efforts": ["low", "medium", "high", "xhigh", "max"], // the efforts a staffing may ask for, lowest first
+    "effort_ceiling": "high",                // the highest effort the project manager raises an agent to before it moves the agent to the next model
     "agents": {
       // enabled: true or false; false: the agent is not run, and a worker's gate, or the
       //   verifier's or the code reviewer's review, is yours to do by hand
@@ -1275,6 +1276,7 @@ and effort each is asked for, and records that as the story's staffing.
 | `retries` | `2` | how many times a run of one agent may fail at a gate, reported with [`sdlc team failure`](commands.md#sdlc-team-failure-agent), before the story is handed to you. From `0`, which hands it over at the first failure, to `20` |
 | `models` | `["haiku", "sonnet", "opus"]` | the model names a staffing may ask for, **lowest first** |
 | `efforts` | `["low", "medium", "high", "xhigh", "max"]` | the effort names a staffing may ask for, **lowest first** |
+| `effort_ceiling` | `high`, or the last of `efforts` where it lists no `high` | the highest effort the project manager raises an agent to before it moves the agent one step up `models`. It names one of `efforts` exactly. See [Models, efforts and floors](#models-efforts-and-floors) |
 | `agents` | every agent on | one entry for each agent, under the name the plugin gives it. An agent with no entry keeps every default |
 
 Let's take a look at a team that lets the red team stop a gate, asks for two
@@ -1390,6 +1392,22 @@ from `efforts`, or both, and the project manager may not ask for less:
 
 An agent with no `lowest` may be asked for from the first name in each list.
 Every instance has its role's floor.
+
+**A re-staffing takes one step at a time.** When an agent's work falls short,
+the project manager takes the first step of this order that applies, and names
+it as the first word of the amendment's reason: `check`, which gives the agent
+a check it lacked and leaves its model and effort as they are; `effort`, one
+step up `efforts`, no higher than `effort_ceiling`; then `model`, one step up
+`models`, with the effort one step lower where the agent's `lowest` allows.
+`sdlc staffing amend` refuses, with
+[SDLC-E0099](troubleshooting.md#sdlc-e0099), a raise of more than one step up
+either list, of both at once, or of the effort past the ceiling, and its
+message names the step it would take. It does not check that `check` or
+`effort` was tried before `model`: which step applies is the project
+manager's call. A name that a list no longer holds, after you edit it
+mid-story, is not judged, and an agent below a `lowest` you raised mid-story is
+judged from that `lowest`. A lowering is not limited, and neither is what you assign with
+`/sdlc:assign`, or `sdlc staffing assign` in your own terminal.
 
 ### Bringing a reviewer back
 

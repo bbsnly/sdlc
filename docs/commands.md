@@ -943,9 +943,9 @@ $ sdlc log
   declined   for maturity: design_review perf F-2 internal/session/store.go: the expiry check reads the clock on every request
   escalated  pre_commit_approval: the migration has no down step (answered)
   staffing   project-manager: asked for sonnet at medium -- "the staffing is looked at again after the analysis"; "a short story to read"
-  staffing   researcher: asked for opus at medium -- "every story is analysed"; "its first pass missed the callers"
+  staffing   researcher: asked for opus at medium -- "every story is analysed"; "model its first pass at the ceiling still missed the callers"
   staffing   sdet: asked for sonnet at medium -- "every story has frozen tests"; "two criteria, one handler"
-  staffing   implementer: asked for sonnet at medium -- "every story is implemented"; "a small change in one package"
+  staffing   implementer: asked for sonnet at medium -- "every story is implemented"; "check run the configured tests before handing back"
   staffing   verifier: asked for opus at high -- "every story is verified"; "the criteria turn on an ordering that is easy to misread"
   staffing   bookkeeper: asked for haiku at low -- "every story has a retro"; "a short retro"
   staffing   architect: asked for sonnet at medium -- "the plan touches the session middleware"; "one boundary to check"
@@ -956,11 +956,13 @@ $ sdlc log
   staffing   code-reviewer: asked for sonnet at medium -- "every story's diff is reviewed"; "a small diff"
   staffing   test-reviewer: asked for sonnet at medium -- "the tests are read before they are frozen"; "one test file"
   staffing   amended 2026-11-24T09:47:21Z  perf: needed -> left out -- "nothing here is on a hot path" (staffing amend)
-  staffing   amended 2026-11-24T09:47:21Z  researcher: sonnet at medium -> opus at medium -- "its first pass missed the callers" (staffing amend)
+  staffing   amended 2026-11-24T09:47:21Z  implementer: check, sonnet at medium -> sonnet at medium -- "check run the configured tests before handing back" (staffing amend)
+  staffing   amended 2026-11-24T09:47:21Z  researcher: model, sonnet at high -> opus at medium -- "model its first pass at the ceiling still missed the callers" (staffing amend)
   staffing   amended 2026-11-24T09:47:21Z  security: sonnet at high -> opus at high -- "this one touches the installer" (person)
   staffing   2026-11-24T09:47:21Z  staffing_set: 13 agents needed, 0 left out; staffing changes on the record before this: 0
   staffing   2026-11-24T09:47:21Z  staffing_amend: perf: needed -> left out
-  staffing   2026-11-24T09:47:21Z  staffing_amend: researcher: sonnet at medium -> opus at medium
+  staffing   2026-11-24T09:47:21Z  staffing_amend: implementer: check, sonnet at medium -> sonnet at medium
+  staffing   2026-11-24T09:47:21Z  staffing_amend: researcher: model, sonnet at high -> opus at medium
   staffing   2026-11-24T09:47:21Z  staffing_assign: security: sonnet at high -> opus at high
   spent      $32.84
 ```
@@ -1305,24 +1307,29 @@ shows when the report is worth reading.
 Every story that has a record, one row each, with the median of each column
 under them. A second line under each row gives what the gates recorded: the
 escalations, the decisions recorded with [`sdlc decide`](#sdlc-decide-id),
-the freezes lifted, the review rounds, and whether a gate failed after the
-commit gate had passed. A third gives each reviewer's rounds as
+the re-staffings, by the step of the order each took, the freezes lifted, the
+review rounds, and whether a gate failed after the commit gate had passed. A
+re-staffing is a `check`, `effort` or `model` step that
+[`sdlc staffing amend`](#sdlc-staffing-amend-agent) took for an agent the story
+needed: a lowering, leaving an agent out, bringing one back and a person's
+assign are not counted, and neither is an amendment recorded before the order
+had steps. A third gives each reviewer's rounds as
 [`sdlc trace <ID>`](#sdlc-trace) does, one after another, or `none`.
 
 ```console
 $ sdlc trace --all
 story      start                     end                       wall         agents       waiting on a person  design review to end  tokens         largest context  test time    refusals     diff files   diff lines   first pass
 AUTH-1     2026-11-17T09:00:00.000Z  2026-11-17T14:30:00.000Z  5h30m        not recorded 0s                   3h50m                 not recorded   not recorded     not recorded not recorded not recorded not recorded no
-           escalations: none; decisions: 0; unfreezes: 0; review rounds: code_review 1; a gate failed after the commit gate: no
+           escalations: none; decisions: 0; re-staffings: none; unfreezes: 0; review rounds: code_review 1; a gate failed after the commit gate: no
            reviewers: code-reviewer at code_review approved in 1 round (round 1: none)
 AUTH-2     2026-11-19T13:10:00.000Z  2026-11-19T16:50:00.000Z  3h40m        40m          0s                   2h00m                 360000         70200            12s          0            3            65           yes
-           escalations: none; decisions: 0; unfreezes: 0; review rounds: none; a gate failed after the commit gate: no
+           escalations: none; decisions: 0; re-staffings: none; unfreezes: 0; review rounds: none; a gate failed after the commit gate: no
            reviewers: none
 AUTH-3     2026-11-23T09:20:00.000Z  2026-11-23T13:45:00.000Z  4h25m        2h52m        42m                  2h32m                 2771640        88600            42.7s        1            4            103          yes
-           escalations: pre_commit_approval 1; decisions: 0; unfreezes: 0; review rounds: design_review 2, verifier_review 1, code_review 1; a gate failed after the commit gate: no
+           escalations: pre_commit_approval 1; decisions: 0; re-staffings: check 1, model 1; unfreezes: 0; review rounds: design_review 2, verifier_review 1, code_review 1; a gate failed after the commit gate: no
            reviewers: architect at design_review approved in 2 rounds (round 1: 1 new, 1 pre-existing; round 2: none); security at design_review approved in 1 round (round 1: none); human-advocate at design_review approved in 1 round (round 1: none); verifier at verifier_review approved in 1 round (round 1: none); code-reviewer at code_review approved in 1 round (round 1: none); security at code_review approved in 1 round (round 1: none)
 AUTH-4     2026-11-24T10:05:00.000Z  in progress               40m          0s           0s                   not yet               30100          29500            0s           0            not recorded not recorded not yet
-           escalations: none; decisions: 0; unfreezes: 0; review rounds: none; a gate failed after the commit gate: no
+           escalations: none; decisions: 0; re-staffings: none; unfreezes: 0; review rounds: none; a gate failed after the commit gate: no
            reviewers: none
 median                                                         4h25m        1h46m        0s                   2h32m                 1565820        79400            27.35s       0            4            84
 first-pass success, of the stories that ended: 67%
@@ -1335,7 +1342,7 @@ and 7. A story in progress is left out of the medians, and reads `not yet`
 until it ends or has one of those on its record.
 
 With `--json`, each row in `stories` has `story`, `start`, `end`, `wall`,
-`agents`, `person`, `escalations`, `decisions`, `unfreezes`, `review_rounds`,
+`agents`, `person`, `escalations`, `decisions`, `restaffings`, `unfreezes`, `review_rounds`,
 `reviewers`, as `sdlc trace <ID> --json` has it, `first_pass`,
 `design_to_end`, `failed_after_commit`, `tokens`, `peak_context`, `test_time`,
 `refusals`, `diff_files` and `diff_lines`. After them come `medians` and
@@ -2663,9 +2670,9 @@ AUTH-3  staffing, at analysis
   may be asked for, lowest first:  models haiku, sonnet, opus;  efforts low, medium, high, xhigh, max
 
   project-manager asked for sonnet at medium -- "the staffing is looked at again after the analysis"; "a short story to read"
-  researcher      asked for opus at medium -- "every story is analysed"; "its first pass missed the callers"
+  researcher      asked for opus at medium -- "every story is analysed"; "model its first pass at the ceiling still missed the callers"
   sdet            asked for sonnet at medium -- "every story has frozen tests"; "two criteria, one handler"
-  implementer     asked for sonnet at medium -- "every story is implemented"; "a small change in one package"
+  implementer     asked for sonnet at medium -- "every story is implemented"; "check run the configured tests before handing back"
   verifier        asked for opus at high -- "every story is verified"; "the criteria turn on an ordering that is easy to misread"
   bookkeeper      asked for haiku at low -- "every story has a retro"; "a short retro"
   architect       asked for sonnet at medium -- "the plan touches the session middleware"; "one boundary to check"
@@ -2678,7 +2685,8 @@ AUTH-3  staffing, at analysis
 
   amended
     2026-11-24T09:47:21Z  perf: needed -> left out -- "nothing here is on a hot path" (staffing amend)
-    2026-11-24T09:47:21Z  researcher: sonnet at medium -> opus at medium -- "its first pass missed the callers" (staffing amend)
+    2026-11-24T09:47:21Z  implementer: check, sonnet at medium -> sonnet at medium -- "check run the configured tests before handing back" (staffing amend)
+    2026-11-24T09:47:21Z  researcher: model, sonnet at high -> opus at medium -- "model its first pass at the ceiling still missed the callers" (staffing amend)
     2026-11-24T09:47:21Z  security: sonnet at high -> opus at high -- "this one touches the installer" (person)
 ```
 
@@ -2695,7 +2703,13 @@ agent: `needed`, `reason`,
 [`sdlc staffing assign`](#sdlc-staffing-assign-agent) wrote the row. `at_gate`
 is who to delegate to at the gate, with what each is asked for, and
 `amendments` is every change, each with `at`, `agent`, `change`, `reason` and
-`by`.
+`by`. An amendment of the project manager's has `step` where it took one:
+`check`, `effort` or `model`, the step of the order it took, or `lower` for one
+that lowers and raises nothing the order judges. A raise the order does not
+judge, up to a `lowest` a person raised mid-story or from a name a list no
+longer holds, has none on its own, and is `lower` beside a lowering. Bringing
+an agent back has none. The text puts the step before the change. One that left an agent out
+has `had_model` and `had_effort`, what the agent was asked for until then.
 
 **Brief.** The runbook asks only who to delegate to, before every delegation.
 `--brief` prints `at_gate` and `by_hand` as the form above has them, with the
@@ -2797,12 +2811,31 @@ sdlc staffing amend AGENT [flags]
 $ sdlc staffing amend perf --left-out --reason "nothing here is on a hot path"
 AUTH-3  staffing amended: perf: needed -> left out
 
-$ sdlc staffing amend researcher --model opus --reason "its first pass missed the callers"
-AUTH-3  staffing amended: researcher: sonnet at medium -> opus at medium
+$ sdlc staffing amend implementer --reason "check run the configured tests before handing back"
+AUTH-3  staffing amended: implementer: check, sonnet at medium -> sonnet at medium
+
+$ sdlc staffing amend researcher --model opus --effort medium --reason "model its first pass at the ceiling still missed the callers"
+AUTH-3  staffing amended: researcher: model, sonnet at high -> opus at medium
 ```
 
 What changed, when and why is kept, and `sdlc staffing show` and `sdlc log`
 print it. AGENT may be an instance, such as `security-2`.
+
+**One step at a time.** The order has three steps, and the project manager
+names the one it takes as the first word of the reason: `check`, a reason
+whose first word is `check` and no other flag, which leaves the model and the
+effort as they are and gives the agent that check in its next brief; `effort`,
+one step up `team.efforts`, no higher than
+[`team.effort_ceiling`](configuration.md#models-efforts-and-floors); then
+`model`, one step up `team.models`, with the effort kept or one step lower.
+Whenever it is made, amend refuses a raise of more than one step up either
+list, of both at once, or of the effort past the ceiling. It does not check
+that `check` or `effort` was tried before `model`: which step applies is the
+project manager's call. The step is worked out from what changed, and
+`sdlc staffing show` lists it.
+An agent that an amendment left out is judged, when it is brought back with
+`--needed`, against what it was last asked for; one the staffing left out is
+not. A lowering is not limited, and neither is what a person assigns.
 
 A gate that has passed stays passed when a reviewer is brought in. The
 reviewer is waited for from then on: at the next gate it reviews, or at the
@@ -2812,7 +2845,12 @@ commit gate when it was brought in after the code review passed.
 [`sdlc staffing set`](#sdlc-staffing-set) is. A reviewer whose latest review
 is a block, at a gate that has not passed, cannot be left out
 ([SDLC-E0073](troubleshooting.md#sdlc-e0073)): the block is answered by
-rework, or by you.
+rework, or by you. A raise of more than one step up either list, of both at
+once, or of the effort past `team.effort_ceiling` is refused
+([SDLC-E0099](troubleshooting.md#sdlc-e0099)). The message spells the whole
+command for the one step it would take, or for taking the agent up to a
+`lowest` raised mid-story, or says that no raise is left and a person raises
+the agent.
 
 ## `sdlc team`
 

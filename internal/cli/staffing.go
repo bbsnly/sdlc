@@ -763,7 +763,17 @@ func describeStaffed(a staffedInfo) string {
 }
 
 func describeAmendment(a model.Amendment) string {
-	return oneLine(a.At) + "  " + oneLine(a.Agent) + ": " + oneLine(a.Change) + " -- " + quote(a.Reason) + " (" + oneLine(a.By) + ")"
+	return oneLine(a.At) + "  " + oneLine(a.Agent) + ": " + stepped(a) + " -- " + quote(a.Reason) + " (" + oneLine(a.By) + ")"
+}
+
+// stepped is an amendment's change, after the step of the order it took where
+// it took one, as every line that shows an amendment prints it: a check alone
+// reads as no change without it.
+func stepped(a model.Amendment) string {
+	if a.Step == "" {
+		return oneLine(a.Change)
+	}
+	return oneLine(a.Step) + ", " + oneLine(a.Change)
 }
 
 func newStaffingSetCmd() *cobra.Command {
@@ -963,10 +973,18 @@ func newStaffingAmendCmd() *cobra.Command {
 			"out other than expected. What changed, when and why is kept and shown.\n\n" +
 			"An agent brought in with --needed comes with --model and --effort. A gate\n" +
 			"that has passed stays passed: a reviewer brought in is waited for from then on.\n\n" +
+			"The steps of the order are check, a reason whose first word is check and no\n" +
+			"other flag, which changes nothing; effort, one step up team.efforts, no higher\n" +
+			"than team.effort_ceiling; and model, one step up team.models, with the effort\n" +
+			"kept or lower. amend refuses a raise of more than one step up either list, of\n" +
+			"both at once, or of the effort past the ceiling, after the analysis too; which\n" +
+			"step applies is the project manager's call. An agent an amendment left out is\n" +
+			"brought back judged against what it last had. A lowering is not limited.\n\n" +
 			"What a person assigned is not amended, and a reviewer whose latest review is a\n" +
 			"block at a gate that has not passed is not left out.",
 		Example: `  sdlc staffing amend perf --left-out --reason "nothing here is on a hot path"` + "\n" +
-			`  sdlc staffing amend researcher --model opus --reason "its first pass missed the callers"`,
+			`  sdlc staffing amend implementer --reason "check run the configured tests before handing back"` + "\n" +
+			`  sdlc staffing amend researcher --model opus --effort medium --reason "model at the ceiling, and still missing the callers"`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runStaffingAmend(cmd, args[0], amendFlags{story: storyID, model: askedModel, effort: askedEffort,
@@ -1000,8 +1018,9 @@ func runStaffingAmend(cmd *cobra.Command, agent string, f amendFlags) error {
 		return err
 	}
 	switch {
-	case !f.needed && !f.leftOut && f.model == "" && f.effort == "":
-		return usage(cmd, "nothing to change: give --needed, --left-out, --model or --effort")
+	case !f.needed && !f.leftOut && f.model == "" && f.effort == "" && !isCheck(f.reason):
+		return usage(cmd, "nothing to change: give --needed, --left-out, --model or --effort, or a reason whose first word is check, "+
+			`as in "check run the tests", in lower case and with nothing joined to the word`)
 	case f.leftOut && (f.needed || f.model != "" || f.effort != ""):
 		return usage(cmd, "--left-out takes no --needed, --model or --effort: an agent left out is asked for nothing")
 	}
@@ -1012,26 +1031,27 @@ func runStaffingAmend(cmd *cobra.Command, agent string, f amendFlags) error {
 	if !staffed(record) {
 		return noStaffing(id, team, record.MaturityLevel())
 	}
-	change, err := amendRow(cmd, s, record, agent, f)
+	a, err := amendRow(cmd, s, record, agent, f)
 	if err != nil {
 		return err
 	}
-	record.Staffing.Amendments = append(record.Staffing.Amendments, model.Amendment{
-		At: model.Timestamp(s.Now()), Agent: agent, Change: change, Reason: f.reason, By: "staffing amend",
-	})
-	if err := saveStaffing(s, record, model.EventStaffingAmend, agent+": "+change); err != nil {
+	a.At, a.Agent, a.Reason, a.By = model.Timestamp(s.Now()), agent, f.reason, "staffing amend"
+	record.Staffing.Amendments = append(record.Staffing.Amendments, a)
+	said := agent + ": " + stepped(a)
+	if err := saveStaffing(s, record, model.EventStaffingAmend, said); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s  staffing amended: %s: %s\n", id, agent, change)
+	_, err = fmt.Fprintf(cmd.OutOrStdout(), "%s  staffing amended: %s\n", id, said)
 	return err
 }
 
-// amendRow changes the agent's row as the flags say, and returns the change as
-// the amendment keeps it.
-func amendRow(cmd *cobra.Command, s *store.Store, record *model.Record, agent string, f amendFlags) (string, error) {
+// amendRow changes the agent's row as the flags say, and returns the amendment
+// it makes, with the change, the step and what an agent left out had.
+func amendRow(cmd *cobra.Command, s *store.Store, record *model.Record, agent string, f amendFlags) (model.Amendment, error) {
+	none := model.Amendment{}
 	team := s.Config().Team
 	if !f.leftOut && !team.Enabled(agent) {
-		return "", sdlcerr.New(sdlcerr.StaffingInvalid,
+		return none, sdlcerr.New(sdlcerr.StaffingInvalid,
 			agent+" is disabled in team.agents."+model.BaseRole(agent)+".enabled",
 			"a disabled agent takes no part in any story, so its row is not acted on").
 			WithFix("a person enables it in " + config.File + " first, if the story needs it")
@@ -1040,47 +1060,200 @@ func amendRow(cmd *cobra.Command, s *store.Store, record *model.Record, agent st
 	pin, pinned := assigned(record, agent)
 	switch {
 	case f.leftOut && !row.Needed:
-		return "", usage(cmd, agent+" is already left out: there is nothing to change")
+		return none, usage(cmd, agent+" is already left out: there is nothing to change")
 	case f.leftOut:
-		return leaveAgentOut(team, record, agent, f.reason, pinned)
+		return leaveAgentOut(team, record, row, f.reason, pinned)
 	case !row.Needed && (f.model == "" || f.effort == ""):
-		return "", usage(cmd, agent+" is left out, and an agent brought in comes with --model and --effort")
+		return none, usage(cmd, agent+" is left out, and an agent brought in comes with --model and --effort")
 	case f.needed && row.Needed && f.model == "" && f.effort == "":
-		return "", usage(cmd, agent+" is already needed: give --model or --effort to change what it is asked for")
+		return none, usage(cmd, agent+" is already needed: give --model or --effort to change what it is asked for")
 	case f.model != "" && pin.Model != "" && f.model != pin.Model:
-		return "", personAssigned(agent, "the model "+quote(pin.Model))
+		return none, personAssigned(agent, "the model "+quote(pin.Model))
 	case f.effort != "" && pin.Effort != "" && f.effort != pin.Effort:
-		return "", personAssigned(agent, "the effort "+quote(pin.Effort))
+		return none, personAssigned(agent, "the effort "+quote(pin.Effort))
 	}
 	to := model.Staffed{
 		Agent: agent, Needed: true, Reason: row.Reason, AskedReason: f.reason,
 		AskedModel: cmpOr(f.model, row.AskedModel), AskedEffort: cmpOr(f.effort, row.AskedEffort),
 	}
 	if err := refuseOutsideLimits(team, agent, to.AskedModel, to.AskedEffort); err != nil {
-		return "", err
+		return none, err
 	}
-	from := describeAsked(row)
+	// Judged after the pin and the limits, so that their codes come first. An
+	// agent an amendment left out comes back judged against what it last had:
+	// otherwise leaving it out and bringing it back stepped past the order.
+	from, back := row, !row.Needed
+	if back {
+		from = lastHad(record, agent)
+	}
+	step, err := restaffing(team, agent, from, to, pin, f.reason, back)
+	if err != nil {
+		return none, err
+	}
+	change := describeAsked(row)
 	if !found {
-		from = "no row"
+		change = "no row"
 	}
-	change := from + " -> " + describeAsked(to)
+	change += " -> " + describeAsked(to)
 	if !row.Needed || to.Reason == "" {
 		to.Reason = f.reason
 	}
 	setRow(record, to)
-	return change, nil
+	return model.Amendment{Change: change, Step: step}, nil
 }
 
-// leaveAgentOut takes the agent out of the staffing, if nothing stops it.
-func leaveAgentOut(team config.Team, record *model.Record, agent, reason string, pinned bool) (string, error) {
+// leaveAgentOut takes the agent out of the staffing, if nothing stops it, and
+// keeps what it was asked for on the amendment.
+func leaveAgentOut(team config.Team, record *model.Record, row model.Staffed, reason string, pinned bool) (model.Amendment, error) {
 	if pinned {
-		return "", personAssigned(agent, "a place in the story")
+		return model.Amendment{}, personAssigned(row.Agent, "a place in the story")
 	}
-	if err := refuseLeavingOut(team, record, agent); err != nil {
-		return "", err
+	if err := refuseLeavingOut(team, record, row.Agent); err != nil {
+		return model.Amendment{}, err
 	}
-	setRow(record, model.Staffed{Agent: agent, Reason: reason})
-	return "needed -> left out", nil
+	setRow(record, model.Staffed{Agent: row.Agent, Reason: reason})
+	return model.Amendment{Change: "needed -> left out", HadModel: row.AskedModel, HadEffort: row.AskedEffort}, nil
+}
+
+// The steps of the order a raise of the project manager's takes (US-141), as
+// an amendment records them and trace --all counts them. A lowering is not a
+// step of the order, and is recorded as one so that it reads as what it is.
+const (
+	stepCheck  = "check"
+	stepEffort = "effort"
+	stepModel  = "model"
+	stepLower  = "lower"
+)
+
+// restaffingSteps are the steps that are re-staffings, in the order's order.
+var restaffingSteps = []string{stepCheck, stepEffort, stepModel}
+
+// isCheck reports whether a reason names the check step: its first word is
+// check exactly, so that "checking" is not one.
+func isCheck(reason string) bool {
+	words := strings.Fields(reason)
+	return len(words) > 0 && words[0] == stepCheck
+}
+
+// effortCeiling is the position of team.effort_ceiling in team.efforts: for a
+// key left out, config.DefaultEffortCeiling where the list holds it, and
+// otherwise the top of the list, so that no file valid before the key is
+// refused after it (US-141 D-6). A loaded team leaves the key nil where the
+// file does (config's decode), so the default follows the file's own list. A
+// name set and not listed never gets here: the configuration refuses it.
+func effortCeiling(team config.Team) int {
+	efforts := team.EffortList()
+	if c := team.EffortCeiling; c != nil {
+		return slices.Index(efforts, *c)
+	}
+	if i := slices.Index(efforts, config.DefaultEffortCeiling); i >= 0 {
+		return i
+	}
+	return len(efforts) - 1
+}
+
+// moved is how many steps up a list a raise moves one axis, from the agent's
+// position raised to its lowest, where a person set the floor above it
+// mid-story: otherwise the raise to the floor that the limits demand was
+// refused as a skip. An axis whose name the list no longer holds, at either
+// end, is not judged (US-141 D-4).
+func moved(list []string, from, to, lowest string) int {
+	i, j := slices.Index(list, from), slices.Index(list, to)
+	if i < 0 || j < 0 {
+		return 0
+	}
+	return j - max(i, slices.Index(list, lowest))
+}
+
+// restaffing judges what an amendment asks for against the order, and returns
+// the step it takes. Moving the model means moving it up: a model lowered
+// with the effort raised one step is an effort step, held to the ceiling. The
+// step is worked out from what changed, never read from the reason, but for a
+// check, which changes nothing: a raise the order does not judge, to a floor a
+// person raised or from a name a list no longer holds, takes no step whatever
+// its reason says, or trace --all counted a raise as a check. Bringing an
+// agent back takes no step (D-3).
+func restaffing(team config.Team, agent string, from, to model.Staffed, pin model.Assigned, reason string, back bool) (string, error) {
+	low, efforts := team.LowestFor(agent), team.EffortList()
+	dm := moved(team.ModelList(), from.AskedModel, to.AskedModel, low.Model)
+	de := moved(efforts, from.AskedEffort, to.AskedEffort, low.Effort)
+	if dm > 1 || de > 1 || dm > 0 && de > 0 || de > 0 && slices.Index(efforts, to.AskedEffort) > effortCeiling(team) {
+		return "", skipped(team, agent, from, to, pin, back)
+	}
+	switch {
+	case back:
+		return "", nil
+	case dm > 0:
+		return stepModel, nil
+	case de > 0:
+		return stepEffort, nil
+	case dm < 0 || de < 0:
+		return stepLower, nil
+	case isCheck(reason) && to.AskedModel == from.AskedModel && to.AskedEffort == from.AskedEffort:
+		return stepCheck, nil
+	}
+	return "", nil
+}
+
+// skipped is the refusal of a raise that skips a step, whose fix spells the one
+// step the order takes from where the agent is as a whole command amend takes:
+// both values named, and --needed for an agent left out. Each axis starts from
+// the agent's position, raised to its lowest, or, where the list no longer
+// holds its name, from its lowest, so that the command names only what the
+// limits allow. An agent below a lowest a person raised mid-story is first
+// taken up to it, which the order does not judge: offered the next step past
+// it, or a person, it was told no raise was left while one was. A pinned axis
+// does not move; where nothing is left to raise, the fix sends the story to a
+// person and does not go round the order again.
+func skipped(team config.Team, agent string, from, to model.Staffed, pin model.Assigned, back bool) error {
+	low, models, efforts := team.LowestFor(agent), team.ModelList(), team.EffortList()
+	mi, ei := slices.Index(models, from.AskedModel), slices.Index(efforts, from.AskedEffort)
+	m := max(mi, slices.Index(models, low.Model), 0)
+	floor := max(slices.Index(efforts, low.Effort), 0)
+	e := max(ei, floor)
+	ceiling := effortCeiling(team)
+	what := agent + " cannot go from " + describeAsked(from) + " to " + describeAsked(to)
+	needed, other := "", "a check or a lowering"
+	if back {
+		what = agent + " was left out after being asked for " + describeAsked(from) + ", and cannot be brought back at " +
+			describeAsked(to)
+		needed, other = " --needed", "bringing it back at what it had, or lower,"
+	}
+	refusal := sdlcerr.New(sdlcerr.StaffingStepSkipped,
+		what+": that is more than one step of the order, or the effort past its ceiling",
+		"an amendment raises an agent one step of the order at a time: its effort one step up team.efforts, no higher "+
+			"than team.effort_ceiling, here "+efforts[ceiling]+", or at the ceiling its model one step up team.models, "+
+			"never both at once")
+	next, reason := "take that one step instead", stepEffort+" ..."
+	switch {
+	case mi >= 0 && mi < m || ei >= 0 && ei < e:
+		next, reason = "first take it up to its lowest, which a person raised and the order does not judge", "..."
+	case e < ceiling && pin.Effort == "":
+		e++
+	case m < len(models)-1 && pin.Model == "":
+		reason, m = stepModel+" ...", m+1
+		if e > floor && pin.Effort == "" {
+			e--
+		}
+	default:
+		return refusal.WithFix("no raise is left that amend can take for " + agent + ", though " + other +
+			" still is: only a person raises it further, with \"/sdlc:assign\", or \"sdlc staffing assign\" in their own terminal")
+	}
+	return refusal.WithFix(next + ": sdlc staffing amend " + agent + needed + " --model " + models[m] +
+		" --effort " + efforts[e] + " --reason \"" + reason + "\"")
+}
+
+// lastHad is what the agent was asked for when an amendment last left it out,
+// which bringing it back is judged against (US-141 D-5). One the staffing left
+// out, or an sdlc from before the order, recorded nothing, and bringing it in
+// is then a first staffing.
+func lastHad(record *model.Record, agent string) model.Staffed {
+	for _, a := range slices.Backward(record.Staffing.Amendments) {
+		if a.Agent == agent && (a.HadModel != "" || a.HadEffort != "") {
+			return model.Staffed{Agent: agent, Needed: true, AskedModel: a.HadModel, AskedEffort: a.HadEffort}
+		}
+	}
+	return model.Staffed{Agent: agent}
 }
 
 func cmpOr(a, b string) string {
@@ -1092,8 +1265,13 @@ func cmpOr(a, b string) string {
 
 // describeAsked is one side of a change: what an agent was asked for.
 func describeAsked(a model.Staffed) string {
-	if !a.Needed {
+	switch {
+	case !a.Needed:
 		return "left out"
+	case a.AskedModel == "" && a.AskedEffort == "":
+		// A seat with no row, as after instances is raised mid-story, which a
+		// check leaves as it found it: " at " said nothing.
+		return "nothing asked for"
 	}
 	return a.AskedModel + " at " + a.AskedEffort
 }
