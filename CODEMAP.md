@@ -74,6 +74,10 @@ and the file to 350.
 - The setting: `config.Staffing` in `internal/config/config.go`.
 - The record's part: `Record.Staffing`, with `model.Agents`, `Doers` and `NeverLeftOut`.
 - The commands, `waited` and `staffTheGate`: `internal/cli/staffing.go`.
+- The order an amendment's raise is held to: `restaffing`, `skipped` (the refusal's fix),
+  `lastHad` and `effortCeiling` in the same file; the default ceiling is
+  `config.DefaultEffortCeiling` in `internal/config/team.go`.
+- The steps counted by `sdlc trace --all`: `restaffingsOf` in `internal/cli/trace.go`.
 - Who may run which `sdlc staffing` command: `internal/shellpolicy/staffing.go`.
 - The agent that records it: `plugin/agents/project-manager.md`.
 
