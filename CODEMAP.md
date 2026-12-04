@@ -151,12 +151,14 @@ and the file to 350.
 
 ## Where are the configured commands read
 
-- `sdlc doctor`, which reads each and runs none: `commandChecks` in `internal/cli/doctor.go`.
+- `sdlc doctor`, which reads each and runs none: `commandChecks` and `runCommandLine` in
+  `internal/cli/doctor.go`.
 - `fmt_file`: by the hook, outside the classifier.
 - `freeze_check`: `internal/cli/freezecheck.go`, from `sdlc freeze` (`freeze.go`).
 - `coverage` and `mutation`: only `landingCommands` in `internal/cli/landing.go`; no leg of
   `./task check` runs either.
-- Every one runs through `internal/shellx`.
+- `run`: the verifier agent runs it; the Gate 6 pass reads it in `internal/cli/realrun.go`.
+- Every one the binary runs goes through `internal/shellx`.
 - The `_<setting>` blocks `sdlc init` writes: `internal/scaffold/templates/config.json.tmpl`.
 
 ## Where is the shell read, in internal/shellpolicy
@@ -266,3 +268,14 @@ No test ties these together; a new agent or command is added to each that applie
   `internal/plugin/plugin_test.go`.
 - This file's caps: `internal/codemap/us160_test.go`.
 - The sleeps allowed in tests: `allowedSleeps` in `internal/testscan/sleeps_test.go`.
+
+## Where is a story's real run held
+
+- The record: `Record.RealRun` (`real_run`), read through `RealRunNow` and `OwesRealRun` in
+  `internal/model/model.go`.
+- `--real-run` on `sdlc gate`, Gate 6's `## Run` check (`requireRun`), which stories can owe a run
+  (`landedForRun`) and `sdlc approve --ran` (`runRan`): `internal/cli/realrun.go`.
+- The owed-run listings: `countUnreadDecisions` in `internal/cli/unread.go` for `status.go`, and
+  `internal/cli/trace.go` for `trace --all`.
+- What an owed run changes elsewhere: a plain approve's fix in `approve.go`, and `promote.go`.
+- The hook's refusal of approve: `anywhereChecks` in `internal/shellpolicy/shellpolicy.go`.
