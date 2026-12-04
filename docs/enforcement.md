@@ -171,7 +171,7 @@ working a story:
 
 | Command | Refused | Rule | You type |
 | --- | --- | --- | --- |
-| `sdlc approve` | while a story is under way where the call runs, or one is waiting for your answer | [`approval-is-a-human-decision`](#approval-is-a-human-decision) | `/sdlc:approve` |
+| `sdlc approve` | always | [`approval-is-a-human-decision`](#approval-is-a-human-decision) | `/sdlc:approve` |
 | `sdlc unfreeze` | while a story is under way where the call runs, or one is waiting for your answer | [`unfreeze-is-a-human-decision`](#unfreeze-is-a-human-decision) | `/sdlc:unfreeze` |
 | `sdlc ack` | always | [`acknowledgement-is-a-human-decision`](#acknowledgement-is-a-human-decision) | `/sdlc:ack` |
 | `sdlc remap` | always | [`remap-is-a-human-decision`](#remap-is-a-human-decision) | `/sdlc:remap` |
@@ -311,12 +311,18 @@ Refuses `sdlc approve` from an agent's tool call. A reviewer's `approve`
 verdict, recorded with `sdlc review add`, is a different command and is not
 refused.
 
-An approval is your answer to a question the loop stopped to ask you. An agent
-that could give it would be approving its own work.
+An approval is your answer to a question the loop stopped to ask you, or,
+with `--ran`, your word that you ran a landed story for real. An agent that
+gave either would be vouching for its own work. Since `--ran` acts on a story
+where nothing waits, the rule holds in every session of a project set up for
+the loop, whether or not a story is under way.
 
-*Instead:* the agent hands the question over with `sdlc escalate` and stops.
-You read the work and type `/sdlc:approve`, or run `sdlc approve` in your own
-terminal. [Human approval gates](guides/human-approval-gates.md) shows how.
+*Instead:* the agent says what you must decide or run, and stops. You type
+`/sdlc:approve <ID>`, or run `sdlc approve <ID>` in your own terminal, with
+`--ran "..."` for a landed story's real run. Where the story the agent is
+working has a question for you not yet handed over, it hands it over first with
+`sdlc escalate <type> --message "..."`.
+[Human approval gates](guides/human-approval-gates.md) shows how.
 
 ### `unfreeze-is-a-human-decision`
 

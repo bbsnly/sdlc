@@ -2222,15 +2222,17 @@ func (here decisionPlace) moved(r ran, next string) decisionPlace {
 // onAStoryChecks are the person's checks whose refusal in humanDecisionBy turns
 // on whether a story waits for the person.
 func onAStoryChecks() []func([]string) (Finding, bool) {
-	return []func([]string) (Finding, bool){checkUnfreeze, checkApprove}
+	return []func([]string) (Finding, bool){checkUnfreeze}
 }
 
 // anywhereChecks are the person's checks refused whatever the project holds:
-// an acknowledgement, the repair of a landed story's map, a promote and a
-// release act on stories that are not waiting, so asking whether one waits
-// would let every one of them through.
+// an approval, an acknowledgement, the repair of a landed story's map, a
+// promote and a release act on stories that are not waiting, so asking whether
+// one waits would let every one of them through. Approve joined them with
+// `--ran`, which records the real run of a landed story where nothing waits
+// (US-137 D-2).
 func anywhereChecks() []func([]string) (Finding, bool) {
-	return []func([]string) (Finding, bool){checkAck, checkRemap, checkPromote, checkRelease}
+	return []func([]string) (Finding, bool){checkApprove, checkAck, checkRemap, checkPromote, checkRelease}
 }
 
 // personsChecks is every one of the person's checks, in the order
@@ -2458,10 +2460,12 @@ func checkApprove(words []string) (Finding, bool) {
 	}
 	return Finding{
 		Rule: "approval-is-a-human-decision",
-		Reason: "an approval is a person's answer to a question the loop stopped to ask them, " +
-			"and an agent that gave it would be approving its own work",
-		Route: "hand the question over with `sdlc escalate <type> --message \"...\"` and stop; " +
-			"the person reads the work and runs `/sdlc:approve`, or `sdlc approve` in their own terminal",
+		Reason: "an approval is a person's answer to a question the loop stopped to ask them, or their word that " +
+			"they ran a landed story for real, and an agent that gave either would be vouching for its own work",
+		Route: "say what the person must decide or run, and stop; the person runs `/sdlc:approve <ID>`, or " +
+			"`sdlc approve <ID>` in their own terminal, with `--ran \"...\"` for a landed story's real run; where " +
+			"the story you are working has a question for them not yet handed over, hand it over first with " +
+			"`sdlc escalate <type> --message \"...\"`",
 	}, true
 }
 
@@ -2660,6 +2664,7 @@ var ValueFlags = map[string]bool{
 	"--usd": true, "--model": true, "--effort": true,
 	"--important": true, "--nits": true, "--finding": true, "--needs-test-change": true,
 	"--question": true, "--option": true, "--chosen": true, "--by": true, "--role": true,
+	"--ran": true, "--real-run": true,
 }
 
 // checkCommit puts the commit gate in front of the commit, for a commit in this

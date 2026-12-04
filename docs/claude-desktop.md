@@ -153,7 +153,7 @@ has a `!` line for when the slash command does not run:
 
 | To | Slash command | `!` line in Claude Desktop |
 | --- | --- | --- |
-| approve work, or send it back | `/sdlc:approve` | `!sdlc approve` |
+| approve work, send it back, or record a real run | `/sdlc:approve` | `!sdlc approve` |
 | lift the test freeze | `/sdlc:unfreeze` | `!sdlc unfreeze` |
 | mark the log of landed stories as read | `/sdlc:ack` | `!sdlc ack` |
 | put a landed story's change to `CODEMAP.md` on trunk, or drop it | `/sdlc:remap` | `!sdlc remap` |

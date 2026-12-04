@@ -25,6 +25,10 @@ import (
 
 const securityFlag = "security-sensitive"
 
+// realRunFlag is Gate 2's answer to whether a person must run the landed story
+// for real (US-137 AC-4).
+const realRunFlag = "real-run"
+
 // ---------------------------------------------------------------- start
 
 type startPayload struct {
@@ -928,7 +932,7 @@ const finishedUnfreeze = "the story is finished, so its freeze is lifted"
 const unfreezeEvent = "unfreeze"
 
 func newGateCmd() *cobra.Command {
-	var note, storyID string
+	var note, storyID, realRun string
 	var securitySensitive bool
 	cmd := &cobra.Command{
 		Use:   "gate GATE STATUS",
@@ -941,13 +945,17 @@ func newGateCmd() *cobra.Command {
 			"  sdlc gate code_review fail --note \"AC-2 is untested\"",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runGate(cmd, args, gateFlags{note: note, story: storyID, securitySensitive: securitySensitive})
+			return runGate(cmd, args, gateFlags{note: note, story: storyID, securitySensitive: securitySensitive,
+				realRun: realRun, realRunSet: cmd.Flags().Changed(realRunFlag)})
 		},
 	}
 	cmd.Flags().StringVar(&note, "note", "", "why the gate came out this way, in one line")
 	cmd.Flags().BoolVar(&securitySensitive, securityFlag, false,
 		"the story touches a trust boundary, so the security review blocks "+
 			"(set at the analysis gate; assumed true until it is set)")
+	cmd.Flags().StringVar(&realRun, realRunFlag, "",
+		"needed or not-needed: whether a person must run the story for real once it has landed, "+
+			"as \"## Real run\" in ANALYSIS.md says (taken by the analysis gate, with pass only)")
 	cmd.Flags().StringVar(&storyID, "story", "",
 		"record against this story instead of the one being worked on")
 	return cmd
@@ -957,6 +965,8 @@ func newGateCmd() *cobra.Command {
 type gateFlags struct {
 	note, story       string
 	securitySensitive bool
+	realRun           string
+	realRunSet        bool
 }
 
 // gateRun is one `sdlc gate` in progress: the story, the gate and outcome being
@@ -985,6 +995,9 @@ func runGate(cmd *cobra.Command, args []string, flags gateFlags) (err error) {
 	if err != nil {
 		return err
 	}
+	if err := refuseRealRunFlag(gate, status, flags); err != nil {
+		return err
+	}
 
 	s, _, unlock, err := openStoreForWriting(cmd)
 	if err != nil {
@@ -1006,11 +1019,16 @@ func runGate(cmd *cobra.Command, args []string, flags gateFlags) (err error) {
 	// A gate is recorded against a story in the backlog, and the
 	// backlog is read before anything is written: a mistyped --story
 	// is refused rather than starting a record nothing will ever read.
-	if _, _, err := s.Story(id); err != nil {
+	story, _, err := s.Story(id)
+	if err != nil {
 		return err
 	}
 	record, err := s.Record(id)
 	if err != nil {
+		return err
+	}
+	// Before anything is said or saved, so a refused answer leaves nothing.
+	if err := refuseRealRunOnRecord(id, story, record, flags); err != nil {
 		return err
 	}
 	// Said before anything below can refuse the gate: one refused again and
@@ -1142,6 +1160,9 @@ func (g *gateRun) checkAndStaff(flags gateFlags) error {
 		}
 		noteSensitivity(g.s, record, flags.securitySensitive)
 		record.SetSecuritySensitive(flags.securitySensitive)
+	}
+	if flags.realRunSet {
+		record.SetRealRun(flags.realRun == realRunNeeded, g.s.Now())
 	}
 	return nil
 }
@@ -1512,7 +1533,10 @@ func requireEvidence(ctx context.Context, rd *reading, id string, gate model.Gat
 		if err := rd.requireIntactFreeze(ctx, id, record); err != nil {
 			return err
 		}
-		return requireFindings(ctx, rd, gate, record, model.GateDesignReview)
+		if err := requireFindings(ctx, rd, gate, record, model.GateDesignReview); err != nil {
+			return err
+		}
+		return requireRun(s, id)
 	case model.GateCommit:
 		return requireCommitEvidence(ctx, rd, id, record)
 	default:

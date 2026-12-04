@@ -249,9 +249,13 @@ func TestNothingIsEnforcedWhileNoStoryIsBeingWorkedOn(t *testing.T) {
 }
 
 // onAStory reports whether one of decisions makes only decisions on a story,
-// which wait for a story that has one.
+// which wait for a story that has one. US-137 D-2: an approval is no longer
+// one of them. A landed story owes its real run to `sdlc approve <ID> --ran`,
+// and just after a landing nothing waits, so asking whether something did let
+// a session record a person's run; approve is refused wherever the project
+// takes part, as ack is, and unfreeze alone still waits for a story.
 func onAStory(cmd string) bool {
-	return !strings.Contains(cmd, " ack ") && !strings.Contains(cmd, "$(")
+	return !strings.Contains(cmd, " ack ") && !strings.Contains(cmd, "$(") && !strings.Contains(cmd, " approve")
 }
 
 // decisions are the commands a person keeps for themselves, and a command
@@ -287,19 +291,44 @@ func TestADecisionOnAStoryIsKeptWhereTheCommandMovesTo(t *testing.T) {
 		`cd "$(dirname "$PWD")/b" && sdlc approve A-1`,
 		"x=b; cd ../$x && sdlc approve A-1",
 		"pushd $OLDPWD && sdlc approve A-1",
+		// US-137 D-2 refuses approve whatever waits, so the lookup that
+		// follows the move is held by unfreeze, which still waits for a story.
+		"cd ../b && sdlc unfreeze --reason x",
+		"cd .. && cd b && sdlc unfreeze --reason x",
+		`cd "$(dirname "$PWD")/b" && sdlc unfreeze --reason x`,
+		"x=b; cd ../$x && sdlc unfreeze --reason x",
+		"pushd $OLDPWD && sdlc unfreeze --reason x",
 	} {
 		if !denied(call(t, inSession(command(a, "", cmd), "session-b"), noEnv)) {
-			t.Errorf("from a project where nothing waits, %q approved the story waiting next door", cmd)
+			t.Errorf("from a project where nothing waits, %q decided on the story waiting next door", cmd)
 		}
 	}
 	escalated(t, b, true)
+	// With nothing waiting anywhere, an unfreeze is let through where the
+	// command can be followed and refused where it cannot, which could lead
+	// anywhere. These rows were approve's until US-137 D-2.
 	for cmd, want := range map[string]bool{
-		"cd ../b && sdlc approve A-1":       false,
-		"cd .. && cd b && sdlc approve A-1": false,
-		"pushd $OLDPWD && sdlc approve A-1": true,
+		"cd ../b && sdlc unfreeze --reason x":       false,
+		"cd .. && cd b && sdlc unfreeze --reason x": false,
+		"pushd $OLDPWD && sdlc unfreeze --reason x": true,
 	} {
 		if refused := denied(call(t, inSession(command(a, "", cmd), "session-b"), noEnv)); refused != want {
 			t.Errorf("with nothing waiting anywhere, %q: refused = %v, want %v", cmd, refused, want)
+		}
+	}
+	// US-137 D-2: with nothing waiting anywhere, approve is refused all the
+	// same, wherever the command moves to. A landed story owes its real run
+	// to `sdlc approve <ID> --ran`, and just after a landing nothing waits, so
+	// asking whether something did let a session record a person's run.
+	for _, cmd := range []string{
+		"cd ../b && sdlc approve A-1",
+		"cd .. && cd b && sdlc approve A-1",
+		"pushd $OLDPWD && sdlc approve A-1",
+		`cd ../b && sdlc approve A-1 --ran "ran it"`,
+		`sdlc approve A-1 --ran "ran it"`,
+	} {
+		if !denied(call(t, inSession(command(a, "", cmd), "session-b"), noEnv)) {
+			t.Errorf("AC-5 D-2 with nothing waiting anywhere, %q was let through", cmd)
 		}
 	}
 }
@@ -320,6 +349,10 @@ func TestAStoryLinkedInFromElsewhereStillWaits(t *testing.T) {
 	}
 	if !denied(call(t, inSession(command(root, "", "sdlc approve A-1"), "session-b"), noEnv)) {
 		t.Error("an approval went through while a story linked in from elsewhere waited for it")
+	}
+	// US-137 D-2 refuses approve whatever waits; unfreeze still asks.
+	if !denied(call(t, inSession(command(root, "", "sdlc unfreeze --reason x"), "session-b"), noEnv)) {
+		t.Error("an unfreeze went through while a story linked in from elsewhere waited for it")
 	}
 }
 
@@ -390,9 +423,18 @@ func TestAPersonsDecisionOnAStoryIsKeptFromEverySession(t *testing.T) {
 	if !denied(call(t, inSession(command(outside, "", approve), "session-b"), above)) {
 		t.Error("an approval named from outside the repository went through while a story waited for it")
 	}
+	unfreeze := "cd invoices && sdlc unfreeze --reason x"
+	if !denied(call(t, inSession(command(outside, "", unfreeze), "session-b"), above)) {
+		t.Error("an unfreeze named from outside the repository went through while a story waited for it")
+	}
 	escalated(t, invoices, true)
-	if denied(call(t, inSession(command(outside, "", approve), "session-b"), above)) {
-		t.Error("an approval named from outside the repository was refused with nothing waiting")
+	// An unfreeze waits for a story; with nothing waiting it is let through.
+	// US-137 D-2: an approval does not wait for one, and is refused all the same.
+	if denied(call(t, inSession(command(outside, "", unfreeze), "session-b"), above)) {
+		t.Error("an unfreeze named from outside the repository was refused with nothing waiting")
+	}
+	if !denied(call(t, inSession(command(outside, "", approve), "session-b"), above)) {
+		t.Error("AC-5 D-2 an approval named from outside the repository went through with nothing waiting")
 	}
 	ack := "cd invoices && sdlc ack --through HEAD"
 	if !denied(call(t, inSession(command(outside, "", ack), "session-b"), above)) {
@@ -401,8 +443,12 @@ func TestAPersonsDecisionOnAStoryIsKeptFromEverySession(t *testing.T) {
 	escalated(t, waiting, true)
 	// A record that will not read waits for nobody, as it does for `sdlc approve`.
 	write(t, waiting, ".sdlc/stories/B-2/gate-record.json", "{")
-	if denied(call(t, inSession(command(waiting, "", "sdlc approve B-2"), "session-b"), noEnv)) {
+	if denied(call(t, inSession(command(waiting, "", "sdlc unfreeze --reason x"), "session-b"), noEnv)) {
 		t.Error("a record that does not read was taken for a story waiting for a person")
+	}
+	// US-137 D-2: approve does not ask, so it is refused whatever the record says.
+	if !denied(call(t, inSession(command(waiting, "", "sdlc approve B-2"), "session-b"), noEnv)) {
+		t.Error("AC-5 D-2 an approval went through because the record it names does not read")
 	}
 }
 
@@ -990,6 +1036,10 @@ func TestTheLoopIsFoundWhereTheToolCallActs(t *testing.T) {
 	if r := call(t, command(above, "", "cd "+name+" && sdlc approve A-1"), session); !denied(r) {
 		t.Errorf("an approval run from above the repository was allowed: %+v", r)
 	}
+	// US-137 D-2 refuses approve whatever waits; unfreeze still asks.
+	if r := call(t, command(above, "", "cd "+name+" && sdlc unfreeze --reason x"), session); !denied(r) {
+		t.Errorf("an unfreeze run from above the repository was allowed while a story waits: %+v", r)
+	}
 }
 
 // GIT_CEILING_DIRECTORIES stops git looking further up, and sdlc run below it
@@ -1207,16 +1257,19 @@ func TestADecisionAfterAnUnknownMoveIsRefused(t *testing.T) {
 	write(t, a, ".sdlc/config.json", `{"version":1}`)
 	write(t, a, ".git/HEAD", "ref: refs/heads/main\n")
 
-	raw, err := json.Marshal(map[string]any{
-		"hook_event_name": "PreToolUse", "session_id": "session-b", "tool_name": "Bash",
-		"tool_input": map[string]string{"command": "cd ../b && sdlc approve A-1"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
 	getenv := env(map[string]string{"CLAUDE_PROJECT_DIR": a})
-	if !denied(call(t, string(raw), getenv)) {
-		t.Error("a decision run after a move from an unnamed working directory was allowed")
+	// US-137 D-2 refuses approve whatever waits; unfreeze still asks.
+	for _, cmd := range []string{"cd ../b && sdlc approve A-1", "cd ../b && sdlc unfreeze --reason x"} {
+		raw, err := json.Marshal(map[string]any{
+			"hook_event_name": "PreToolUse", "session_id": "session-b", "tool_name": "Bash",
+			"tool_input": map[string]string{"command": cmd},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !denied(call(t, string(raw), getenv)) {
+			t.Errorf("%q, run after a move from an unnamed working directory, was allowed", cmd)
+		}
 	}
 }
 
@@ -1232,8 +1285,12 @@ func TestAStoryDirectoryWithNoRecordYetIsNotTakenAsWaiting(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, ".sdlc", "stories", "B-2"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if denied(call(t, inSession(command(root, "", "sdlc approve B-2"), "session-b"), noEnv)) {
+	if denied(call(t, inSession(command(root, "", "sdlc unfreeze --reason x"), "session-b"), noEnv)) {
 		t.Error("a story directory with no record yet was treated as waiting for a person")
+	}
+	// US-137 D-2: approve does not ask whether anything waits.
+	if !denied(call(t, inSession(command(root, "", "sdlc approve B-2"), "session-b"), noEnv)) {
+		t.Error("AC-5 D-2 an approval of a story with no record yet went through")
 	}
 }
 

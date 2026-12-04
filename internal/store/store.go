@@ -718,6 +718,21 @@ func (s *Store) HashArtifact(story string, a model.Artifact) (string, error) {
 		"the "+a.Name+" could not be opened; check that the file is there and that you may read it")
 }
 
+// ReadArtifact is the content of one of the story's stored documents.
+func (s *Store) ReadArtifact(story string, a model.Artifact) ([]byte, error) {
+	dir, err := s.StoryDir(story)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(filepath.Join(dir, a.File))
+	if err != nil {
+		return nil, sdlcerr.New(sdlcerr.StateUnreadable,
+			ArtifactPath(story, a)+couldNotBeRead,
+			"the "+a.Name+" could not be opened; check that the file is there and that you may read it").WithCause(err)
+	}
+	return b, nil
+}
+
 // hashFile is the content of the file at path, which messages call rel. The
 // caller says why an open failure matters: the files hashed here are not used
 // for the same thing, and one shared reason blamed the freeze for a plan.

@@ -87,30 +87,40 @@ func newEscalateCmd() *cobra.Command {
 }
 
 func newApproveCmd() *cobra.Command {
-	var reject, reason string
+	var reject, reason, ran string
 	var unfreeze bool
 	cmd := &cobra.Command{
 		Use:   "approve [story]",
-		Short: "Answer an escalation: approve the work, or send it back",
+		Short: "Answer an escalation, or record a landed story's real run",
 		Long: "approve is a person's answer to `sdlc escalate`.\n\n" +
-			"Run it in your own terminal. The hook refuses it from a tool call in any session\n" +
-			"while a story waits for an answer or is under way, because an agent that could\n" +
-			"answer would be approving its own work. The answer goes on the story's record\n" +
+			"Run it in your own terminal. The hook refuses it from a tool call in every\n" +
+			"session of a project set up for the loop, because an agent that could answer\n" +
+			"would be approving its own work. The answer goes on the story's record\n" +
 			"with the tree it was given for, the story goes back to in_progress, and\n" +
 			"`sdlc start` picks it up again.\n\n" +
 			"Without a story, it answers for the story being worked on.\n\n" +
 			"With --unfreeze and --reason it also starts the story and lifts the test\n" +
 			"freeze, in one act: the answer to a frozen test that is wrong, after which\n" +
-			"/sdlc:next resumes the story at Gate 3.",
+			"/sdlc:next resumes the story at Gate 3.\n\n" +
+			"With --ran it records instead that you ran a landed story for real, as Gate 2's\n" +
+			"\"## Real run\" asked: `sdlc status` lists it under owed runs until you do. Name\n" +
+			"the story. The text is kept in the story's gate-record.json.",
 		Example: "  sdlc approve US-001\n" +
 			`  sdlc approve US-001 --reject "the migration has no way back"` + "\n" +
-			`  sdlc approve US-001 --unfreeze --reason "AC-2's test asserted the old message"`,
+			`  sdlc approve US-001 --unfreeze --reason "AC-2's test asserted the old message"` + "\n" +
+			`  sdlc approve US-001 --ran "ran sdlc status in a scratch project; it listed nothing owed"`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Here and not in runApprove, which is long enough already: it is
 			// still the first thing the command does.
 			if err := refuseInsideClaudeCode(cmd, "/sdlc:approve"); err != nil {
 				return err
+			}
+			if cmd.Flags().Changed("ran") {
+				if err := refuseRanWith(cmd, args, ran); err != nil {
+					return err
+				}
+				return runRan(cmd, args[0], ran)
 			}
 			if unfreeze {
 				return runApproveAndUnfreeze(cmd, args, reason)
@@ -128,6 +138,8 @@ func newApproveCmd() *cobra.Command {
 	cmd.Flags().StringVar(&reject, "reject", "", "send the work back instead, saying why")
 	cmd.Flags().BoolVar(&unfreeze, "unfreeze", false, "also start the story and lift the test freeze, in one act")
 	cmd.Flags().StringVar(&reason, "reason", "", "with --unfreeze, why the frozen tests have to change")
+	cmd.Flags().StringVar(&ran, "ran", "", "record a landed story's real run: what you ran and what it showed. "+
+		"It is kept in the story's gate-record.json, so never put a secret in it")
 	return cmd
 }
 
@@ -314,7 +326,8 @@ func approveTarget(s *store.Store, args []string) (string, error) {
 // recordAwaitingAnswer is the story's record, once it is known to hold an
 // escalation nobody has answered.
 func recordAwaitingAnswer(s *store.Store, id string) (*model.Record, error) {
-	if _, _, err := s.Story(id); err != nil {
+	story, _, err := s.Story(id)
+	if err != nil {
 		return nil, err
 	}
 	record, err := s.Record(id)
@@ -322,9 +335,16 @@ func recordAwaitingAnswer(s *store.Store, id string) (*model.Record, error) {
 		return nil, err
 	}
 	if _, ok := record.PendingEscalation(); !ok {
-		return nil, sdlcerr.New(sdlcerr.NothingToApprove,
+		refusal := sdlcerr.New(sdlcerr.NothingToApprove,
 			"nothing on "+quote(id)+" is waiting for a decision",
 			"no escalation is pending: a story waits for a person only after `sdlc escalate`")
+		// A person who read owed runs and typed approve is told how to record
+		// it, not only about escalations (US-137 human-advocate F-2).
+		if record.OwesRealRun() && landedForRun(story.Status, record, func() bool { return holdsAny(s)(id) }) {
+			refusal = refusal.WithFix(id + " owes a real run: record it with sdlc approve " + id +
+				" --ran \"<what you ran and what it showed>\"")
+		}
+		return nil, refusal
 	}
 	return record, nil
 }

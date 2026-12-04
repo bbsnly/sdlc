@@ -1079,10 +1079,12 @@ func TestAC8ACallDecidedInsideTheDeadlineIsAnsweredByteForByteAsItWasBefore(t *t
 				"says more). Instead: finish the gates -- `sdlc status` shows where this story stands; committing " +
 				"without them is for the person running the session to decide [commit-gate]"), ""},
 		{"an approval", command(root, "", "sdlc approve A-1"),
-			refusal("an approval is a person's answer to a question the loop stopped to ask them, and an agent that " +
-				"gave it would be approving its own work. Instead: hand the question over with `sdlc escalate <type> " +
-				"--message \"...\"` and stop; the person reads the work and runs `/sdlc:approve`, or `sdlc approve` in their own terminal " +
-				"[approval-is-a-human-decision]"), ""},
+			refusal("an approval is a person's answer to a question the loop stopped to ask them, or their word that " +
+				"they ran a landed story for real, and an agent that gave either would be vouching for its own work. " +
+				"Instead: say what the person must decide or run, and stop; the person runs `/sdlc:approve <ID>`, or " +
+				"`sdlc approve <ID>` in their own terminal, with `--ran \"...\"` for a landed story's real run; where " +
+				"the story you are working has a question for them not yet handed over, hand it over first with " +
+				"`sdlc escalate <type> --message \"...\"` [approval-is-a-human-decision]"), ""},
 		{"an acknowledgement from a session that holds no story",
 			inSession(command(root, "", "sdlc ack --through HEAD"), "session-b"),
 			refusal("acknowledging says a person has read what landed on trunk, and an agent that gave it would be " +

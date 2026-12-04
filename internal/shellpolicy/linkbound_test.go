@@ -438,16 +438,26 @@ func TestAC5AfterACdTheRefusalNamesTheWordAsTyped(t *testing.T) {
 // AC-12: a decision a person keeps, sent by env -C to a directory whose name
 // begins with a dash, is asked about there, as a cd to it would be. Read past
 // its options, the directory was dropped and the walk lost (US-035, the
-// verifier's second round).
+// verifier's second round). The rows were approve's until US-137 D-2 took it
+// out of the decisions that wait for a story; unfreeze is the one left, and an
+// approval sent the same way is refused without a question asked.
 func TestAC12ADecisionSentByEnvCIsAskedAboutWhereItSendsIt(t *testing.T) {
 	for command, want := range map[string]string{
-		"env -C -x sdlc approve A-1":      "-x",
-		"env -C /work/b sdlc approve A-1": "/work/b",
+		"env -C -x sdlc unfreeze --reason x":      "-x",
+		"env -C /work/b sdlc unfreeze --reason x": "/work/b",
 	} {
 		var asked []string
 		HumanDecisions(command, false, func(dir string) bool { asked = append(asked, dir); return false })
 		if !slices.Equal(asked, []string{want}) {
 			t.Errorf("AC-12: %q asked about %q, want %q", command, asked, want)
+		}
+	}
+	for _, command := range []string{"env -C -x sdlc approve A-1", "env -C /work/b sdlc approve A-1"} {
+		var asked []string
+		f, ok := HumanDecisions(command, false, func(dir string) bool { asked = append(asked, dir); return false })
+		if !ok || f.Rule != "approval-is-a-human-decision" || len(asked) != 0 {
+			t.Errorf("AC-5 D-2 %q with nothing waiting: reported %v under %s, asked about %q; want a refusal, unasked",
+				command, ok, f.Rule, asked)
 		}
 	}
 }

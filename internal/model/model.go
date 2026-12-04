@@ -1198,9 +1198,14 @@ type Record struct {
 	Approvals   []Approval          `json:"approvals"`
 	Reviews     []Review            `json:"reviews,omitempty"`
 	Security    *bool               `json:"security_sensitive,omitempty"`
-	Flags       map[string]any      `json:"flags,omitempty"`
-	Metrics     map[string]any      `json:"metrics,omitempty"`
-	Spend       []Spend             `json:"spend,omitempty"`
+	// RealRun is Gate 2's answer to whether a person must run the landed story
+	// for real, and the run once a person records it (US-137). Nil is nothing
+	// recorded; read it through RealRunNow, which also reads the answer of a
+	// record an older sdlc saved without the field.
+	RealRun *RealRun       `json:"real_run,omitempty"`
+	Flags   map[string]any `json:"flags,omitempty"`
+	Metrics map[string]any `json:"metrics,omitempty"`
+	Spend   []Spend        `json:"spend,omitempty"`
 	// Staffing is which agents the story needs and what each is asked for, in
 	// a project that turns the staffing on. Nil is none recorded, and then every
 	// agent is needed.
@@ -1420,6 +1425,85 @@ func (r *Record) SecuritySensitive() bool { return r.Security == nil || *r.Secur
 
 // SetSecuritySensitive records Gate 2's decision.
 func (r *Record) SetSecuritySensitive(v bool) { r.Security = &v }
+
+// RealRun is whether the story needs a person to run it for real once it has
+// landed, and what they recorded when they did.
+type RealRun struct {
+	Needed bool   `json:"needed"`
+	Ran    string `json:"ran,omitempty"`
+	RanAt  string `json:"ran_at,omitempty"`
+}
+
+// EventRealRun is each answer to RealRun, and each run recorded, as
+// "needed", "not-needed" or "ran: <the run on one line>". Every older sdlc
+// drops the field when it saves a record and keeps the events, so the answer
+// is rebuilt from them where the field is gone: a story that owes a run is not
+// taken off the list by a binary that never knew it owed one.
+const EventRealRun = "real_run"
+
+// The messages of EventRealRun.
+const (
+	realRunNeeded    = "needed"
+	realRunNotNeeded = "not-needed"
+	realRunRan       = "ran: "
+)
+
+// SetRealRun records Gate 2's answer. Where it says needed and the record does
+// already, the record is left as it is, a recorded run included: a raise never
+// erases a run a person recorded.
+func (r *Record) SetRealRun(needed bool, at time.Time) {
+	if now, ok := r.RealRunNow(); needed && ok && now.Needed {
+		return
+	}
+	r.RealRun = &RealRun{Needed: needed}
+	message := realRunNotNeeded
+	if needed {
+		message = realRunNeeded
+	}
+	r.Append(EventRealRun, message, at)
+}
+
+// RecordRealRun records a person's run: text as they gave it, and line as it
+// is printed on one line, which goes into the history.
+func (r *Record) RecordRealRun(text, line string, at time.Time) {
+	if r.RealRun == nil {
+		run, _ := r.RealRunNow()
+		run.Needed = true
+		r.RealRun = &run
+	}
+	r.RealRun.Ran = text
+	r.RealRun.RanAt = Timestamp(at)
+	r.Append(EventRealRun, realRunRan+line, at)
+}
+
+// RealRunNow is the real-run answer the record holds, false where Gate 2
+// recorded none. Where the field is gone, it is rebuilt from the last
+// EventRealRun.
+func (r *Record) RealRunNow() (RealRun, bool) {
+	if r.RealRun != nil {
+		return *r.RealRun, true
+	}
+	for _, e := range slices.Backward(r.Events) {
+		if e.Type != EventRealRun {
+			continue
+		}
+		switch {
+		case e.Message == realRunNeeded:
+			return RealRun{Needed: true}, true
+		case e.Message == realRunNotNeeded:
+			return RealRun{}, true
+		case strings.HasPrefix(e.Message, realRunRan):
+			return RealRun{Needed: true, Ran: strings.TrimPrefix(e.Message, realRunRan), RanAt: e.At}, true
+		}
+	}
+	return RealRun{}, false
+}
+
+// OwesRealRun reports whether a person still owes the story's real run.
+func (r *Record) OwesRealRun() bool {
+	run, ok := r.RealRunNow()
+	return ok && run.Needed && run.Ran == ""
+}
 
 // AddReview appends a review and returns it with its round filled in. Reviews
 // are history: a second round does not overwrite the first, because "what did

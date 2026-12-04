@@ -270,6 +270,9 @@ func TestAC3DoctorSaysNothingMoreOfAProjectWhoseCommandsTheHookAllows(t *testing
 	// to be healthy, as TestDoctorSaysEverythingChecksOutOnACleanProject has it.
 	cfg.Commands["lint"] = "true"
 	cfg.Commands["coverage"] = "echo 100"
+	// US-137 AC-3: a project with no commands.run is advised to set one, which
+	// is a warning and not ok; a healthy project has every check ok.
+	cfg.Commands["run"] = "true"
 	wtWriteJSON(t, filepath.Join(root, config.File), cfg)
 	name := "sdlc"
 	if runtime.GOOS == "windows" {
@@ -294,7 +297,7 @@ func TestAC3DoctorSaysNothingMoreOfAProjectWhoseCommandsTheHookAllows(t *testing
 			t.Errorf("%s = %s (%s) in a healthy project", c.Name, c.State, c.Detail)
 		}
 	}
-	want := "git repository,git command,configuration,backlog,loop state,review policy,project contract,commands,freeze check,sdlc on PATH"
+	want := "git repository,git command,configuration,backlog,loop state,review policy,project contract,commands,freeze check,run command,sdlc on PATH"
 	if got := strings.Join(names, ","); got != want {
 		t.Errorf("the healthy report's checks are %s, want %s", got, want)
 	}

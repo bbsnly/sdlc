@@ -906,12 +906,18 @@ type allTraceRow struct {
 	Truncated         bool                  `json:"truncated"`
 	maturityFigures
 	Earlier []earlierRecord `json:"earlier,omitempty"`
+	// record is the latest record the row was read from, kept for the owed
+	// runs, which are read from it rather than from a second read.
+	record *model.Record
 }
 
 type allTrace struct {
 	Stories        []allTraceRow       `json:"stories"`
 	Medians        map[string]*float64 `json:"medians"`
 	FirstPassShare *float64            `json:"first_pass_share"`
+	// OwedRuns is every landed story whose real run a person still owes
+	// (US-137 AC-5).
+	OwedRuns []string `json:"owed_runs,omitempty"`
 }
 
 // medianColumns are the columns --all takes a median of, in the text's order.
@@ -931,6 +937,7 @@ func traceAll(cmd *cobra.Command) error {
 		return err
 	}
 	doc := allTrace{Stories: []allTraceRow{}}
+	held := holdsAny(s)
 	for _, story := range b.Stories {
 		row, ok, err := allRowOf(cmd, s, story.ID)
 		if err != nil {
@@ -938,6 +945,9 @@ func traceAll(cmd *cobra.Command) error {
 		}
 		if ok {
 			doc.Stories = append(doc.Stories, row)
+			if row.record.OwesRealRun() && landedForRun(story.Status, row.record, func() bool { return held(story.ID) }) {
+				doc.OwedRuns = append(doc.OwedRuns, story.ID)
+			}
 		}
 	}
 	doc.Medians, doc.FirstPassShare = mediansOf(doc.Stories)
@@ -972,7 +982,7 @@ func allRowOf(cmd *cobra.Command, s *store.Store, id string) (allTraceRow, bool,
 		Escalations: map[string]int{}, Restaffings: restaffingsOf(record), ReviewRounds: map[string]int{}, Reviewers: st.Reviewers,
 		FirstPass:         firstPass(record, rp.ended),
 		FailedAfterCommit: failedAfterCommit(rp), SkippedLines: st.SkippedLines, Truncated: st.Truncated,
-		maturityFigures: st.maturityFigures, Earlier: earlierOf(cmd, id, kept, latest),
+		maturityFigures: st.maturityFigures, Earlier: earlierOf(cmd, id, kept, latest), record: record,
 	}
 	if rp.ended {
 		end := trace.Stamp(rp.whole.to)
@@ -1184,6 +1194,9 @@ func writeAllTrace(w io.Writer, doc allTrace) error {
 		p.linef("first-pass success, of the stories that ended: %.0f%%", *doc.FirstPassShare*100)
 	}
 	p.linef("a story still in progress is left out of the medians; %s is a figure its story did not record", unrecorded)
+	if line := owedRunsLine(doc.OwedRuns, nil); line != "" {
+		p.linef("%s", line)
+	}
 	return p.err
 }
 

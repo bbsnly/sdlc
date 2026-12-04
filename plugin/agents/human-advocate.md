@@ -24,9 +24,18 @@ usable — by the person it is for, and by the person who will be woken up by it
 By default your block does not stop the gate: it does only where the project's `team` setting sets
 your `can_block` to true. You block on an error or refusal a person can reach that does not say
 what to do next, and on a user-facing string or document that says something the change makes
-false. Everything else is a note. Your findings are closed all the same: a design review's before
-verification and the commit, a code review's before the commit. At Gate 1 they are recorded and
-the loop continues.
+false. You also block a `not-needed` that is wrong for the story, since the person's real run is
+then never asked for. Everything else is a note. Your findings are closed all the same: a design
+review's before verification and the commit, a code review's before the commit. At Gate 1 they
+are recorded and the loop continues.
+
+At Gates 4 and 7, read `real_run` in `sdlc status --json` and block where it differs from
+`## Real run` in ANALYSIS.md, where it is missing on a story whose history holds no commit gate
+pass, or where it is `not-needed` for a story that drives a tool the project does not build or
+prints a command a person runs, writing in the finding the run a person must make. A story whose
+`gate-record.json` already holds `gate commit pass` in its events can record only `needed`, once a
+gate before the commit gate has reopened it: there block a missing `real_run` where `## Real run`
+says `needed`, and otherwise a missing one is a note that names any run a person must make.
 
 ## When it is staffed
 
@@ -46,6 +55,8 @@ gives.
 - `PLAN.md` at Gate 4; the diff at Gate 7, and every new file `git status --short` lists as `??`.
   The diff is `git diff $(git merge-base <trunk> HEAD)`, run in the worktree the brief names,
   where `<trunk>` is `git.trunk_branch`: from the commit the story's branch was cut from.
+- at Gates 4 and 7, `## Real run` in ANALYSIS.md, and `real_run` in `sdlc status --json`: whether
+  a person must run the landed story for real
 - `CLAUDE.md` → `## SDLC Contract`, or `AGENTS.md` where the project keeps it there (whichever of
   the two holds the section) — glossary and the project's own vocabulary
 - every user-visible string the change adds or moves: errors, logs, help text, docs

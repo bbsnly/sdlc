@@ -25,6 +25,10 @@ type unreadDecisions struct {
 	// short of them is never shown as complete (security F-5 of the design
 	// review).
 	unknown []string
+	// owed is every landed story whose real run a person still owes, and
+	// owedUnknown every done story whose record could not be read, read in the
+	// same pass so that status reads each record once (US-137).
+	owed, owedUnknown []string
 }
 
 // storyDecisions is how many decisions one story holds.
@@ -44,9 +48,13 @@ type committedDecisions struct {
 // never commits, so no ack could ever clear it, and its decisions stay in its
 // DECISIONS.md and in `sdlc trace --all` (human-advocate F-3). A record that
 // cannot be read does not fail status: it is said on warn, and listed.
+//
+// It also collects the owed runs, from the records it reads anyway: a second
+// pass over every landed story would read each record twice on every status.
 func countUnreadDecisions(ctx context.Context, s *store.Store, backlog *model.Backlog, warn io.Writer) unreadDecisions {
 	var u unreadDecisions
 	var committed []committedDecisions
+	held := holdsAny(s)
 	for i := range backlog.Stories {
 		id := backlog.Stories[i].ID
 		if backlog.Stories[i].Status == model.StatusDropped || !s.RecordStored(id) {
@@ -54,18 +62,13 @@ func countUnreadDecisions(ctx context.Context, s *store.Store, backlog *model.Ba
 		}
 		record, err := s.Record(id)
 		if err != nil {
-			u.unknown = append(u.unknown, id)
-			fmt.Fprintf(warn, "sdlc: the decisions of %s are not counted: %s could not be read (%s); "+
-				"they are counted again once it reads, and git history holds the last committed copy of it\n",
-				id, store.RecordPath(id), oneLine(err.Error()))
+			noteUnreadable(&u, id, backlog.Stories[i].Status, err, warn)
 			continue
 		}
-		n := 0
-		for _, e := range record.Events {
-			if e.Type == model.EventDecision {
-				n++
-			}
+		if record.OwesRealRun() && landedForRun(backlog.Stories[i].Status, record, func() bool { return held(id) }) {
+			u.owed = append(u.owed, id)
 		}
+		n := decisionsIn(record)
 		switch {
 		case n == 0:
 		case record.Pass(model.GateCommit):
@@ -80,6 +83,29 @@ func countUnreadDecisions(ctx context.Context, s *store.Store, backlog *model.Ba
 	}
 	u.total += u.committed
 	return u
+}
+
+// noteUnreadable notes a story whose record could not be read: its decisions are
+// not counted, and whether a done one owes a run is not known.
+func noteUnreadable(u *unreadDecisions, id string, status model.Status, err error, warn io.Writer) {
+	u.unknown = append(u.unknown, id)
+	if status == model.StatusDone {
+		u.owedUnknown = append(u.owedUnknown, id)
+	}
+	fmt.Fprintf(warn, "sdlc: the decisions of %s are not counted, and any real run it owes is not listed: %s could not be read (%s); "+
+		"they are counted again once it reads, and git history holds the last committed copy of it\n",
+		id, store.RecordPath(id), oneLine(err.Error()))
+}
+
+// decisionsIn is how many decisions the record holds.
+func decisionsIn(record *model.Record) int {
+	n := 0
+	for _, e := range record.Events {
+		if e.Type == model.EventDecision {
+			n++
+		}
+	}
+	return n
 }
 
 // unreadCommitted is the committed stories whose commit the person's ack does

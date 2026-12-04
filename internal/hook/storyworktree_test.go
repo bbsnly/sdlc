@@ -729,7 +729,8 @@ func TestAC6APersonsApprovalIsRefusedInANestedStoryWorktreeWhileTheStoryWaits(t 
 		}
 	}
 	for _, o := range swOpenings(l) {
-		for _, command := range []string{"sdlc approve A-1", "sdlc approve"} {
+		// US-137 D-2 refuses approve whatever waits; unfreeze still asks.
+		for _, command := range []string{"sdlc approve A-1", "sdlc approve", "sdlc unfreeze --reason x"} {
 			if got := swAsk(t, wtNobody, o, "Bash", map[string]any{"command": command}, nil); !denied(got) {
 				t.Errorf("AC-6 %s: a session ran %q while A-1 waits for a person", o.name, command)
 			}

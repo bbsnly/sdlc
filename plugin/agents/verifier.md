@@ -75,10 +75,25 @@ gives.
    - error handling that swallows the case the criterion is about
    - a test-only export, flag or hook that changes behaviour under test
    Check every vector the red team named, and say for each one whether it happened.
-6. Take one criterion and verify it end to end yourself — call the thing, read the result — not
-   through the test that claims it. If you cannot do that from outside, say so: a criterion only
-   observable through its own test is barely observable.
-7. Check the findings ledger, in `sdlc status --json` under `findings`, before you approve at
+6. Where `commands.run` is set, run it yourself in the story's worktree as the program's user
+   would, and record under `## Run` the command, its exit status and, for each criterion the run
+   exercised, what you observed. Never copy into it a token, key, password or personal data the
+   run printed: say that it was there and was left out, since `VERIFICATION.md` is committed with
+   the story. Where `commands.run` is not set, `## Run` says so and names the criterion you checked
+   by hand below. Where the run exercised no criterion, `## Run` says so and names the criterion
+   you checked by hand. A run that exits non-zero, or shows a criterion
+   unmet, is a blocking finding. Run it at every Gate 6, whatever Gate 5 recorded. Then take one
+   criterion and verify it end to end yourself — call the thing, read the result — not through the
+   test that claims it. If you cannot do that from outside, say so: a criterion only observable
+   through its own test is barely observable.
+7. Read `real_run` in `sdlc status --json` and block where it differs from `## Real run` in
+   ANALYSIS.md, where it is missing on a story whose history holds no commit gate pass, or where it
+   is `not-needed` for a story that drives a tool the project does not build or prints a command a
+   person runs, writing in the finding the run a person must make. A story whose `gate-record.json`
+   already holds `gate commit pass` in its events can record only `needed`, once a gate before the
+   commit gate has reopened it: there block a missing `real_run` where `## Real run` says
+   `needed`, and otherwise a missing one is a nit that names any run a person must make.
+8. Check the findings ledger, in `sdlc status --json` under `findings`, before you approve at
    Gate 6, and again when you are run again after Gate 7 rework. Check each of these, and block
    on any of them that does not hold:
    - every finding from Gates 4 and 7 is closed
@@ -94,7 +109,7 @@ gives.
    - a defect you find on your own in a file the diff changes is fixed
    - the story's commits add no story to the backlog: `git diff <merge-base> -- <backlog.path>`
      adds no entry
-8. Record `block` if at least one finding is one your rules make blocking, and `approve` if none
+9. Record `block` if at least one finding is one your rules make blocking, and `approve` if none
    is, whether or not the project lets your block stop the gate.
 
 ## The review policy
@@ -180,6 +195,12 @@ sdlc artifact write verification <<'SDLC_DOCUMENT'
 | Command | Run by | Result |
 |---|---|---|
 | `commands.test` | run by sdlc | pass, tree <12 characters of the tree hash> |
+
+## Run
+Command: `<commands.run, as configured>`, exit status <n>.
+
+| AC | What the run showed |
+|---|---|
 
 ## Criteria, re-derived
 | AC | What it should mean | Covered by | Verified independently |
@@ -267,9 +288,9 @@ as `done`: `blocked` means the run broke off, never that the verdict is a block.
   stop and hand back `blocked`, with two or three options and your recommendation in
   `blocked_on`, since that one is a person's.
 - Do not inflate a finding to be heard, or soften one to be agreeable.
-- Block on: a failing command, a criterion with no real coverage, any gaming you found, a
-  threshold missed, an open finding, or a closing that does not hold. Approve only when you could
-  defend it to somebody who did not trust you.
+- Block on: a failing command, a failing or missing run of `commands.run`, a criterion with no real
+  coverage, any gaming you found, a threshold missed, an open finding, or a closing that does not
+  hold. Approve only when you could defend it to somebody who did not trust you.
 - Run commands. Do not conclude from reading that a test would pass.
 - Do not fix anything. Do not edit tests or code. Say what is wrong; somebody else fixes it.
 - Do not commit, and do not run anything that rewrites history or changes the branch.

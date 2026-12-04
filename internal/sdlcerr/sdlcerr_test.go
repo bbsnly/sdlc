@@ -408,6 +408,13 @@ func TestEveryCodeKeepsTheNumberItWasReleasedWith(t *testing.T) {
 	// it is registered. TestUS141AC3TheLadderCodeIsDocumentedAndItsFixSaysTheOrder
 	// says what it is for.
 	released = append(released, pin{registered("SDLC-E0099"), "SDLC-E0099"})
+	// US-137 AC-2: `sdlc gate verification pass` refused a VERIFICATION.md
+	// with no `## Run` section naming a criterion where commands.run is set,
+	// the next after SDLC-E0099. Pinned outright and found by number, as
+	// SDLC-E0099 is: the row fails by rendering as nothing until it is
+	// registered. TestUS137AC2TheRunCodeIsDocumentedAndItsFixSaysToRunCommandsRunAndRecordWhatItShowed
+	// says what it is for.
+	released = append(released, pin{registered("SDLC-E0100"), "SDLC-E0100"})
 	for _, r := range released {
 		if got := r.code.String(); got != r.id {
 			t.Errorf("%s now renders as %s: a released code was renumbered", r.id, got)

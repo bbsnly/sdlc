@@ -1,8 +1,8 @@
 ---
 name: approve
-description: Answer the question a story is waiting on you for, approving the work or sending it back with --reject. You type it; the model cannot.
+description: Answer the question a story is waiting on you for, approving the work or sending it back with --reject, or record a landed story's real run, saying what you ran with --ran. You type it; the model cannot.
 disable-model-invocation: true
-argument-hint: <story-id> [--reject <why>] [--unfreeze --reason <why>]
+argument-hint: <story-id> [--reject <why>] [--unfreeze --reason <why>] [--ran "what you ran and what it showed"]
 ---
 
 # `/sdlc:approve` did not run
@@ -16,3 +16,6 @@ the same arguments at the prompt in Claude Desktop, or `sdlc approve` in a termi
 Code. If they say they typed it themselves, `/sdlc:doctor`, or `sdlc doctor` in a terminal, says
 whether the sdlc the hook runs is found and which release it is. Do not run `sdlc approve`
 yourself, and do not make the decision another way. Do nothing else.
+
+`--ran` records a landed story's real run, the one `sdlc status` lists under owed runs, and is kept
+in the story's gate-record.json. Only the person who made the run records it.

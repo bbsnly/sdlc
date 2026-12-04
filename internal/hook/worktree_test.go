@@ -176,7 +176,8 @@ func TestT1ApproveIsRefusedInAWorktreeWhileItsStoryWaitsInTheMainCheckout(t *tes
 		}
 	}
 
-	for _, command := range []string{"sdlc approve A-1", "sdlc approve"} {
+	// US-137 D-2 refuses approve whatever waits; unfreeze still asks.
+	for _, command := range []string{"sdlc approve A-1", "sdlc approve", "sdlc unfreeze --reason x"} {
 		if got := wtAsk(t, wtNobody, wt, "Bash", map[string]any{"command": command}, noEnv); !denied(got) {
 			t.Errorf("a session in the worktree ran %q while A-1 waits for a person", command)
 		}

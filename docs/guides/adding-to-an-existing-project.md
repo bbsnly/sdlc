@@ -153,6 +153,8 @@ sdlc doctor
   problem  commands on PATH     golangci-lint is not installed, so lint would fail
                                 fix: install golangci-lint, or clear commands.lint in .sdlc/config.json
   ok       freeze check         commands.freeze_check is not set, so sdlc freeze runs no check
+  warning  run command          commands.run is not set, so the verifier checks one criterion by hand at Gate 6
+                                fix: set commands.run in .sdlc/config.json to a command that builds the program and drives it as its user would; docs/configuration.md has examples
   ok       sdlc on PATH         /usr/local/bin/sdlc
 
 1 problem. The fix is above it.
@@ -162,6 +164,11 @@ Read down the left-hand column. Each `problem` has its fix directly beneath
 it. Here the guess was right but the tool is missing, so you either install
 golangci-lint or set `commands.lint` to `""` to go without a lint step. When
 nothing is wrong, the last line reads `Everything checks out.`
+
+A `warning` is advice and does not count as a problem. The one here says no
+`commands.run` is set, so the verifier will check one criterion by hand rather
+than run your program for real; [The run command](../configuration.md#the-run-command)
+shows how to set one.
 
 `doctor` is quick because it does not run your commands. It only checks that
 the program each one starts with is installed, so a test command that is

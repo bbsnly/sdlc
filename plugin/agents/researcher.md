@@ -71,6 +71,13 @@ gives.
    recommend one for every question, with the reason. A product question is what the loop
    escalates to a person, once, and `details.open_questions` counts the product ones. The loop
    records an implementation question as you recommend, and asks nobody.
+6. Decide whether a person must run the story for real once it has landed, and say so in
+   ANALYSIS.md under a section `## Real run`, which starts with `needed` or `not-needed`. It is
+   `needed` where the story drives a tool the project does not build, such as an agent host, a
+   provider or a forge, or prints a command a person runs, since green tests do not show either
+   works. Where it is `needed`, name the one real run a person must make and what it should show.
+   The loop records your answer at Gate 2 with `--real-run`, and `sdlc status` lists the story
+   under owed runs once it has landed, until a person records the run.
 
 ## Maturity
 

@@ -79,6 +79,14 @@ type statusPayload struct {
 	DecisionsUnread  int      `json:"decisions_unread"`
 	DecisionsUnknown []string `json:"decisions_unknown,omitempty"`
 	decisionsLine    string
+	// RealRun is Gate 2's answer for the active story, needed or not-needed,
+	// left out until Gate 2 records one: the verifier and the human advocate
+	// compare it with ANALYSIS.md (US-137). OwedRuns is every landed story
+	// whose real run a person still owes, and OwedRunsUnknown every landed
+	// story whose record could not be read, so its run is not known.
+	RealRun         string   `json:"real_run,omitempty"`
+	OwedRuns        []string `json:"owed_runs,omitempty"`
+	OwedRunsUnknown []string `json:"owed_runs_unknown,omitempty"`
 	// BelowProduction is every done story whose last record is below production,
 	// which a person may raise with sdlc promote.
 	BelowProduction []belowProduction `json:"below_production,omitempty"`
@@ -253,6 +261,7 @@ func runStatus(cmd *cobra.Command) error {
 	v.payload.Consolidate = consolidateOf(s, backlog)
 	unread := countUnreadDecisions(cmd.Context(), s, backlog, cmd.ErrOrStderr())
 	v.payload.DecisionsUnread, v.payload.DecisionsUnknown, v.payload.decisionsLine = unread.total, unread.unknown, unread.line()
+	v.payload.OwedRuns, v.payload.OwedRunsUnknown = unread.owed, unread.owedUnknown
 	v.payload.BelowProduction = belowProductionOf(s, backlog, cmd.ErrOrStderr())
 
 	if wantJSON(cmd) {
@@ -283,6 +292,7 @@ func (v *statusView) readActive(cmd *cobra.Command, p *config.Project) error {
 		payload.Gates[string(gate)] = string(result.Status)
 	}
 	payload.Maturity = string(record.MaturityLevel())
+	payload.RealRun = realRunWord(record)
 	if next, ok := record.NextGate(); ok {
 		payload.NextGate = string(next)
 	}
@@ -405,6 +415,9 @@ func (v *statusView) print(w io.Writer) {
 	}
 	if payload.decisionsLine != "" {
 		fmt.Fprintf(w, "\n%s\n", payload.decisionsLine)
+	}
+	if line := owedRunsLine(payload.OwedRuns, payload.OwedRunsUnknown); line != "" {
+		fmt.Fprintln(w, line)
 	}
 	v.printAdvice(w, finished, notHereNext)
 	if payload.Consolidate != nil {

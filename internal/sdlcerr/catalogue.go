@@ -344,6 +344,13 @@ var (
 	// take; this one is for a reader who arrives from the code alone.
 	StaffingStepSkipped = register("SDLC-E0099",
 		`an amendment raises an agent one step of the order at a time: its effort one step up "team.efforts", no higher than "team.effort_ceiling"; at the ceiling, its model one step up "team.models", with its effort one lower where the agent's "lowest" allows; never both at once. A check, a lowering and leaving an agent out are not limited, and an agent brought back is judged against what it last had. Amend again with the one step the message names; where no raise is left, a person raises the agent with "/sdlc:assign", or "sdlc staffing assign" in their own terminal`)
+
+	// RunNotRecorded is a verification pass whose VERIFICATION.md has no
+	// "## Run" section naming one of the story's criteria, where the project
+	// sets commands.run (US-137 AC-2). Before it, every gate could pass on
+	// tests alone, and a program that never ran for real was called done.
+	RunNotRecorded = register("SDLC-E0100",
+		`have the verifier run commands.run in the story's worktree and record under "## Run" in VERIFICATION.md the command, its exit status and what it showed for each criterion it exercised, naming the criterion by its id; the verifier stores the document with "sdlc artifact write verification", then pass the gate again`)
 )
 
 // entry is one row of the catalogue.

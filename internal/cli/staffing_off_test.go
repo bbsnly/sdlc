@@ -379,6 +379,27 @@ func stfWithoutMaturity(transcript string) string {
 	return stfMaturityLine.ReplaceAllString(stfWithoutKeys(transcript, stfMaturityKey), "")
 }
 
+// stfRealRunKey is a JSON key of what US-137 adds: the real run a story's
+// record keeps and the owed runs status and trace list.
+var stfRealRunKey = regexp.MustCompile(`"(real_run|owed_runs)[a-z_]*":\s*`)
+
+// stfWithoutUS137 is a transcript with what US-137 added taken out: this test
+// is about the staffing, and us137_test.go and the sandbox's doctor golden
+// hold what it prints. In that order: doctor's run command check in the JSON,
+// with the comma that joined it to the next; its line and fix in prose; the
+// members of stfRealRunKey; and a line of prose naming owed runs.
+func stfWithoutUS137(transcript string) string {
+	for _, gone := range []*regexp.Regexp{
+		regexp.MustCompile(`\{"name":"run command"[^{}]*\},`),
+		regexp.MustCompile(`,\{"name":"run command"[^{}]*\}`),
+		regexp.MustCompile(`(?m)^  [a-z]+ +run command +.*\n(^ +fix: .*\n)?`),
+	} {
+		transcript = gone.ReplaceAllString(transcript, "")
+	}
+	transcript = stfWithoutKeys(transcript, stfRealRunKey)
+	return regexp.MustCompile(`(?m)^[^$\n].*\bowed runs?\b.*\n`).ReplaceAllString(transcript, "")
+}
+
 // stfWithoutKeys is transcript with every value under a key that key matches
 // taken out, with the comma that joined it to its object.
 func stfWithoutKeys(transcript string, key *regexp.Regexp) string {
@@ -477,8 +498,10 @@ func TestAC2WithEveryDefaultEveryCommandPrintsWhatTheStaffingPrintedBeforeTheSto
 			if err != nil {
 				t.Fatalf("the output the tool printed before the story is not there to compare with: %v", err)
 			}
-			got := stfWithoutMaturity(stfWithoutGateRuns(stfWithoutCommitPause(stfWithoutReviewPolicy(stfWithoutFindings(stfWithoutConfigComments(t, stfOffWalk(t, form.json, form.noTeam)))))))
-			wanted := stfWithoutMaturity(stfWithoutGateRuns(stfWithoutCommitPause(stfWithoutReviewPolicy(stfWithoutFindings(stfWithoutConfigComments(t, string(want)))))))
+			got := stfWithoutMaturity(stfWithoutGateRuns(stfWithoutCommitPause(stfWithoutReviewPolicy(stfWithoutFindings(
+				stfWithoutUS137(stfWithoutConfigComments(t, stfOffWalk(t, form.json, form.noTeam))))))))
+			wanted := stfWithoutMaturity(stfWithoutGateRuns(stfWithoutCommitPause(stfWithoutReviewPolicy(stfWithoutFindings(
+				stfWithoutUS137(stfWithoutConfigComments(t, string(want))))))))
 			if got == wanted {
 				return
 			}

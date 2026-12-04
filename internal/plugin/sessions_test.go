@@ -244,8 +244,8 @@ func changed(before, after map[string]string) []string {
 // or in one with a story another session or a terminal started, or handed to a
 // person -- hears nothing from it, is never sent back at the end of its turn,
 // and has nothing written for it, with the binary installed and without it. It
-// is refused nothing but a person's decisions: `sdlc approve` and
-// `sdlc unfreeze` where a story is under way or handed over, and `sdlc ack` and
+// is refused nothing but a person's decisions: `sdlc unfreeze` where a story
+// is under way or handed over, and `sdlc approve` (US-137 D-2), `sdlc ack` and
 // a command nested too deep to read in any repository that uses sdlc. The
 // session that started the story is the control: the same calls there are
 // refused, formatted and sent back, and without the binary it is told that
@@ -289,8 +289,9 @@ func TestOnlyTheSessionThatStartedAStoryHearsFromThePlugin(t *testing.T) {
 	nested := "echo " + strings.Repeat("$(", 33) + "date" + strings.Repeat(")", 33)
 	// decision is set on a command that makes a person's decision: "story" for
 	// one on a story, refused while a story waits for it, and "project" for one
-	// refused wherever sdlc is used: acknowledging the log, or a command too deep
-	// to read, which could hold that.
+	// refused wherever sdlc is used: an approval, which US-137 D-2 refuses
+	// whether or not a story waits, acknowledging the log, or a command too deep
+	// to read, which could hold either.
 	calls := []struct {
 		name, event, tool, decision string
 		input                       map[string]any
@@ -300,7 +301,7 @@ func TestOnlyTheSessionThatStartedAStoryHearsFromThePlugin(t *testing.T) {
 		{"a write to the configuration", "PreToolUse", "Write", "", map[string]any{"file_path": ".sdlc/config.json"}},
 		{"a file written", "PostToolUse", "Write", "", map[string]any{"file_path": "internal/x.go"}},
 		{"the end of a turn", "Stop", "", "", nil},
-		{"an approval", "PreToolUse", "Bash", "story", map[string]any{"command": "sdlc approve A-1"}},
+		{"AC-5 D-2 an approval", "PreToolUse", "Bash", "project", map[string]any{"command": "sdlc approve A-1"}},
 		{"lifting the freeze", "PreToolUse", "Bash", "story", map[string]any{"command": "sdlc unfreeze --reason x"}},
 		{"an approval, then an acknowledgement", "PreToolUse", "Bash", "project",
 			map[string]any{"command": "sdlc approve A-1; sdlc ack --through HEAD"}},

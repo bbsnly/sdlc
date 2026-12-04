@@ -139,6 +139,7 @@ const (
 	checkBacklog         = "backlog"
 	checkCommands        = "commands"
 	checkFreezeCheck     = "freeze check"
+	checkRunCommand      = "run command"
 	checkPolicyFile      = "review policy"
 )
 
@@ -227,6 +228,7 @@ func runChecks(ctx context.Context) []check {
 	}
 	out = append(out, commandChecks(root, cfg)...)
 	add(freezeCheckLine(cfg))
+	add(runCommandLine(cfg))
 	add(binaryCheck(env))
 	return out
 }
@@ -534,7 +536,7 @@ func (p *stateProbe) countWorktrees() {
 // got all the way through.
 var checkOrder = []string{
 	checkGitRepository, checkGitCommand, checkConfiguration, checkBacklog, checkLoopState, checkPolicyFile,
-	checkProjectContract, checkCommands, checkFreezeCheck, checkSdlcOnPath,
+	checkProjectContract, checkCommands, checkFreezeCheck, checkRunCommand, checkSdlcOnPath,
 }
 
 // configurationProblem is what the configuration check says of an error that
@@ -912,6 +914,20 @@ func freezeCheckLine(cfg config.Config) check {
 	}
 	return check{Name: checkFreezeCheck, State: stateOK,
 		Detail: freezeCheckKey + " is set, so sdlc freeze runs it before it records anything"}
+}
+
+// runCommandLine says whether the verifier has commands.run to run at Gate 6
+// (US-137 AC-3). It is advice, never a problem: a project with no program to
+// run checks a criterion by hand. The command itself is never printed.
+func runCommandLine(cfg config.Config) check {
+	if strings.TrimSpace(cfg.Commands["run"]) == "" {
+		return check{Name: checkRunCommand, State: stateWarning,
+			Detail: "commands.run is not set, so the verifier checks one criterion by hand at Gate 6",
+			Fix: "set commands.run in .sdlc/config.json to a command that builds the program and drives it as its " +
+				"user would; docs/configuration.md has examples"}
+	}
+	return check{Name: checkRunCommand, State: stateOK,
+		Detail: "commands.run is set, so the verifier runs it at Gate 6 and records what it showed"}
 }
 
 // shellBuiltins are what a shell has without a program on PATH. `source` is

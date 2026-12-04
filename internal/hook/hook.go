@@ -425,12 +425,12 @@ func decide(event string, raw []byte, getenv func(string) string, warn func(stri
 		// Except a person's decisions, from any session, in a project that takes
 		// part. The log of what landed on trunk is always there for a person to
 		// read, so acknowledging it is always refused, and so is a command too
-		// deep to read, which could hold that. A decision on a story waits for a
-		// story that has one: an escalation ends the iteration, so its approval
-		// always comes while no session is held, and a session the story is not
-		// held in could otherwise approve it or lift its freeze. Where no story
-		// has one waiting, that is refused nobody. The command is read before the
-		// project's state, which is read only for a decision on a story.
+		// deep to read, which could hold that. An unfreeze waits for a story that
+		// has one under way or handed over, and where none waits it is refused
+		// nobody. Approve, ack, remap, promote and release are refused whatever
+		// the project holds: since US-137 an approval also records a landed
+		// story's real run, where nothing waits. The command is read before the
+		// project's state, which is read only for an unfreeze.
 		if rest := humanDecisionsOnly(getenv, p, path); rest != nil {
 			return rest, event, true, nil
 		}
@@ -1515,8 +1515,10 @@ func storyWaits(getenv func(string) string, p payload, reached []string) func(di
 // awaitsDecision reports whether a story in project has a decision waiting for a
 // person: a story is under way, whose freeze is the person's to lift, or a story
 // was handed to a person and nobody has answered. These are the states in which
-// `sdlc unfreeze` and `sdlc approve` do anything. A file that will not read says
-// nothing is waiting, as it does to those commands.
+// `sdlc unfreeze` does anything. `sdlc approve` is not asked about them: since
+// US-137 D-2 the hook refuses it in every session of a project set up for the
+// loop, because `--ran` acts on a finished story where nothing waits. A file
+// that will not read says nothing is waiting, as it does to unfreeze.
 //
 // The records are the main checkout's, and where it cannot be found, a
 // decision is taken to be waiting: an escalation ends the iteration, so the

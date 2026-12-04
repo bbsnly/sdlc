@@ -595,6 +595,9 @@ func TestAC5TheTypedArgumentsReachTheCommandAsWordsAndNeverAShell(t *testing.T) 
 			[]string{"unfreeze", "--reason", "the test was wrong"}},
 		{"AC-5 a single-quoted phrase", "sdlc:approve", `A-1 --reject 'not yet; see AC-2'`,
 			[]string{"approve", "A-1", "--reject", "not yet; see AC-2"}},
+		// US-137 AC-5: a person records their real run through the same route.
+		{"AC-5 US-137 the real run as a double-quoted phrase", "sdlc:approve", `A-1 --ran "ran it in a scratch repo; it printed the id"`,
+			[]string{"approve", "A-1", "--ran", "ran it in a scratch repo; it printed the id"}},
 		{"AC-5 a single quote inside double quotes", "sdlc:unfreeze", `--reason "AC-1's test was wrong"`,
 			[]string{"unfreeze", "--reason", "AC-1's test was wrong"}},
 		{"AC-5 a command after a semicolon", "sdlc:approve", "A-1; touch pwned", []string{"approve", "A-1;", "touch", "pwned"}},

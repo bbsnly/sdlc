@@ -914,6 +914,21 @@ func u129WithoutUS070(walk string) string {
 	return u129MaturityLine.ReplaceAllString(u129WithoutMembers(walk, u129Maturity), "")
 }
 
+// u129RealRun is a JSON member of what US-137 adds: the real run a story's
+// record keeps and the owed runs status and trace list.
+var u129RealRun = regexp.MustCompile(`"(real_run|owed_runs)[a-z_]*":\s*`)
+
+// u129WithoutUS137 is the walk less what US-137 adds, on both sides: doctor's
+// run command line and its fix, which the walk's configuration, with no
+// commands.run, prints as advice; the members of u129RealRun; and a line of
+// prose naming owed runs. us137_test.go and the sandbox's doctor golden hold
+// what they say.
+func u129WithoutUS137(walk string) string {
+	walk = regexp.MustCompile(`(?m)^  [a-z]+ +run command +.*\n(^ +fix: .*\n)?`).ReplaceAllString(walk, "")
+	walk = regexp.MustCompile(`(?m)^[^=\n].*\bowed runs?\b.*\n`).ReplaceAllString(walk, "")
+	return u129WithoutMembers(walk, u129RealRun)
+}
+
 // u129WithoutMembers is text with every JSON member whose key matches key taken
 // out, with the comma that joined it to its object.
 func u129WithoutMembers(text string, key *regexp.Regexp) string {
@@ -991,6 +1006,7 @@ func TestAC2TheWalkPrintsExitsAnswersAndWritesWhatItDidAtTheBase(t *testing.T) {
 	got = u129WithoutUS134(got, want)
 	got, want = u129WithoutCommitPause(got), u129WithoutCommitPause(want)
 	got, want = u129WithoutUS070(got), u129WithoutUS070(want)
+	got, want = u129WithoutUS137(got), u129WithoutUS137(want)
 	if got == want {
 		return
 	}

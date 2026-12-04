@@ -267,6 +267,28 @@ It also decides whether the story is security-sensitive. That decision is what
 lets the security reviewer stop Gates 4 and 7, and until it is made the story
 is treated as sensitive.
 
+And it decides whether you must run the story once for real after it lands,
+under `## Real run` in `ANALYSIS.md`: `needed` where the story drives a tool
+the project does not build, or prints a command a person runs, since green
+tests do not show either works, and `not-needed` otherwise. The loop records
+the answer with `--real-run` when it passes this gate. From the landing until
+you record the run with `sdlc approve <ID> --ran`, `sdlc status` lists the story
+under `owed runs`.
+
+**The cost of correcting `## Real run`.** A reviewer who finds the answer
+wrong or missing at Gate 4, 6 or 7 sends it back to the researcher, and the
+loop records this gate again with the right `--real-run`. That reopens every
+gate after it. Each is recorded again without delegating, on its standing
+reviews, plan and freeze, since none of their subjects changed, and the
+reviewer who raised the finding is asked again. The implementation pass runs
+the configured commands once more. The route corrects towards `needed` only: a
+session never lowers a recorded `needed`, and where the work no longer needs
+the run, you record it as moot with `sdlc approve <ID> --ran` after the landing.
+Once the commit gate has passed, `not-needed` is refused, and `needed` is taken
+only while a gate before the commit gate has reopened it. A raise back to
+`needed` keeps a run you have already recorded, so a story reworked after your
+run does not owe a second one; anything a later run finds becomes a new story.
+
 Everything after this gate is built on the analysis, so the researcher
 guesses at nothing. It lists each question your story leaves open, says
 whether the question is about the product or about how to build it, and
@@ -433,6 +455,16 @@ it hunts by hand for the one thing tests cannot catch: code that passes them
 without the behaviour being there. It checks each way of gaming the tests
 that the red team named at Gate 4.
 
+Where `commands.run` is set, the verifier runs it at every Gate 6, whatever
+Gate 5 recorded: the program built and driven as its user would, in the story's
+worktree. It writes under `## Run` in `VERIFICATION.md` the command, its exit
+status and, for each criterion the run exercised, what it showed, and the gate
+is refused ([SDLC-E0100](troubleshooting.md#sdlc-e0100)) until `## Run` names
+one of the story's criteria. A run that failed is recorded with what failed,
+as a blocking finding. Where `commands.run` is not set, `## Run` says so and
+names the criterion the verifier checked by hand. It also compares `real_run`
+in `sdlc status --json` with `## Real run`, and blocks where they differ.
+
 It stores `VERIFICATION.md` and gives a verdict, and its verdict can stop the
 gate. Before it approves, it also checks that every finding from the design
 review was closed, and closed honestly.
@@ -492,7 +524,9 @@ run `sdlc ack`. Nothing is committed unseen without your being told.
 
 The bookkeeper writes `RETRO.md`: where the work departed from the plan, what
 sent the story back and where that could have been caught a gate earlier, and
-what the story showed that nobody knew before. It also writes the story's
+what the story showed that nobody knew before. Its `## Validation` says what
+ran for real at Gate 6, and whether your run is owed or was made. It also
+writes the story's
 sections of `CODEMAP.md`, the map of your codebase that the next story's
 researcher reads first.
 
@@ -502,7 +536,9 @@ removed. [Done when it lands](#done-when-it-lands) says what is checked first.
 
 **What it may ask of you.** Two things are left in your project for you to
 commit: the backlog, where the story is now `done`, and the story's directory
-under `.sdlc/stories/`. Nothing is pushed, so that is yours as well.
+under `.sdlc/stories/`. Nothing is pushed, so that is yours as well. Where
+Gate 2 recorded the real run as `needed`, make the run `## Validation` names,
+and record it with `sdlc approve <ID> --ran "<what you ran and what it showed>"`.
 
 ### Who runs the commands
 
@@ -519,6 +555,7 @@ suite, `commands.test`, is left to `sdlc`:
 | 4 and 5 | `commands.test_files` | the implementer | before it plans, and after each step |
 | 5 | `commands.test`, with `build`, `lint`, `fmt_check`, `coverage` and `mutation` | `sdlc` | when the implementation gate is recorded, and again after every rework |
 | 6 | the same | the verifier | only where the files have changed since Gate 5 recorded its result |
+| 6 | `commands.run` | the verifier | at every Gate 6, where it is set |
 | 9 | the same | `sdlc` | at the landing, where the files or a command differ from that result |
 
 [`commands`](configuration.md#commands) lists every command, with the ones
@@ -538,12 +575,13 @@ has a guide of its own:
 | A reviewer and its arbiter both keep blocking | decide who is right, then answer | [When a reviewer blocks](guides/when-a-reviewer-blocks.md) |
 | A frozen test is wrong and `sdlc refreeze` refused the correction | lift the freeze with `sdlc unfreeze` | [When a frozen test is wrong](guides/when-a-frozen-test-is-wrong.md) |
 | A story you asked to see is ready to commit | read it, then approve it or send it back | [The pause before the commit](guides/human-approval-gates.md#the-pause-before-the-commit) |
+| A landed story owes a real run | make the run its `## Real run` names, then record it with `sdlc approve <ID> --ran` | [`sdlc approve`](commands.md#sdlc-approve) |
 | The story has landed | commit the backlog and the story's directory, and push | [When the story is finished](guides/stopping-and-resuming-a-story.md#when-the-story-is-finished) |
 | Afterwards | read what landed with `sdlc log`, the decisions the loop made among it, and mark it read with `sdlc ack` | [Reviewing what landed on trunk](guides/reviewing-what-landed-on-trunk.md) |
 
-Approving, lifting a freeze and acknowledging what landed are yours alone. The
-hook refuses each of them from an agent, because an agent that could answer for
-you would be approving its own work.
+Approving, recording a real run, lifting a freeze and acknowledging what
+landed are yours alone. The hook refuses each of them from an agent, because an
+agent that could answer for you would be vouching for its own work.
 [Where to type your answer](guides/human-approval-gates.md#where-to-type-your-answer)
 shows where a person's commands are typed.
 

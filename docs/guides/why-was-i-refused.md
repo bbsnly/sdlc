@@ -191,6 +191,8 @@ sdlc doctor
   ok       project contract     CLAUDE.md carries the "## SDLC Contract" section
   ok       commands             build, coverage, fmt, fmt_check, fmt_file, lint, smoke, test, test_files
   ok       freeze check         commands.freeze_check is not set, so sdlc freeze runs no check
+  warning  run command          commands.run is not set, so the verifier checks one criterion by hand at Gate 6
+                                fix: set commands.run in .sdlc/config.json to a command that builds the program and drives it as its user would; docs/configuration.md has examples
   ok       sdlc on PATH         /home/<user>/.local/bin/sdlc
 
 Everything checks out.

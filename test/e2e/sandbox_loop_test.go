@@ -258,6 +258,10 @@ func TestAC2EveryCommandThatNeedsNoPersonRunsToTheEndInTheSandbox(t *testing.T) 
 			"  problem  commands             no commands are configured, so every gate that runs one is skipped\n" +
 			"                                fix: fill in commands.test and commands.lint in .sdlc/config.json\n" +
 			"  ok       freeze check         commands.freeze_check is not set, so sdlc freeze runs no check\n" +
+			// US-137 AC-3: advice, which changes neither the count nor the exit status.
+			"  warning  run command          commands.run is not set, so the verifier checks one criterion by hand at Gate 6\n" +
+			"                                fix: set commands.run in .sdlc/config.json to a command that builds the program " +
+			"and drives it as its user would; docs/configuration.md has examples\n" +
 			"  ok       sdlc on PATH         SDLC_BIN: <sdlc>\n" +
 			"\n1 problem. The fix is above it.\n"
 	}
@@ -488,6 +492,9 @@ var personsDecisions = []struct{ command, rule string }{
 	{"sdlc approve US-001", "approval-is-a-human-decision"},
 	{"sdlc approve", "approval-is-a-human-decision"},
 	{`sdlc approve US-001 --reject "no"`, "approval-is-a-human-decision"},
+	// US-137 AC-5: a person's record of a landed story's real run.
+	{`sdlc approve US-001 --ran "ran it in a scratch repository"`, "approval-is-a-human-decision"},
+	{"sdlc approve US-001 --ran=ran-it", "approval-is-a-human-decision"},
 	{`sdlc unfreeze --reason "the test is wrong"`, "unfreeze-is-a-human-decision"},
 	{"sdlc ack --through HEAD", "acknowledgement-is-a-human-decision"},
 	{`sdlc release US-001 --reason "moved"`, "release-is-a-human-decision"},

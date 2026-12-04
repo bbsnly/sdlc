@@ -40,7 +40,11 @@ import (
 // is lifted by the person running the session" names sdlc and freeze, so on
 // PowerShell it may be the call and is refused as commands-run-as-configured
 // (AC-1, AC-13, security F-39). Only that line was written again, from a
-// prototype of the rule; every other line is as it was. Each line is the sum
+// prototype of the rule; every other line is as it was. US-137 rewords the
+// approval refusal's reason and route (R-9), so the 127 lines of the commands
+// Inspect refuses as approval-is-a-human-decision were written again from the
+// answers before it with those two texts replaced, and nothing else; put the
+// old texts back and the old sums return. Each line is the sum
 // of one command, then the sum of its answers in us129Sessions' order.
 var us129Golden = filepath.Join("testdata", "us129_inspect.golden")
 

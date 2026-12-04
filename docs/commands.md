@@ -90,7 +90,7 @@ make for itself, so an agent is refused all seven:
 
 | Command | In Claude Code | You run it when |
 | --- | --- | --- |
-| [`sdlc approve`](#sdlc-approve) | `/sdlc:approve` | the loop has handed you a story and waits for your answer |
+| [`sdlc approve`](#sdlc-approve) | `/sdlc:approve` | the loop has handed you a story and waits for your answer, or a landed story owes a real run |
 | [`sdlc unfreeze`](#sdlc-unfreeze) | `/sdlc:unfreeze` | a frozen test is wrong |
 | [`sdlc ack`](#sdlc-ack) | `/sdlc:ack` | you have read what landed on trunk |
 | [`sdlc release`](#sdlc-release) | `/sdlc:release` | a story has to move to another checkout |
@@ -270,6 +270,8 @@ sdlc doctor
   ok       project contract     CLAUDE.md carries the "## SDLC Contract" section
   ok       commands             build, coverage, fmt, fmt_check, fmt_file, lint, smoke, test, test_files
   ok       freeze check         commands.freeze_check is not set, so sdlc freeze runs no check
+  warning  run command          commands.run is not set, so the verifier checks one criterion by hand at Gate 6
+                                fix: set commands.run in .sdlc/config.json to a command that builds the program and drives it as its user would; docs/configuration.md has examples
   ok       sdlc on PATH         /home/<user>/.local/bin/sdlc
 
 Everything checks out.
@@ -292,6 +294,7 @@ there is one, so it works in a script.
 | `project instructions` | whether Claude Code will read `AGENTS.md`; shown only where the contract is there |
 | `commands` | that the programs your configured commands start are installed, and that the hook would let each command run |
 | `freeze check` | whether `commands.freeze_check` is set |
+| `run command` | whether `commands.run` is set, so that the verifier runs the program at Gate 6. A `warning` where it is not, which counts as no problem; the command itself is never printed |
 | `sdlc on PATH` | where your shell finds `sdlc` |
 
 The second line of `configuration` lists the paths in
@@ -446,6 +449,7 @@ A person types /sdlc:next in Claude Code to carry on, or runs `sdlc stop` to put
 | `landing`, `to land` | the story landing now, and each stop waiting to land after it |
 | `next up` | the story `sdlc start` would pick |
 | `Decisions:` | how many decisions the loop made that you have not yet acknowledged, and where to read them |
+| `owed runs:` | each landed story whose real run you still owe, and what to run to record it |
 | the last line | what to do next |
 
 A done story worked below `production` shows on a `hardening` line, which
@@ -517,6 +521,23 @@ decisions are not counted, since no `ack` could ever cover them. They stay in
 its `DECISIONS.md`. Where a story's record cannot be read, the line says
 `at least`, and a line on standard error names the story.
 
+**The `owed runs:` line.** A story whose Gate 2 recorded `--real-run needed`
+asks you to run it once for real after it lands, as its `ANALYSIS.md` says
+under `## Real run`. From its landing until you record the run with
+[`sdlc approve <ID> --ran`](#sdlc-approve), `status` lists it, in every
+checkout:
+
+```text
+  owed runs: AUTH-3; make the run each one's .sdlc/stories/<ID>/ANALYSIS.md names under ## Real run, then record it: sdlc approve <ID> --ran "<what you ran and what it showed>"
+```
+
+A landed story a gate has put back in progress, such as one recorded with
+`sdlc gate retro pending --story`, stays listed while no checkout holds it. An
+owed run does not stop the next story from starting. Where a done story's
+record cannot be read, the line says `not known for` that story, and a line on
+standard error names it: its decisions are not counted either, as
+`decisions_unknown` says.
+
 **Other lines you may see.** Where the [`team`](configuration.md#team) section
 turns an agent off, or stops security, the verifier or the code reviewer from
 blocking, `status` says so under `next`. An active story that has gone from the
@@ -556,6 +577,9 @@ what counts as finished since.
 | `commands` | the result the implementation gate recorded: `current`, which is `true` while it is for the files and the commands as they are now, the `tree_hash` it ran on, and `results`, each command's `name`, `exit` and `duration_ms`. Absent until the gate has recorded one. |
 | `decisions_unread` | how many decisions you have not yet acknowledged. Always present, `0` included. |
 | `decisions_unknown` | every story whose record could not be read, so that its decisions are not counted. Absent where every record reads. |
+| `real_run` | Gate 2's answer for the active story, `needed` or `not-needed`. Absent until Gate 2 records one. |
+| `owed_runs` | every landed story whose real run you still owe. Absent where none is. |
+| `owed_runs_unknown` | every done story whose record could not be read, so whether it owes a run is not known. Absent where every record reads. |
 | `landing` | the stop that is landing a story: its `story`, `command`, `since` and `pid`, and `gone` where that process is no longer running |
 | `waiting_to_land` | every stop waiting to land, with the story it waits `for` |
 | `consolidate` | `finished`, the count of stories since the last consolidation, and `last`, its date, which is `null` where there has been none |
@@ -1346,7 +1370,15 @@ With `--json`, each row in `stories` has `story`, `start`, `end`, `wall`,
 `reviewers`, as `sdlc trace <ID> --json` has it, `first_pass`,
 `design_to_end`, `failed_after_commit`, `tokens`, `peak_context`, `test_time`,
 `refusals`, `diff_files` and `diff_lines`. After them come `medians` and
-`first_pass_share`.
+`first_pass_share`, and `owed_runs` where a landed story owes a real run.
+
+Where a landed story still owes the real run its Gate 2 recorded as `needed`,
+the table ends with the `owed runs` line `sdlc status` prints, which says where
+the run is written and how to record it:
+
+```text
+  owed runs: AUTH-3; make the run each one's .sdlc/stories/<ID>/ANALYSIS.md names under ## Real run, then record it: sdlc approve <ID> --ran "<what you ran and what it showed>"
+```
 
 Where no story has a record yet, it says so and exits 0:
 
@@ -1432,11 +1464,14 @@ Each shell loads its script differently, and the help for each one says how.
 
 ## `sdlc approve`
 
-Answer when the loop has handed you a story. When `sdlc status` says a story
-is waiting for you, this is the command that lets it carry on.
+Answer when the loop has handed you a story, or record that you ran a landed
+story for real. When `sdlc status` says a story is waiting for you, this is the
+command that lets it carry on; when it lists a story under `owed runs:`, this
+is the command that records the run.
 
-Only a person runs it. In Claude Code or Claude Desktop, type `/sdlc:approve`
-with the same arguments.
+Only a person runs it. The hook refuses it from a tool call in every session of
+a project set up for the loop, whether or not a story waits. In Claude Code or
+Claude Desktop, type `/sdlc:approve` with the same arguments.
 
 ```text
 sdlc approve [story] [flags]
@@ -1447,6 +1482,7 @@ sdlc approve [story] [flags]
 | `--reject` | send the work back instead, saying why |
 | `--unfreeze` | approve, start the story again and lift its freeze, in that order, in one act |
 | `--reason` | with `--unfreeze`, why the tests have to change, in one line |
+| `--ran` | record a landed story's real run: what you ran and what it showed. It is kept as `real_run` in the story's `gate-record.json`, so never put a secret in it |
 
 ```console
 $ sdlc approve AUTH-3
@@ -1477,6 +1513,25 @@ where starting failed, `sdlc unfreeze --reason ...` alone where lifting the
 freeze did. `/sdlc:next` then resumes the story at Gate 3. Without `--unfreeze`,
 `--reason` is refused, and nothing is recorded.
 
+**Recording a real run.** A story whose Gate 2 recorded `--real-run needed`
+owes a run by you once it has landed: the one its `ANALYSIS.md` names under
+`## Real run`. Make it, then say what you ran and what it showed:
+
+```console
+$ sdlc approve AUTH-3 --ran "ran billing export in a scratch project; it wrote the CSV"
+AUTH-3  real run recorded: ran billing export in a scratch project; it wrote the CSV
+```
+
+The story leaves the `owed runs:` line of `sdlc status` and `sdlc trace --all`.
+Its backlog status is not changed, and the story under way, if any, is not
+touched. A run that fails is recorded the same way, saying what failed: the
+story leaves the list, and the repair is a new story. Name the
+story: `--ran` without an id is refused. It is refused with `--reject`,
+`--unfreeze` or `--reason`, and with no text. A run is recorded once, on a
+story that has landed and owes one; anything a later run finds is a new story.
+Line breaks in the text are printed as `\n`, and the text is kept as you typed
+it. With `--json`, it prints `ok`, `story` and `ran`.
+
 **What your answer covers.** Once a story has been committed in its worktree,
 your answer also records the commit the story's branch is at. Where the story
 pauses before the commit, for its tier or for a path its change touches, an
@@ -1500,6 +1555,8 @@ still be asked.
 | It refuses when | Code |
 | --- | --- |
 | nothing on the story is waiting for a decision | [SDLC-E0035](troubleshooting.md#sdlc-e0035) |
+| `--ran` on a story that has not landed, owes no run, or whose run is recorded already | [SDLC-E0035](troubleshooting.md#sdlc-e0035) |
+| `--ran` with no story id, with no text, or with `--reject`, `--unfreeze` or `--reason` | [SDLC-E0034](troubleshooting.md#sdlc-e0034) |
 | another checkout holds the story; run it in that one | [SDLC-E0050](troubleshooting.md#sdlc-e0050) |
 | `--reject` has no reason | [SDLC-E0034](troubleshooting.md#sdlc-e0034) |
 | it was run in a process Claude Code started | [SDLC-E0079](troubleshooting.md#sdlc-e0079) |
@@ -1695,6 +1752,7 @@ run promote again, and it moves only what is left.
 | It refuses when | Code |
 | --- | --- |
 | the story is not done, its record has gates left, or this checkout holds no record of it | [SDLC-E0096](troubleshooting.md#sdlc-e0096) |
+| the story owes a real run: record it first with `sdlc approve <ID> --ran "<what you ran and what it showed>"`, then promote again; a run the raise makes moot is recorded saying so | [SDLC-E0096](troubleshooting.md#sdlc-e0096) |
 | the maturity is not above the one the story was done at: no command lowers one | [SDLC-E0096](troubleshooting.md#sdlc-e0096) |
 | the maturity is not `poc`, `mvp` or `production` | [SDLC-E0096](troubleshooting.md#sdlc-e0096) |
 | the backlog has no such story | [SDLC-E0009](troubleshooting.md#sdlc-e0009) |
@@ -1827,6 +1885,7 @@ sdlc gate GATE STATUS [flags]
 | `--note` | why the gate came out this way, in one line |
 | `--story` | record against this story instead of the one being worked on. The id has to be in the backlog. |
 | `--security-sensitive` | the story touches a trust boundary, so the security review blocks. Set at the analysis gate, and assumed true until it is set. |
+| `--real-run` | `needed` or `not-needed`: whether a person must run the story for real once it has landed, as `## Real run` in its `ANALYSIS.md` says. Taken by `sdlc gate analysis pass` only, and optional: a story with none recorded is never listed as owing a run. |
 
 ```console
 $ sdlc gate analysis pass --security-sensitive --note "a session token crosses a trust boundary"
@@ -1969,6 +2028,37 @@ A story in its own worktree is done when
 [`sdlc stop`](#landing-a-story-from-its-worktree) lands it. A gate recorded as
 failed after that puts the story back in progress, where the rework belongs.
 
+**The real run.** `--real-run` on the analysis pass records Gate 2's answer
+as `real_run` in the story's gate record, and `sdlc status --json` shows it.
+It is refused, with nothing recorded
+([SDLC-E0034](troubleshooting.md#sdlc-e0034)), on any other gate or outcome,
+for a value other than `needed` or `not-needed`, for `not-needed` once the
+record says `needed`, and once the story's commit gate has passed, except
+`needed` while a gate before the commit gate has reopened it on a story that is
+not done. The fixes say what to do instead:
+
+```text
+  fix  have ## Real run in ANALYSIS.md say the run is needed; where the work no longer needs it, a person says so after the landing with sdlc approve <ID> --ran "<why the run is moot>"; nothing was recorded
+  fix  where sdlc status lists <ID> under owed runs, a person records the run with sdlc approve <ID> --ran "<what you ran and what it showed>"; otherwise its record keeps what Gate 2 said, so carry on without --real-run, and where a run is needed that the record does not ask for, a person makes it once <ID> has landed and writes anything it finds as a new story; nothing was recorded
+```
+
+So a session corrects `## Real run` towards `needed` only: recording Gate 2
+again reopens the gates after it, as
+[the cost of a correction](the-loop.md#gate-2-analyse-the-story) says. A
+story analysed before this release has no `real_run`, so the verifier, or the
+human advocate at Gate 4 or 7, blocks it as missing: it records Gate 2 again
+with `--real-run`, and each gate that reopens is recorded again on its
+standing reviews, with the reviewer who raised the finding asked again. A
+story whose commit gate passed before this release can record only `needed`,
+once a gate before the commit gate has reopened it, so a missing answer is
+blocked where a run is needed and is only a note where none is.
+
+**The run at Gate 6.** Where `commands.run` is set, `verification pass` is
+refused ([SDLC-E0100](troubleshooting.md#sdlc-e0100)) until `VERIFICATION.md`
+has a `## Run` section that names one of the story's acceptance criteria by its
+id: what the verifier saw when it ran the program. A fail is recorded all the
+same, and with `commands.run` unset or empty nothing is asked.
+
 **Findings hold two gates.** `verification pass` reads the design review's
 findings, and `commit pass` the design and code reviews'. Each is refused while
 a finding is open ([SDLC-E0092](troubleshooting.md#sdlc-e0092)), naming every
@@ -1983,6 +2073,8 @@ finding's file ([SDLC-E0091](troubleshooting.md#sdlc-e0091)).
 | --- | --- |
 | the gate or the status is not one it knows | [SDLC-E0013](troubleshooting.md#sdlc-e0013), [SDLC-E0014](troubleshooting.md#sdlc-e0014) |
 | an earlier gate has not passed | [SDLC-E0031](troubleshooting.md#sdlc-e0031) |
+| `verification pass` with `commands.run` set and no `## Run` naming a criterion | [SDLC-E0100](troubleshooting.md#sdlc-e0100) |
+| `--real-run` where it is not taken | [SDLC-E0034](troubleshooting.md#sdlc-e0034) |
 | a reviewer blocks the gate. Where the gate has gone to the reviewer's arbiter, the refusal names the arbiter | [SDLC-E0030](troubleshooting.md#sdlc-e0030) |
 | a command the implementation gate ran did not pass, or its run proved nothing | [SDLC-E0095](troubleshooting.md#sdlc-e0095) |
 | the story's commands are already running | [SDLC-E0006](troubleshooting.md#sdlc-e0006) |

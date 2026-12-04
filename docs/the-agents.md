@@ -93,7 +93,8 @@ The researcher reads your story against the codebase before anyone writes
 anything. It restates each criterion, finds the code the story touches, and
 records what that code does today. It also lists what could go wrong, and
 decides whether the story is security-sensitive, which later decides whether
-the security reviewer can stop a gate.
+the security reviewer can stop a gate. Under `## Real run` it says whether you
+must run the story once for real after it lands, and which run.
 
 Where your story leaves a question open, the researcher does not guess. It
 lists the question. If the question is a product one, such as which of two
@@ -175,7 +176,9 @@ result of your commands that `sdlc` recorded at Gate 5 where it still matches
 the code, runs them itself where it does not, and never concludes from reading
 that a test would pass. It hunts through the diff for the gaming vectors the red
 team named, and it verifies at least one criterion end to end, without going
-through the test that claims it.
+through the test that claims it. Where your configuration sets `commands.run`,
+it runs your program as its user would and writes under `## Run` what each
+criterion's run showed.
 
 Before it approves, it also checks that every finding from the reviews was
 closed, and closed honestly. Its block sends the story back to Gate 5.
@@ -192,9 +195,10 @@ in the plan.
 
 The bookkeeper closes the story by writing its retro: where the work departed
 from the plan, what sent it back and how often, and what the story showed that
-nobody knew before. It also adds anything new to `CODEMAP.md`, the map of your
-codebase that the next story's researcher reads first. It decides nothing, and
-changes no gate.
+nobody knew before. Its `## Validation` says what ran for real at Gate 6 and
+whether your own run is owed. It also adds anything new to `CODEMAP.md`, the map
+of your codebase that the next story's researcher reads first. It decides
+nothing, and changes no gate.
 
 ### What an agent asks you, and what it decides
 

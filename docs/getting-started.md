@@ -353,8 +353,10 @@ the story carries on from the gate it stopped at. Name the story: a plain
 Code opened in the story's own worktree, a plain `/sdlc:next` is enough.
 
 > [!NOTE]
-> The answer is yours alone. The hook refuses `sdlc approve` from an agent,
-> because an agent that could answer would be approving its own work.
+> The answer is yours alone. The hook refuses `sdlc approve` from an agent in
+> every session of a project set up for the loop, because an agent that could
+> answer, or say it ran a landed story for real, would be vouching for its own
+> work.
 > [Human approval gates](guides/human-approval-gates.md) shows every place the
 > loop can stop for you, and how to answer each.
 

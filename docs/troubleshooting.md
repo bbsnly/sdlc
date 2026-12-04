@@ -1124,6 +1124,24 @@ loop has handed it over, and this one has no question open.
 $ sdlc status
 ```
 
+Where the story has landed and owes a real run, the fix under the message says
+so and gives the command that records it, `sdlc approve <ID> --ran "<what you
+ran and what it showed>"`.
+
+`sdlc approve <ID> --ran` is refused with this code where the story owes no
+real run, and nothing is recorded. The fix under the message says which of
+three reasons it is:
+
+- **The story has not landed.** A run is recorded only once the story has
+  landed: the backlog marks it `done`, or a gate has put it back in progress
+  after its commit gate passed and no checkout holds it. Record it after
+  `sdlc stop` has landed it.
+- **Gate 2 recorded no run as needed.** The story was analysed `not-needed`,
+  or before `--real-run` existed, so `sdlc status` never listed it under
+  `owed runs`.
+- **The run is recorded already.** The message quotes it and says when it was
+  recorded; write anything a later run finds as a new story.
+
 **Read more.** [Human approval gates](guides/human-approval-gates.md).
 
 ### SDLC-E0036
@@ -2741,7 +2759,7 @@ A second run for the same story while one is going is refused with
 ### SDLC-E0096
 
 **What happened.** `sdlc promote` did not raise the story's maturity. Nothing
-was moved or written. The `why` line says which of five reasons it is:
+was moved or written. The `why` line says which of six reasons it is:
 
 - **The maturity is not one.** You named something other than `poc`, `mvp` or
   `production`.
@@ -2755,6 +2773,8 @@ was moved or written. The `why` line says which of five reasons it is:
 - **The maturity is not above the story's.** The order is `poc`, then `mvp`,
   then `production`. No command lowers a maturity, and a story done at
   `production` has nowhere left to go.
+- **The story owes a real run.** `sdlc status` lists it under `owed runs`, and
+  promote would take it off that list without the run being recorded.
 
 **Why.** Promote keeps the record the story was done with, under
 `.sdlc/stories/<ID>/<level>/`, and starts it again from Gate 1. Doing that to
@@ -2769,6 +2789,11 @@ maturity would let a story off findings it had already been asked to meet.
 - **For a maturity,** name one above the story's own. Type
   `/sdlc:promote <ID> <maturity>` in Claude Code, or run
   `sdlc promote <ID> <maturity>` in your own terminal.
+- **For an owed run,** record it first: type
+  `/sdlc:approve <ID> --ran "..."` in Claude Code, or run
+  `sdlc approve <ID> --ran "<what you ran and what it showed>"` in your own
+  terminal, then promote again. A run the raise makes moot is recorded saying
+  so.
 
 A model's session that runs promote is refused first, with
 [SDLC-E0079](#sdlc-e0079), before any of this is read.
@@ -2912,6 +2937,33 @@ limit. To raise the ceiling for every story, change `team.effort_ceiling` in
 **Read more.**
 [Models, efforts and floors](configuration.md#models-efforts-and-floors) and
 [`sdlc staffing amend`](commands.md#sdlc-staffing-amend-agent).
+
+### SDLC-E0100
+
+**What happened.** `sdlc gate verification pass` was refused because the
+project sets `commands.run` and the story's `VERIFICATION.md` has no `## Run`
+section that names one of the story's acceptance criteria by its id. Nothing
+was recorded.
+
+**Why.** Tests show what the tests check. `commands.run` is how the project
+says to run the program as its user would, and the verifier runs it at every
+Gate 6, so that a story is not called done on its tests alone. Only a pass is
+held to this: a fail is still recorded.
+
+**What to do.** Send the gate back to the verifier. It runs `commands.run` in
+the story's worktree and writes under `## Run` the command, its exit status
+and, for each criterion the run exercised, what it showed, naming the
+criterion by its id. Where the run exercised no criterion, `## Run` says so
+and names the criterion checked by hand. The verifier stores the document with
+`sdlc artifact write verification`, and the gate is passed again. The session
+that records the gate does not make the run itself.
+
+The heading is exactly `## Run`, on a line of its own: `## Run results` and
+`### Run` are not it. A heading inside a fenced block is not read, and an id
+counts only whole, so `AC-1` is not found in `AC-10`.
+
+**Read more.** [`commands`](configuration.md#commands) and
+[`sdlc gate`](commands.md#sdlc-gate-gate-status).
 
 ## Warnings the hook prints
 

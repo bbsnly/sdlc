@@ -30,8 +30,9 @@ func newPromoteCmd() *cobra.Command {
 			"maturity in the backlog and its status to ready, keeps the record it was done with in\n" +
 			".sdlc/stories/<ID>/<level>/, which sdlc log and sdlc trace still read, and leaves\n" +
 			"HARDENING.md where it is for the next Gate 2.\n\n" +
-			"It refuses a story that is not done, and a maturity that is not above the one the\n" +
-			"story was done at: no command lowers a maturity.",
+			"It refuses a story that is not done, and a story that owes a real run, until a\n" +
+			"person records it, and a maturity that is not above the one the story was done at:\n" +
+			"no command lowers a maturity.",
 		Example: "  sdlc promote US-001 mvp\n  sdlc promote US-001 production",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -84,6 +85,15 @@ func runPromote(cmd *cobra.Command, id, typed string) error {
 	if !to.Above(from) {
 		return promoteRefused(id + " was done at " + string(from) + ", and " + string(to) +
 			" is not above it: no command lowers a maturity")
+	}
+	// A promote starts a fresh record, and the owed run would leave every list
+	// with the old one, never recorded (US-137 Q-1).
+	if latest.Record.OwesRealRun() {
+		return sdlcerr.New(sdlcerr.PromoteRefused, "the story's maturity was not raised",
+			id+" owes a real run that sdlc status lists under owed runs, and promote would take it off that list unrecorded").
+			WithFix("a person records the run first, in their own terminal with sdlc approve " + id +
+				" --ran \"<what you ran and what it showed>\" or in Claude Code with /sdlc:approve and the same arguments, " +
+				"then promotes again; a run the raise makes moot is recorded saying so; nothing was moved")
 	}
 	// The record first: a promote stopped before the backlog is written is
 	// finished by running it again, which reads the kept record and moves

@@ -1456,10 +1456,12 @@ func aStoryWaits(string) bool { return true }
 
 // HumanDecisions asks whether a story waits only for a decision on one, and
 // reports the rest wherever sdlc is used: the log is always there to read, and a
-// command too deep to read could hold anything.
+// command too deep to read could hold anything. US-137 D-2: an approval is one
+// of the rest, since a landed story's real run is recorded with it when nothing
+// waits; an unfreeze is the one decision left that waits for a story.
 func TestOnlyADecisionOnAStoryWaitsForOne(t *testing.T) {
 	for command, onAStory := range map[string]bool{
-		"sdlc approve A-1":         true,
+		"sdlc approve A-1":         false,
 		"sdlc unfreeze --reason x": true,
 		"sdlc ack --through HEAD":  false,
 		"echo " + strings.Repeat("$(", maxNesting+1) + "date" + strings.Repeat(")", maxNesting+1): false,
@@ -1476,26 +1478,29 @@ func TestOnlyADecisionOnAStoryWaitsForOne(t *testing.T) {
 }
 
 // A decision on a story that is let through does not end the reading of the
-// command, and it is asked about where the command has moved to.
+// command, and it is asked about where the command has moved to. The rows were
+// approve's until US-137 D-2 took it out of the decisions that wait for a story;
+// they are unfreeze's now, the one left, and approve is held below to being
+// refused in each of them without a question asked.
 func TestADecisionOnAStoryIsAskedAboutWhereItRuns(t *testing.T) {
 	nothingWaits := func(string) bool { return false }
 	for _, command := range []string{
-		"sdlc approve A-1; sdlc ack --through HEAD",
+		"sdlc unfreeze --reason x; sdlc ack --through HEAD",
 		"sdlc unfreeze --reason x || sdlc ack --through HEAD",
-		"sdlc ack --through HEAD; sdlc approve A-1",
+		"sdlc ack --through HEAD; sdlc unfreeze --reason x",
 	} {
 		if f, ok := HumanDecisions(command, false, nothingWaits); !ok || f.Rule != "acknowledgement-is-a-human-decision" {
 			t.Errorf("%q with no story waiting: %q, %v", command, f.Rule, ok)
 		}
 	}
 	for command, want := range map[string]string{
-		"sdlc approve A-1":                           ".",
-		"cd ../b && sdlc approve A-1":                "../b",
-		"cd .. && cd b && sdlc approve A-1":          "../b",
-		"cd /work/b && sdlc unfreeze --reason x":     "/work/b",
-		"(cd /work/b) && sdlc approve A-1":           ".",
-		"sh -c 'cd /work/b && sdlc approve A-1'":     "/work/b",
-		"cd $HOME && cd /work/b && sdlc approve A-1": "/work/b",
+		"sdlc unfreeze --reason x":                           ".",
+		"cd ../b && sdlc unfreeze --reason x":                "../b",
+		"cd .. && cd b && sdlc unfreeze --reason x":          "../b",
+		"cd /work/b && sdlc unfreeze --reason x":             "/work/b",
+		"(cd /work/b) && sdlc unfreeze --reason x":           ".",
+		"sh -c 'cd /work/b && sdlc unfreeze --reason x'":     "/work/b",
+		"cd $HOME && cd /work/b && sdlc unfreeze --reason x": "/work/b",
 	} {
 		var asked []string
 		HumanDecisions(command, false, func(dir string) bool { asked = append(asked, dir); return false })
@@ -1506,13 +1511,13 @@ func TestADecisionOnAStoryIsAskedAboutWhereItRuns(t *testing.T) {
 	// Somewhere it cannot follow the command to could be a project with a story
 	// waiting, and nothing there is asked.
 	for _, command := range []string{
-		`cd "$(dirname "$PWD")/b" && sdlc approve A-1`,
-		"x=b; cd ../$x && sdlc approve A-1",
-		"pushd $OLDPWD && sdlc approve A-1",
+		`cd "$(dirname "$PWD")/b" && sdlc unfreeze --reason x`,
+		"x=b; cd ../$x && sdlc unfreeze --reason x",
+		"pushd $OLDPWD && sdlc unfreeze --reason x",
 		"cd - && sdlc unfreeze --reason x",
-		"popd && sdlc approve A-1",
-		"cd ../* && sdlc approve A-1",
-		"cd && sdlc approve A-1",
+		"popd && sdlc unfreeze --reason x",
+		"cd ../* && sdlc unfreeze --reason x",
+		"cd && sdlc unfreeze --reason x",
 	} {
 		asked := false
 		f, ok := HumanDecisions(command, false, func(string) bool { asked = true; return false })
@@ -1520,8 +1525,39 @@ func TestADecisionOnAStoryIsAskedAboutWhereItRuns(t *testing.T) {
 			t.Errorf("%q: reported %v under %s, asked = %v", command, ok, f.Rule, asked)
 		}
 	}
-	ps := "Set-Location $env:OTHER; sdlc approve A-1"
+	ps := "Set-Location $env:OTHER; sdlc unfreeze --reason x"
 	if _, ok := HumanDecisions(ps, true, nothingWaits); !ok {
 		t.Errorf("%q went through", ps)
+	}
+	// US-137 D-2: the same approvals, wherever they move to, are refused with
+	// nothing waiting, and nobody is asked whether anything does.
+	for _, command := range []string{
+		"sdlc approve A-1; sdlc ack --through HEAD",
+		"sdlc approve A-1",
+		"cd ../b && sdlc approve A-1",
+		"cd .. && cd b && sdlc approve A-1",
+		"(cd /work/b) && sdlc approve A-1",
+		"sh -c 'cd /work/b && sdlc approve A-1'",
+		"cd $HOME && cd /work/b && sdlc approve A-1",
+		`cd "$(dirname "$PWD")/b" && sdlc approve A-1`,
+		"x=b; cd ../$x && sdlc approve A-1",
+		"pushd $OLDPWD && sdlc approve A-1",
+		"popd && sdlc approve A-1",
+		"cd ../* && sdlc approve A-1",
+		"cd && sdlc approve A-1",
+	} {
+		asked := false
+		f, ok := HumanDecisions(command, false, func(string) bool { asked = true; return false })
+		if !ok || f.Rule != "approval-is-a-human-decision" || asked {
+			t.Errorf("AC-5 D-2 %q with nothing waiting: reported %v under %s, asked = %v; want approval-is-a-human-decision, unasked",
+				command, ok, f.Rule, asked)
+		}
+	}
+	if f, ok := HumanDecisions("sdlc ack --through HEAD; sdlc approve A-1", false, nothingWaits); !ok ||
+		(f.Rule != "acknowledgement-is-a-human-decision" && f.Rule != "approval-is-a-human-decision") {
+		t.Errorf("AC-5 D-2 an acknowledgement then an approval with nothing waiting: %q, %v", f.Rule, ok)
+	}
+	if _, ok := HumanDecisions("Set-Location $env:OTHER; sdlc approve A-1", true, nothingWaits); !ok {
+		t.Error("AC-5 D-2 an approval after a PowerShell move went through with nothing waiting")
 	}
 }

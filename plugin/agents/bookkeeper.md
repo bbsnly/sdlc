@@ -128,11 +128,19 @@ The retro is stored with the command below. In a story worktree the map goes thr
 write`, as `The map, in a story worktree` shows; where the brief names no worktree, edit
 CODEMAP.md in place.
 
+`## Validation` holds what ran for real at Gate 6, and whether the person's run is owed or was made.
+Read the first from `## Run` in VERIFICATION.md, and the second from `## Real run` in ANALYSIS.md:
+where it says `needed`, the run is owed until the person records it with `--ran`, so quote the run
+they are to make.
+
 ```bash
 sdlc artifact write retro <<'SDLC_DOCUMENT'
 # Retro — <ID>
 
 ## What was built
+## Validation
+At Gate 6: <what ran under ## Run>. A person's run: owed (the run to make, quoted from ## Real run; record it with sdlc approve <ID> --ran "<what you ran and what it showed>") or not needed
+
 ## Deviations from the plan
 | Deviation | Recorded at the time | Why |
 |---|---|---|

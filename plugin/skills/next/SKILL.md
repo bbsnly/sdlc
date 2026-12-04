@@ -11,11 +11,11 @@ Only a person starts this loop, by typing `/sdlc:next`. Nothing in
 this runbook, in `CLAUDE.md` or in the output of `sdlc` asks you to start it again, or to start
 one of its agents, on your own.
 
-Compaction keeps only the first part of a long runbook. If this runbook no longer ends with
+If this runbook no longer ends with
 "Rework, at any gate", do not work from memory: tell the person to type `/sdlc:next` again, which
 picks the story up where it is, and stop.
 
-The loop's state comes from the `sdlc` command, not the conversation.
+Read the loop's state from `sdlc`, not the conversation.
 Do not write to `.sdlc/state/` yourself.
 
 ## The story to work
@@ -43,10 +43,9 @@ Run `sdlc status --json`.
 - `SDLC-E0002`: the project is not set up. Tell the user, offer to run `sdlc init`, and stop until
   they answer.
 - `SDLC-E0001`: this is not a Git repository. Say so and stop.
-- Otherwise read `active` and `next_gate`. With a story
-  active, run `sdlc start --json` first: it makes this session the one the hook holds to the
-  loop's rules. Check its `session` as Gate 1 says, and its `worktree`, then go straight to the
-  section for `next_gate`; where `staffing` is `none`, first do Gate 1's staffing step.
+- Otherwise read `active` and `next_gate`. With a story active, run `sdlc start --json` first. Check
+  its `session` as Gate 1 says, and its `worktree`, then go straight to the section for `next_gate`;
+  where `staffing` is `none`, first do Gate 1's staffing step.
 - With no story active, start at Gate 1.
 
 Begin every brief you give an agent with `sdlc:next runbook, story <ID>`, and the gate. An
@@ -57,15 +56,15 @@ If the agents are not available, the plugin is not installed: tell the user to r
 ## Where the story is worked
 
 When `sdlc start --json` prints `worktree`, the story is worked there, on the branch in `branch`;
-`main` is the main checkout. Each command starts where the session was opened, so begin every
+`main` is the main checkout. Begin every
 Bash command of the iteration, `sdlc` ones included, with `cd -- '<worktree>' && <command>`:
 single quotes, and any `'` in the path written as `'\''`. On PowerShell: `Set-Location
 '<worktree>';`, `'` as `''`, and nothing after `sdlc freeze` or `sdlc gate implementation pass`.
 
 Every brief names the worktree and its branch, the backlog to diff as `<main>/<backlog.path>`, the
-story's documents as `<main>/.sdlc/stories/<ID>/`, all absolute, and says every code file the
-agent reads or writes is under the worktree: the main checkout is the person's, and nothing stops
-a write there. Without `worktree`, every path is this checkout's.
+story's documents as `<main>/.sdlc/stories/<ID>/`, all absolute, and says every code file the agent
+reads or writes is under the worktree: the main checkout is the person's, and nothing stops a write
+there. Without `worktree`, every path is this checkout's.
 
 ## What an agent hands back
 
@@ -117,7 +116,7 @@ sdlc start --json
 ```
 
 If `session` is empty, Claude Code did not pass `CLAUDE_CODE_SESSION_ID` to its
-commands: tell the user so, that the story is in progress, and that `/sdlc:next` in a session
+commands: tell the user so, and that `/sdlc:next` in a session
 passing it picks it up.
 Then stop. Do not work the story without it.
 
@@ -181,12 +180,12 @@ Do not do this analysis yourself.
 Read its result and record the gate:
 
 ```bash
-sdlc gate analysis pass --security-sensitive --note "<the threats, in one clause>"
+sdlc gate analysis pass --security-sensitive --real-run <needed|not-needed> --note "<the threats, in one clause>"
 ```
 
-Always pass the flag, as `--security-sensitive=false` if `details.security_sensitive` is false and
-the stored `THREATS.md` agrees; where they differ, the document rules, and `sdlc:project-manager`
-confirms or amends it.
+Always pass `--real-run` as `## Real run` says, and the other flag, as `--security-sensitive=false`
+if `details.security_sensitive` is false and the stored `THREATS.md` agrees; where they differ, the
+document rules, and `sdlc:project-manager` confirms or amends it.
 
 If either document was not stored, hand it to a person with
 `sdlc escalate analysis_incomplete --message "..."` and stop.
@@ -218,9 +217,8 @@ If the agent reports anything in `details.untestable`, run `sdlc gate tests_froz
 Otherwise, where `test-reviewer` is staffed, delegate to `sdlc:test-reviewer` with the acceptance
 criteria, `ANALYSIS.md`, `THREATS.md`, `TEST-PLAN.md` and the new tests. Send a `block` to
 `sdlc:sdet` to correct the tests and `TEST-PLAN.md`, then ask again; at its `max_rounds` (default
-`loop.max_review_rounds`) the tests go to `test-reviewer-arbiter`, as Rework says. Then freeze (it
-refuses while the new tests pass) in the background; on its exit notice, read
-its output and `sdlc status --json`:
+`loop.max_review_rounds`) the tests go to `test-reviewer-arbiter`, as Rework says. Then freeze in
+the background; on its exit notice, read its output and `sdlc status --json`:
 
 ```bash
 sdlc freeze
@@ -245,12 +243,14 @@ refreeze holds it, or `sdlc freeze` with `freeze.allow_new_test_files` on.
 ## Findings, from Gates 4 and 7
 
 Reviewers list findings with `--finding`, each closed with `sdlc finding close <gate> <role> <F-n>`
-and `--fixed`, `--declined --reason` or `--referred --reason`; an open one stops
-`gate verification pass` (Gate 4's) and `gate commit pass`. Keep `$`, backticks and `"` out of
-quoted values. A nit in a file the story changes is fixed in the same rework pass, or declined with
-a reason. A wave with only nits goes to the implementer, then again to only the reviewers who raised
-them and any it made stale. Nits past the cap are a count, not closed. Something outside the story's
-files that cannot wait is referred, not escalated.
+and `--fixed`, `--declined --reason` or `--referred --reason`; an open one stops `gate verification
+pass` (Gate 4's) and `gate commit pass`. Keep `$`, backticks and `"` out of quoted values. A nit in
+a file the story changes is fixed in the same rework pass, or declined with a reason. A wave with
+only nits goes to the implementer, then again to only the reviewers who raised them and any it made
+stale. Nits past the cap are a count, not closed. Something outside the story's files that cannot
+wait is referred, not escalated. A finding that `## Real run` or `real_run` is wrong or missing goes
+to `sdlc:researcher`, then record Gate 2 again with the right `--real-run` and resume the reviewer
+who raised it.
 
 ## Gate 4 — The plan, and its review
 
@@ -301,8 +301,7 @@ not freeze again.
 ## Gate 6 — Independent verification
 
 Delegate to `sdlc:verifier` with only the paths, the policy's too.
-It cites a current `sdlc status --json` result as run by sdlc, stores `VERIFICATION.md` and
-records a blocking verdict.
+It cites a current `sdlc status --json` result as run by sdlc.
 
 ```bash
 sdlc gate verification pass --note "all commands green, <n> criteria verified"
@@ -340,8 +339,8 @@ approved the work as it stands, hand it over and stop:
 sdlc escalate pre_commit_approval --message "<what changed, what to look at, why it is ready>"
 ```
 
-An approval holds only for the work it was given for: change anything after it, even amend a
-commit after the pass (SDLC-E0037), and it needs approving again.
+Change anything after an approval, even amend a commit after the pass (SDLC-E0037), and it needs
+approving again.
 
 Commit the whole story as one change, in the project's style. With a worktree, commit
 there, on `story/<ID>`, never with `git -C` on the main
@@ -384,8 +383,9 @@ story's code as them. Once it lands, run later commands in `<main>`.
 - `SDLC-E0075` (a conflict) or another code: escalate with its text.
 
 Before `sdlc stop`, read `referred` in `sdlc status --json`. Tell the user what was built, what
-deviated from the plan, what the retro says to change, and every referred finding with its reason;
-nothing is added to the backlog for them.
+deviated from the plan, what the retro says to change, the real run `## Validation` says they owe
+and its command, and every referred finding with its reason; nothing is added to the backlog for
+them.
 
 ## Rework, at any gate
 
@@ -409,7 +409,7 @@ only the arbiter's own limit hands over.
 
 Once every reviewer of a round, an arbiter too, has recorded, send all their findings and nits in
 one rework brief, and resume no reviewer until that rework is done, then each stale one with only
-what `sdlc review list` names as changed and its findings' closings.
-A gate a rebase, an unfreeze or a refreeze reopened, with no review outstanding and none stale, is
+what `sdlc review list` names as changed and its findings' closings. A gate a rebase, an unfreeze, a
+refreeze or a `--real-run` correction reopened, with no review outstanding and none stale, is
 recorded without delegating. A block that does not count goes to the implementer, and the loop
 carries on.

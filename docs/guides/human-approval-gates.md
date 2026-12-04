@@ -194,8 +194,9 @@ has more on typing these commands there.
 
 > [!NOTE]
 > The answer is yours alone. The hook refuses `sdlc approve` from an agent,
-> however it reaches for it, because an agent that could answer would be
-> approving its own work.
+> however it reaches for it, in every session of a project set up for the
+> loop, because an agent that could answer, or say it ran a landed story for
+> real, would be vouching for its own work.
 > [Enforcement](../enforcement.md#approval-is-a-human-decision) says how.
 
 If your project has

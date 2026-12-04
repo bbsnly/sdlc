@@ -488,6 +488,7 @@ at their gates.
 | `smoke` | `sdlc start`, before each new story, in the story's new worktree. If it fails, the story does not start |
 | `fmt_file` | the hook, on each file an agent writes during a story, with `$FILE` set to that file |
 | `freeze_check` | `sdlc freeze`, before the tests are frozen. Empty until you choose one: [The freeze check](#the-freeze-check) |
+| `run` | the verifier at every Gate 6, in the story's worktree, as the program's user would run it. Empty until you choose one: [The run command](#the-run-command) |
 
 At the implementation gate `sdlc` runs `fmt_check`, `lint`, `build`, `test`,
 `coverage` and `mutation`, those that are set, in that order, and records what
@@ -519,7 +520,7 @@ The table gives each command in short. For Go and Python, `test` and
 [The narrow test command](#the-narrow-test-command) shows each stack's
 `test_files`.
 
-No stack gets a `mutation` or a `freeze_check`. For Node, `init` reads your
+No stack gets a `mutation`, a `freeze_check` or a `run`. For Node, `init` reads your
 `package.json`. It fills in `build`, `test` and `lint` only where there is a
 script of that name. It formats with your `format` and `format:check` scripts
 where you have them, and with Prettier where that is a dependency.
@@ -539,8 +540,8 @@ the checkout the story is worked in. A command that is wrong fails the gate
 that runs it: a failure at the implementation gate
 [records the gate as failed](troubleshooting.md#sdlc-e0095), and the verifier
 blocks when any command it runs fails. A command you set to `""`, or leave
-out, is skipped. A key of your own is not run by anything, though the agents
-can read it.
+out, is skipped. A key of your own, other than `run`, is not run by anything,
+though the agents can read it.
 
 A few things follow from who runs each command:
 
@@ -563,12 +564,54 @@ A few things follow from who runs each command:
 > These commands run with your permissions, and `sdlc` runs most of them
 > itself. `smoke` is covered by the prompt for `sdlc start`. The rest get no
 > prompt at all: `fmt_file` on every file written, `freeze_check` and
-> `test_files` whenever an agent runs `sdlc freeze` at Gate 3, and the others
-> when it records the implementation at Gate 5.
+> `test_files` whenever an agent runs `sdlc freeze` at Gate 3, `run` whenever
+> the verifier works Gate 6, and the others when it records the implementation
+> at Gate 5.
 
 The commands are read from `.sdlc/config.json` in the repository, and a clone
 brings that file with it. In a repository you did not write, read its
 `commands` before you work in it, as you would its `.claude/settings.json`.
+
+### The run command
+
+`commands.run` is how the program is run for real, as its user would run it:
+built, started, called, and its answer read. Tests show what the tests check;
+`run` shows the change working. Where it is set, the verifier runs it in the
+story's worktree at every Gate 6, whatever Gate 5 recorded, and writes under
+`## Run` in `VERIFICATION.md` the command, its exit status and, for each
+acceptance criterion the run exercised, what it showed. `sdlc gate verification
+pass` is then refused with [SDLC-E0100](troubleshooting.md#sdlc-e0100) until
+`## Run` names one of the story's criteria by its id. Where it is not set, the
+verifier checks one criterion by hand, and `sdlc doctor` warns about it.
+`sdlc init` writes no `commands.run`: only you know how your program is used.
+
+A good `run` builds into a temporary directory, so that nothing is left in the
+worktree for the commit gate to refuse, binds anything it serves to
+`127.0.0.1`, and stops what it started. Credentials come from the environment,
+never from the command, which the configuration keeps in the repository.
+
+For a Go CLI, build it with `mktemp` and call it:
+
+```json
+"run": "d=$(mktemp -d) && go build -o \"$d/app\" ./cmd/app && \"$d/app\" --version; s=$?; rm -rf \"$d\"; exit $s"
+```
+
+For a Node service, start it, call it, then kill it:
+
+```json
+"run": "HOST=127.0.0.1 PORT=8137 node server.js & p=$!; s=1; for i in 1 2 3 4 5; do curl -fsS --max-time 2 http://127.0.0.1:8137/health && { s=0; break; }; sleep 1; done; kill $p; exit $s"
+```
+
+For a Python web app, the same:
+
+```json
+"run": "PYTHONDONTWRITEBYTECODE=1 python3 -m app --host 127.0.0.1 --port 8137 & p=$!; s=1; for i in 1 2 3 4 5; do curl -fsS --max-time 2 http://127.0.0.1:8137/health && { s=0; break; }; sleep 1; done; kill $p; exit $s"
+```
+
+The two services are bounded without `timeout`, which macOS does not have:
+`--max-time` ends a call the service accepts and never answers, the loop gives
+up after five tries, and the kill stops the server. A run that exits non-zero,
+or shows a criterion unmet, is a blocking finding of the verifier's.
 
 ### Installing what a worktree needs
 
