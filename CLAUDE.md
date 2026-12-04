@@ -134,11 +134,14 @@ has to pass the leg of `./task check` that covers it (`markdownlint`, `linkcheck
 - Data classes present: no personal data and no secrets. The only identifiers stored are the Claude
   Code session id in `.sdlc/state/session` and, in the claim on a story, the path of the checkout
   that holds it.
-- `risk_tier: high` for anything that touches: `internal/hook`, `internal/shellpolicy`,
-  `internal/policy`, `internal/pathrules`, the freeze (`internal/testset`, `sdlc freeze`,
-  `unfreeze`), what separates a person from a model (`approve`, `ack`, the session check),
-  story-id and path validation in `internal/store`, `install.sh`, `install.ps1`, `npm/`,
-  `plugin/hooks`, and release or workflow files. `SECURITY.md` says why each is in scope.
+- `risk_tier: high` only for a story that changes what separates a person from a model
+  (`approve`, `ack`, `unfreeze`, the session check) or what gets a binary onto a user's machine
+  (`install.sh`, `install.ps1`, `npm/`, `plugin/hooks`, the checksum pins, release or workflow
+  files).
+- `risk_tier: medium`, where nothing above applies, for anything that touches `internal/hook`,
+  `internal/shellpolicy`, `internal/policy`, `internal/pathrules`, the freeze
+  (`internal/testset`, `sdlc freeze`) or story-id and path validation in `internal/store`.
+  `SECURITY.md` says why these and the ones above are in scope.
 - A shell spelling that gets past classification is the most valuable bug here: a change to
   `internal/shellpolicy` comes with the evasions it was tried against. A hole trunk already has
   blocks a story only where the story's criteria or docs say it is closed; Gate 2 lists the
