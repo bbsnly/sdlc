@@ -800,8 +800,8 @@ tasks:
       # run. To bump it, change the version in
       # .github/tools/markdownlint/package.json and run
       # `npm install --package-lock-only --ignore-scripts` there.
-      # package.json overrides one package below markdownlint-cli2 0.24.0:
-      # katex, which markdownlint 0.42.0 reaches through its math extension
+      # package.json overrides one package below markdownlint-cli2 0.24.2:
+      # katex, which markdownlint 0.42.2 reaches through its math extension
       # (micromark-extension-math 3.1.0 asks for ^0.16.0, a range with an
       # advisory against it; drop the override once that resolves to 0.18.2 or
       # later). The smol-toml and markdown-it overrides were dropped when

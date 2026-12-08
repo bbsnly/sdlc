@@ -2,7 +2,7 @@
   "name": "sdlc-markdownlint",
   "private": true,
   "devDependencies": {
-    "markdownlint-cli2": "0.24.0"
+    "markdownlint-cli2": "0.24.2"
   },
   "overrides": {
     "katex": "0.19.0"
