@@ -37,9 +37,9 @@ func CommitFile(ctx context.Context, root, parent, path string, content []byte, 
 		return "", cannotCommit(path, "the commit has no message")
 	}
 
-	p := plumbing{ctx: ctx, root: root}
-	kind := p.git(nil, nil, "cat-file", "-t", parent)
-	listing := p.git(nil, nil, "ls-tree", "-z", "--full-tree", parent)
+	p := plumbing{root: root}
+	kind := p.git(ctx, nil, nil, "cat-file", "-t", parent)
+	listing := p.git(ctx, nil, nil, "ls-tree", "-z", "--full-tree", parent)
 	if p.err != nil {
 		return "", p.err
 	}
@@ -53,9 +53,9 @@ func CommitFile(ctx context.Context, root, parent, path string, content []byte, 
 	// The blob is written only once the listing has been checked, and its
 	// hash goes into the one entry: put in by replacing a marker across the
 	// listing, it renamed a file whose own name held the marker.
-	blob := p.git(nil, content, "hash-object", "-w", "--stdin", "--no-filters")
+	blob := p.git(ctx, nil, content, "hash-object", "-w", "--stdin", "--no-filters")
 	entries[at] = "100644 blob " + blob + "\t" + path
-	built := p.git(nil, []byte(strings.Join(entries, "\x00")+"\x00"), "mktree", "-z")
+	built := p.git(ctx, nil, []byte(strings.Join(entries, "\x00")+"\x00"), "mktree", "-z")
 	if p.err != nil {
 		return "", p.err
 	}
@@ -78,7 +78,7 @@ func CommitFile(ctx context.Context, root, parent, path string, content []byte, 
 		return "", cannotCommit(path, "the commit "+parent[:12]+" already holds it exactly so, and a commit that changes nothing is not made")
 	}
 
-	commit := p.git(commitFileSettings, []byte(message+"\n"), "commit-tree", built, "-p", parent, "--no-gpg-sign", "-F", "-")
+	commit := p.git(ctx, commitFileSettings, []byte(message+"\n"), "commit-tree", built, "-p", parent, "--no-gpg-sign", "-F", "-")
 	return commit, p.err
 }
 
@@ -134,16 +134,15 @@ func cannotCommit(path, why string) error {
 // plumbing runs sealed git calls one after another and keeps the first
 // failure: after one, the calls that follow are not made.
 type plumbing struct {
-	ctx  context.Context //nolint:containedctx // lives for one CommitFile call
 	root string
 	err  error
 }
 
-func (p *plumbing) git(settings []string, stdin []byte, args ...string) string {
+func (p *plumbing) git(ctx context.Context, settings []string, stdin []byte, args ...string) string {
 	if p.err != nil {
 		return ""
 	}
-	out, err := sealedCall(p.ctx, p.root, settings, stdin, nil, args...)
+	out, err := sealedCall(ctx, p.root, settings, stdin, nil, args...)
 	p.err = err
 	return strings.TrimSpace(string(out))
 }

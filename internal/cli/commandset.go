@@ -63,13 +63,20 @@ type oneCommand struct {
 	printed, stdout *shellx.TailWriter
 }
 
+// printing is where what a command prints goes: out, where it is not nil, is
+// given all of it, and keep is how much of it is handed back.
+type printing struct {
+	out  io.Writer
+	keep int
+}
+
 // prepareOne makes command, to run from root through the shell in a process
 // group of its own. run, where it is not nil, gives it the run's directory,
-// and out, where it is not nil, everything it prints; env is added to what
-// it is handed. keep is how much of what it prints is handed back. It is
-// made apart from the run so that a caller can make the first command while
-// it still holds the project's lock: with no shell, nothing has been let go.
-func prepareOne(ctx context.Context, root, key, command string, run *shellx.RunDir, out io.Writer, keep int,
+// and to says where what it prints goes; env is added to what it is handed.
+// It is made apart from the run so that a caller can make the first command
+// while it still holds the project's lock: with no shell, nothing has been
+// let go.
+func prepareOne(ctx context.Context, root, key, command string, run *shellx.RunDir, to printing,
 	env ...string) (*oneCommand, error) {
 	c, err := shellx.Command(ctx, root, command)
 	if err != nil {
@@ -80,10 +87,10 @@ func prepareOne(ctx context.Context, root, key, command string, run *shellx.RunD
 	if run != nil {
 		c.Env = run.Env(c.Env)
 	}
-	o := &oneCommand{key: key, c: c, printed: shellx.NewTail(keep), stdout: shellx.NewTail(numberLimit)}
+	o := &oneCommand{key: key, c: c, printed: shellx.NewTail(to.keep), stdout: shellx.NewTail(numberLimit)}
 	both := io.Writer(o.printed)
-	if out != nil {
-		both = io.MultiWriter(o.printed, out)
+	if to.out != nil {
+		both = io.MultiWriter(o.printed, to.out)
 	}
 	c.Stdout, c.Stderr = io.MultiWriter(o.stdout, both), both
 	return o, nil
@@ -123,9 +130,9 @@ func (o *oneCommand) run(ctx context.Context) ranCommand {
 }
 
 // runOne makes command and runs it, as prepareOne and run do.
-func runOne(ctx context.Context, root, key, command string, run *shellx.RunDir, out io.Writer, keep int,
+func runOne(ctx context.Context, root, key, command string, run *shellx.RunDir, to printing,
 	env ...string) ranCommand {
-	o, err := prepareOne(ctx, root, key, command, run, out, keep, env...)
+	o, err := prepareOne(ctx, root, key, command, run, to, env...)
 	if err != nil {
 		return ranCommand{key: key, startErr: err, err: err}
 	}
@@ -217,7 +224,7 @@ func (set *commandSet) one(ctx context.Context, key, command string) ranCommand 
 	if set.first != nil && set.first.key == key {
 		ran, set.first = set.first.run(ctx), nil
 	} else {
-		ran = runOne(ctx, set.root, key, command, set.run, set.out, set.keep)
+		ran = runOne(ctx, set.root, key, command, set.run, printing{out: set.out, keep: set.keep})
 	}
 	if set.written != nil {
 		set.written(ran)

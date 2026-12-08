@@ -446,7 +446,7 @@ func (w *inTheWay) find(ctx context.Context) {
 			}
 		}
 	}
-	_, err := gitx.Resolve(ctx, w.main, "refs/heads/"+w.branch)
+	_, err := gitx.Resolve(ctx, w.main, headsPrefix+w.branch)
 	w.hasBranch = err == nil
 }
 

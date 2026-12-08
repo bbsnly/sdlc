@@ -26,6 +26,9 @@ func RunWith(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fu
 	return RunHosted(args, stdin, stdout, stderr, getenv, Host{Commands: commands})
 }
 
+// slashPrefix opens each of the plugin's slash commands, as a person types it.
+const slashPrefix = "/sdlc:"
+
 // typedCommand is the sdlc command a slash command stands for, by the name the
 // skill has. Each of a person's decisions is here, and init and doctor, which
 // a person in Claude Desktop has no terminal to run either.
@@ -82,7 +85,7 @@ func (e expansion) typed() string {
 	if typedCommand(e.CommandName) == nil {
 		return ""
 	}
-	if first, _, _ := strings.Cut(strings.TrimSpace(e.Prompt), " "); first != "/sdlc:"+e.CommandName {
+	if first, _, _ := strings.Cut(strings.TrimSpace(e.Prompt), " "); first != slashPrefix+e.CommandName {
 		return ""
 	}
 	return e.CommandName
@@ -133,7 +136,7 @@ func answerExpansion(stdin io.Reader, stdout io.Writer, getenv func(string) stri
 
 // runTyped runs the command the person typed and says what came of it.
 func runTyped(e expansion, name string, getenv func(string) string, commands Runner) expansionAnswer {
-	slash := "/sdlc:" + name
+	slash := slashPrefix + name
 	// The hook's own environment, before anything typed is read. Until US-130
 	// any AI_AGENT refused here, and Claude Code sets it for every hook it
 	// runs, so a person's /sdlc:approve typed in Claude Desktop answered that
@@ -208,7 +211,7 @@ func runGuarded(commands Runner, dir string, getenv func(string) string, args []
 // notRun is what a person is told when the command they typed did not run:
 // that, why, and what to do, in Claude Code first and in a terminal second.
 func notRun(name, why string) string {
-	slash := "/sdlc:" + name
+	slash := slashPrefix + name
 	return slash + " did not run: " + why + ". Type it again. If it fails the same way, " +
 		"type /sdlc:doctor, or run `sdlc doctor` in a terminal, to see what is wrong, or run `" +
 		terminalForm(name) + " ...` in your own terminal. To report it, set SDLC_DEBUG_FILE to a " +

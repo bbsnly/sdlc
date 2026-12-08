@@ -2440,7 +2440,8 @@ func makesACommit(words []string, sub string) bool {
 // (--dry-run-x, --DRY-RUN, --cleanup -h, a bad --author, a rejecting hook,
 // nothing staged) and one that succeeds having nothing to do (`git merge <an
 // ancestor>`, `git rebase <up to date>`, `git am -s` reading an empty mailbox,
-// `git rebase --edit-todo` and `--show-current-patch` outside a rebase). No
+// `git rebase` asked to edit its list of steps or `--show-current-patch`
+// outside a rebase). No
 // reading of the words can tell those from a commit in advance. Excluded
 // though they commit, and accepted because it is the honest direction: a
 // pathspec that looks like a flag (`git commit -m x -- --dry-run`), a value

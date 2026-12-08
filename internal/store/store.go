@@ -47,6 +47,7 @@ const (
 	couldNotBeRemoved     = " could not be removed"
 	isNotValidJSON        = " is not valid JSON"
 	existsButNotOpened    = " exists but could not be opened"
+	theStory              = "the story "
 )
 
 const (
@@ -378,7 +379,7 @@ func (s *Store) readBacklog() ([]byte, *model.Backlog, error) {
 				"it is story number "+strconv.Itoa(i+1)+" in the file, and every story needs an id")
 		case story.Title == "":
 			return nil, nil, sdlcerr.New(sdlcerr.BacklogUnreadable,
-				"the story "+quote(story.ID)+" has no title",
+				theStory+quote(story.ID)+" has no title",
 				"every story needs a title: it is what the commit message and the retro refer to")
 		case !story.Status.Valid():
 			// A status the loop does not know was read as no status at all:
@@ -389,14 +390,14 @@ func (s *Store) readBacklog() ([]byte, *model.Backlog, error) {
 				known[i] = string(st)
 			}
 			return nil, nil, sdlcerr.New(sdlcerr.BacklogUnreadable,
-				"the story "+quote(story.ID)+" has the status "+quote(string(story.Status)),
+				theStory+quote(story.ID)+" has the status "+quote(string(story.Status)),
 				"a status is one of "+strings.Join(known, ", ")+", and a story with any other "+
 					"is one the loop would never pick")
 		case story.Maturity != "" && !story.Maturity.Valid():
 			// Read as production it would be worked harder than meant, and read
 			// as anything else it would lower a bar nobody chose to lower (D-4).
 			return nil, nil, sdlcerr.New(sdlcerr.BacklogUnreadable,
-				"the story "+quote(story.ID)+" has the maturity "+quote(string(story.Maturity))+", which is not one of "+model.MaturityNames(),
+				theStory+quote(story.ID)+" has the maturity "+quote(string(story.Maturity))+", which is not one of "+model.MaturityNames(),
 				"a maturity is one of those three, or left out for backlog.default_maturity, "+
 					"and the loop cannot tell how hard to work a story with any other")
 		}

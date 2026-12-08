@@ -80,7 +80,7 @@ func (m *Memo) sessionFor(_ context.Context, root string) *session {
 	if m.sessions == nil {
 		m.sessions = map[string]*session{}
 	}
-	s := startSession(m.ctx, common) //nolint:contextcheck // the invocation's context on purpose: the session answers every later lookup, not only this asker's
+	s := m.start(common)
 	if s != nil {
 		m.starts++
 		s.counted = func() {

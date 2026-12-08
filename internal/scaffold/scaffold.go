@@ -64,6 +64,9 @@ const (
 	schemaPath   = config.Dir + "/templates/story.schema.json"
 	claudeMDPath = "CLAUDE.md"
 	agentsFile   = "AGENTS.md"
+
+	couldNotBeWritten = " could not be written"
+	maybeUnwritable   = "its directory may not be writable, or the disk may be full"
 )
 
 // Result says what init did, in enough detail to print without asking the disk
@@ -197,7 +200,7 @@ func IgnoreTraces(root string) error {
 	// Not through a link to a directory elsewhere, as the store writes
 	// nothing there either.
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return sdlcerr.New(sdlcerr.StateUnwritable, rel+" could not be written",
+		return sdlcerr.New(sdlcerr.StateUnwritable, rel+couldNotBeWritten,
 			config.Dir+" is not a directory in the project")
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // G302: an ignore file git and the person read
@@ -213,8 +216,8 @@ func IgnoreTraces(root string) error {
 		}
 	}
 	if err != nil {
-		return sdlcerr.New(sdlcerr.StateUnwritable, rel+" could not be written",
-			"its directory may not be writable, or the disk may be full").WithCause(err)
+		return sdlcerr.New(sdlcerr.StateUnwritable, rel+couldNotBeWritten,
+			maybeUnwritable).WithCause(err)
 	}
 	return nil
 }
@@ -233,8 +236,8 @@ func (r *Result) write(dir, rel string, data []byte, overwrite bool) error {
 	}
 	if err := fsx.WriteFileAtomic(path, data, 0o644); err != nil {
 		return sdlcerr.New(sdlcerr.StateUnwritable,
-			rel+" could not be written",
-			"its directory may not be writable, or the disk may be full").WithCause(err)
+			rel+couldNotBeWritten,
+			maybeUnwritable).WithCause(err)
 	}
 	r.Created = append(r.Created, rel)
 	return nil
@@ -323,8 +326,8 @@ func (r *Result) appendContract(root, rel, text string, contract []byte, note st
 func (r *Result) writeRaw(root, rel string, data []byte, note string) error {
 	if err := fsx.WriteFileAtomic(filepath.Join(root, filepath.FromSlash(rel)), data, 0o644); err != nil {
 		return sdlcerr.New(sdlcerr.StateUnwritable,
-			rel+" could not be written",
-			"its directory may not be writable, or the disk may be full").WithCause(err)
+			rel+couldNotBeWritten,
+			maybeUnwritable).WithCause(err)
 	}
 	label := rel
 	if note != "" {

@@ -176,7 +176,7 @@ func sealed(ctx context.Context, dir string, args ...string) ([]byte, error) {
 // its standard input, and its standard output sent to stdout where that is
 // not nil.
 func sealedCall(ctx context.Context, dir string, settings []string, stdin []byte, stdout io.Writer, args ...string) ([]byte, error) {
-	return memoised(ctx, true, dir, settings, stdin, stdout, args, func() ([]byte, error) {
+	return memoised(ctx, true, dir, settings, gitStreams{stdin: stdin, stdout: stdout}, args, func() ([]byte, error) {
 		return runSealed(ctx, dir, settings, stdin, stdout, args...)
 	})
 }
@@ -346,7 +346,7 @@ func IsAncestor(ctx context.Context, root, ancestor, descendant string) (bool, e
 		return true, nil
 	}
 	return recall("is-ancestor", root, ancestor, descendant, func() (bool, error) {
-		_, err := sealed(ctx, root, "merge-base", "--is-ancestor", ancestor, descendant)
+		_, err := sealed(ctx, root, argMergeBase, "--is-ancestor", ancestor, descendant)
 		var exit *exec.ExitError
 		switch {
 		case err == nil:
@@ -367,8 +367,8 @@ func MergeBase(ctx context.Context, root, a, b string) (string, error) {
 	if a == b && isCommitInSession(ctx, root, a) {
 		return a, nil
 	}
-	return recall("merge-base", root, a, b, func() (string, error) {
-		out, err := sealed(ctx, root, "merge-base", a, b)
+	return recall(argMergeBase, root, a, b, func() (string, error) {
+		out, err := sealed(ctx, root, argMergeBase, a, b)
 		var exit *exec.ExitError
 		switch {
 		case errors.As(err, &exit) && exit.ExitCode() == 1:

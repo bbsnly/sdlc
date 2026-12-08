@@ -16,6 +16,11 @@ const (
 	claudeFile = "CLAUDE.md"
 	agentsFile = "AGENTS.md"
 	localFile  = "CLAUDE.local.md"
+
+	agentsCarries = "AGENTS.md carries the "
+	headsPrefix   = "refs/heads/"
+	commitVerb    = "commit "
+	toTrunk       = " to trunk"
 )
 
 // contractFiles is what a project's root holds of them. Each text is read only
@@ -87,7 +92,7 @@ func contractCheck(c contractFiles) check {
 	}
 	switch {
 	case c.same && agents:
-		return ok("AGENTS.md carries the " + section + ", and CLAUDE.md is a link to the same file, so Claude Code reads it")
+		return ok(agentsCarries + section + ", and CLAUDE.md is a link to the same file, so Claude Code reads it")
 	case c.claudeCarries() && agents:
 		return problem("CLAUDE.md and AGENTS.md both carry the "+section+", and the two can disagree",
 			`remove the `+section+` from AGENTS.md, or remove it from CLAUDE.md and put a line @AGENTS.md in its place`)
@@ -98,18 +103,18 @@ func contractCheck(c contractFiles) check {
 		}
 		return ok(detail)
 	case agents && !c.claudePresent && c.localSame:
-		return ok("AGENTS.md carries the " + section + ", and CLAUDE.local.md is a link to the same file, so Claude Code reads it")
+		return ok(agentsCarries + section + ", and CLAUDE.local.md is a link to the same file, so Claude Code reads it")
 	case agents && !c.claudePresent && c.local != nil && !importsAgents(c.localText):
-		return problem("AGENTS.md carries the "+section+", but a CLAUDE.local.md in the project root stops Claude Code reading AGENTS.md",
+		return problem(agentsCarries+section+", but a CLAUDE.local.md in the project root stops Claude Code reading AGENTS.md",
 			"add a line @AGENTS.md to CLAUDE.local.md, outside any code block (or, if you no longer use it, remove CLAUDE.local.md)")
 	case agents && !c.claudePresent && c.local != nil:
-		return ok("AGENTS.md carries the " + section + ", and CLAUDE.local.md imports it")
+		return ok(agentsCarries + section + ", and CLAUDE.local.md imports it")
 	case agents && !c.claudePresent:
-		return ok("AGENTS.md carries the " + section + " and there is no CLAUDE.md, so Claude Code 2.1.277 or later reads it")
+		return ok(agentsCarries + section + " and there is no CLAUDE.md, so Claude Code 2.1.277 or later reads it")
 	case agents && importsAgents(c.claudeText):
-		return ok("AGENTS.md carries the " + section + ", and CLAUDE.md imports it with an @AGENTS.md line")
+		return ok(agentsCarries + section + ", and CLAUDE.md imports it with an @AGENTS.md line")
 	case agents:
-		return problem("AGENTS.md carries the "+section+", but Claude Code reads CLAUDE.md in its place, and CLAUDE.md does not import it",
+		return problem(agentsCarries+section+", but Claude Code reads CLAUDE.md in its place, and CLAUDE.md does not import it",
 			"add a line @AGENTS.md to CLAUDE.md, outside any code block")
 	case !c.claudePresent && c.agents == nil:
 		return problem("there is no CLAUDE.md or AGENTS.md",
@@ -142,7 +147,7 @@ func contractToCommit(ctx context.Context, main, trunk string) []string {
 // is a link or a submodule has no text of its own, and an error is nothing
 // there.
 func inTrunk(ctx context.Context, main, trunk string) []string {
-	commit, err := gitx.Resolve(ctx, main, "refs/heads/"+trunk)
+	commit, err := gitx.Resolve(ctx, main, headsPrefix+trunk)
 	if err != nil {
 		return nil
 	}
@@ -175,9 +180,9 @@ func holding(claude, agents, hasClaude bool) []string {
 func commitList(names []string) string {
 	switch len(names) {
 	case 0:
-		return "commit " + config.File + " to trunk"
+		return commitVerb + config.File + toTrunk
 	case 1:
-		return "commit " + config.File + " and " + names[0] + " to trunk"
+		return commitVerb + config.File + " and " + names[0] + toTrunk
 	}
-	return "commit " + config.File + ", " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + " to trunk"
+	return commitVerb + config.File + ", " + strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + toTrunk
 }

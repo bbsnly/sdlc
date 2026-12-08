@@ -408,6 +408,7 @@ const (
 	andClause           = ", and "
 	isAtClause          = " is at "
 	commandsPrefix      = "commands."
+	ontoWord            = " onto "
 )
 
 // noUnlock stands in for a lock that is not held, so that a deferred unlock
@@ -889,7 +890,7 @@ func (l *lander) readTrunk(ctx context.Context, st *landState) error {
 	if errors.Is(err, fs.ErrNotExist) {
 		return sdlcerr.New(sdlcerr.ConfigInvalid,
 			quote(trunk)+", the trunk git.trunk_branch names, is not a branch here",
-			"the main checkout's "+config.File+" names it, and git has no "+quote("refs/heads/"+trunk)+
+			"the main checkout's "+config.File+" names it, and git has no "+quote(headsPrefix+trunk)+
 				", so there is nothing to land the story on").
 			WithFix(`a person makes the branch again, or sets git.trunk_branch in the main checkout's ` + config.File +
 				` to the branch the project lands on, then runs "sdlc stop" in ` + in + ` again; ` + assistantEscalates)
@@ -1603,7 +1604,7 @@ func reopenRoute(id string, g model.Gate) string {
 // stopAgainFix is SDLC-E0054's fix where trunk moved under the landing: the
 // next stop finds trunk where it is then.
 func (l *lander) stopAgainFix() string {
-	return `run "sdlc stop" in ` + shellPath(l.s.Root()) + ` again: it puts ` + store.StoryBranch(l.id) + ` onto ` +
+	return `run "sdlc stop" in ` + shellPath(l.s.Root()) + ` again: it puts ` + store.StoryBranch(l.id) + ontoWord +
 		l.m.trunk + ` as it is then and runs the configured commands on that tree. An assistant stops there again up to ` +
 		`three times and, where the third is refused too, hands the story to a person with "sdlc escalate" and stops`
 }
@@ -2321,7 +2322,7 @@ func replayedLine(id, trunk string, r model.Replay, full bool) string {
 		}
 		return h[:min(len(h), 12)]
 	}
-	return "Replayed " + id + " from " + short(r.From) + " onto " + trunk + " at " + short(r.Onto) + "; " +
+	return "Replayed " + id + " from " + short(r.From) + ontoWord + trunk + " at " + short(r.Onto) + "; " +
 		store.StoryBranch(id) + " is now " + short(r.To)
 }
 

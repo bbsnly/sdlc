@@ -180,7 +180,7 @@ func (g *gateRun) prepareRun(ctx context.Context, run *shellx.RunDir) (*outputFi
 		return nil, nil, err
 	}
 	set := setCommands(g.s.Config())
-	first, err := prepareOne(ctx, g.s.Root(), set[0][0], set[0][1], run, log, gateTailBytes)
+	first, err := prepareOne(ctx, g.s.Root(), set[0][0], set[0][1], run, printing{out: log, keep: gateTailBytes})
 	if err != nil {
 		log.discard()
 		return nil, nil, gateRefused(commandsPrefix+set[0][0]+" could not be run, so nothing was recorded", err.Error()).WithCause(err)

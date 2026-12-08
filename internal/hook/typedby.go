@@ -132,7 +132,7 @@ func whyNotTyped(u unread) string {
 // that says more is. Each part is named, since a person who fixes the first
 // and types again meets the next (the human advocate, Gate 7 F-2).
 func notTypedAnswer(name string, failed []unread) expansionAnswer {
-	slash := "/sdlc:" + name
+	slash := slashPrefix + name
 	why := make([]string, 0, len(failed))
 	for _, u := range failed {
 		why = append(why, whyNotTyped(u))

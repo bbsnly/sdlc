@@ -456,7 +456,7 @@ const eventRebasedByHand = "rebased"
 
 // rebasedLine is that event's line, with every commit in full.
 func rebasedLine(id, trunk string, r model.Replay) string {
-	return "Rebased " + id + " by hand from " + r.From + " onto " + trunk + " at " + r.Onto + "; " +
+	return "Rebased " + id + " by hand from " + r.From + ontoWord + trunk + " at " + r.Onto + "; " +
 		store.StoryBranch(id) + " was then " + r.To
 }
 
@@ -474,12 +474,12 @@ func replays(record *model.Record, id, trunk string) []link {
 		switch e.Type {
 		case eventReplayed:
 			rest, _ := strings.CutPrefix(e.Message, "Replayed "+id+" from ")
-			r.From, rest, _ = strings.Cut(rest, " onto "+trunk+" at ")
+			r.From, rest, _ = strings.Cut(rest, ontoWord+trunk+" at ")
 			r.Onto, r.To, _ = strings.Cut(rest, "; "+store.StoryBranch(id)+" is now ")
 			line = replayedLine(id, trunk, r, true)
 		case eventRebasedByHand:
 			rest, _ := strings.CutPrefix(e.Message, "Rebased "+id+" by hand from ")
-			r.From, rest, _ = strings.Cut(rest, " onto "+trunk+" at ")
+			r.From, rest, _ = strings.Cut(rest, ontoWord+trunk+" at ")
 			r.Onto, r.To, _ = strings.Cut(rest, "; "+store.StoryBranch(id)+" was then ")
 			line = rebasedLine(id, trunk, r)
 		default:
@@ -526,6 +526,10 @@ type standing struct {
 	byHand *model.Replay
 }
 
+// anchors are the commits a story is held to: the recorded one and the
+// answer's, either of which may be "".
+type anchors struct{ recorded, answered string }
+
 // commitsStand judges a tip against the commits a person's approval holds the
 // story to: recorded, the commit the gate recorded, and answered, the one the
 // person's latest approving answer names; either may be empty. mark is the
@@ -549,7 +553,8 @@ type standing struct {
 // words is read again from git each time, and the walk ends at a tip held to
 // recorded or answered or it refuses. It moves strictly towards the start of
 // the record, which is what ends it.
-func commitsStand(ctx context.Context, root string, recorded, answered, tip, onto string, mark *model.Replay, links []link) (standing, *fault) {
+func commitsStand(ctx context.Context, root string, held anchors, tip, onto string, mark *model.Replay, links []link) (standing, *fault) {
+	recorded, answered := held.recorded, held.answered
 	rule, f := heldToEither(ctx, root, recorded, answered, tip)
 	if f == nil {
 		return standing{rule: rule}, nil
@@ -713,7 +718,7 @@ func (l *lander) requireCommitsApproved(ctx context.Context, st *landState) erro
 	if st.rebased && !st.changed && mark == nil {
 		onto = st.from
 	}
-	stands, f := commitsStand(ctx, l.s.Root(), recorded, answered, st.tip, onto, mark, replays(record, l.id, l.m.trunk))
+	stands, f := commitsStand(ctx, l.s.Root(), anchors{recorded: recorded, answered: answered}, st.tip, onto, mark, replays(record, l.id, l.m.trunk))
 	if f != nil {
 		slog.Debug("landing judged the story's commits", "story", l.id, "rule", "refused", "tip", shortCommit(st.tip),
 			"recorded", shortCommit(recorded), "answered", shortCommit(answered))
@@ -750,7 +755,7 @@ func (l *lander) commitsRefusal(recorded string, f *fault) error {
 			branch, trunk, shortCommit(f.link.Onto), shortCommit(f.link.To), f.made, f.had, shortCommit(f.link.From),
 			trunk, in, branch)
 	case faultUnread:
-		why = "sdlc stop put " + branch + " onto " + trunk + " before, and what it replaced then no longer reads: the " +
+		why = "sdlc stop put " + branch + ontoWord + trunk + " before, and what it replaced then no longer reads: the " +
 			"commits that ended at " + shortCommit(f.link.From) + `, or the "replayed" line of the story's record ` +
 			`that names the replay before that one (git removes commits no branch holds, after a while or on "git gc ` +
 			`--prune"). So the commits the story has now cannot be compared with the ones the commit gate recorded. ` +
@@ -866,7 +871,7 @@ func answerForCommits(ctx context.Context, s *store.Store, id string, record *mo
 			mark = &links[i].Replay
 		}
 	}
-	if commitsHeld(ctx, root, trunk, recorded, answered, tip, mark, links) {
+	if commitsHeld(ctx, root, trunk, anchors{recorded: recorded, answered: answered}, tip, mark, links) {
 		return tip, say, nil
 	}
 	say += " They are not the commits the story was held to: one was changed or added since the commit gate passed. In " +
@@ -885,8 +890,9 @@ func answerForCommits(ctx context.Context, s *store.Store, id string, record *mo
 // tip, as a person's rebase that made them again one for one. Saying
 // otherwise of that rebase sent the person to reset one the commit gate and
 // the stop take (US-128 AC-12); the lines are the answer's own to approve.
-func commitsHeld(ctx context.Context, root, trunk, recorded, answered, tip string, mark *model.Replay, links []link) bool {
-	if _, f := commitsStand(ctx, root, recorded, answered, tip, "", mark, links); f == nil {
+func commitsHeld(ctx context.Context, root, trunk string, held anchors, tip string, mark *model.Replay, links []link) bool {
+	recorded, answered := held.recorded, held.answered
+	if _, f := commitsStand(ctx, root, held, tip, "", mark, links); f == nil {
 		return true
 	}
 	if mark != nil {

@@ -384,7 +384,7 @@ func (w *changeWalk) expansions(r ran, word string) (Finding, bool) {
 	for i := strings.Index(word, "${"); i >= 0; {
 		head := word[i+2:]
 		name, rest, flagged := expansionHead(head)
-		if op := assigningOperator(rest); op != "" {
+		if assigningOperator(rest) != "" {
 			if flagged {
 				return flaggedExpansion(), true
 			}

@@ -402,23 +402,23 @@ func nextRunnable(s *store.Store) (string, []goneHolder, error) {
 	refusal := sdlcerr.New(sdlcerr.NoRunnableStory, "there is no story to start", why)
 	if todo := free.TodoToStart(); len(todo) > 0 {
 		// Left to the default, the fix would send a person to add a story or
-		// unblock one, and neither is what a backlog of todo stories wants.
+		// unblock one, and neither is what a backlog of to-do stories wants.
 		refusal = sdlcerr.New(sdlcerr.NoRunnableStory, "there is no story to start",
 			why+"; "+todoPassedOver(todo)).WithFix(todoNextStep)
 	}
 	return "", passed, refusal
 }
 
-// maxTodoNamed is how many of the todo stories a bare start passed over its
+// maxTodoNamed is how many of the to-do stories a bare start passed over its
 // message names: the first few say what is waiting for a person, and a list of
 // a hundred ids hides the sentence that says what to do.
 const maxTodoNamed = 5
 
-// todoNextStep is what to do when a bare start has only todo stories to take.
+// todoNextStep is what to do when a bare start has only to-do stories to take.
 // It carries no number, so that it is never read as a count of them.
 const todoNextStep = `mark a todo story ready once its criteria are settled, or name one with "sdlc start <ID>"`
 
-// todoPassedOver says how many todo stories a bare start passed over, and
+// todoPassedOver says how many to-do stories a bare start passed over, and
 // which, in the order it would have offered them. Ids are quoted as elsewhere
 // in this file, and titles are left out: an id is what the person types. Past
 // five the count comes first and nothing with a number follows it.
@@ -436,7 +436,7 @@ func todoPassedOver(ids []string) string {
 }
 
 // nothingToStartSaid is the line status and story list give when nothing can
-// start. Where todo stories could, it says so, and what to do, in the words the
+// start. Where to-do stories could, it says so, and what to do, in the words the
 // refusal uses; the second result is whether it did. held is every story
 // another checkout holds.
 func nothingToStartSaid(b *model.Backlog, held []string) (string, bool) {
@@ -1959,7 +1959,7 @@ func requireCommitted(ctx context.Context, s *store.Store) error {
 		// .sdlc/stories tracked the gate refused on it with nothing to say
 		// what it was (US-112, human advocate).
 		if paths, lerr := gitx.Uncommitted(ctx, s.Root(), true); lerr == nil && slices.Contains(paths, scaffold.TraceIgnoreFile) {
-			err = err.WithFix("commit " + scaffold.TraceIgnoreFile + " with the work: sdlc wrote it so that each story's " +
+			err = err.WithFix(commitVerb + scaffold.TraceIgnoreFile + " with the work: sdlc wrote it so that each story's " +
 				model.TraceFile + " stays out of git, and it belongs in this story's commit; stash anything else " +
 				`that does not belong to this story by path with "git stash push -- <path>", then record the gate`)
 		}

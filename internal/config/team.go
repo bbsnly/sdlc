@@ -684,7 +684,7 @@ func LeftoverGate7(root string) bool {
 // LeftoverGate7In is LeftoverGate7 for the file's bytes, already read.
 func LeftoverGate7In(raw []byte) bool {
 	var doc map[string]json.RawMessage
-	if json.Unmarshal(bytes.TrimPrefix(raw, []byte("\ufeff")), &doc) != nil {
+	if json.Unmarshal(bytes.TrimPrefix(raw, []byte(byteOrderMark)), &doc) != nil {
 		return false
 	}
 	for key, value := range doc {

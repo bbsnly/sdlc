@@ -1141,12 +1141,11 @@ func afterEnv(words []string) ([]string, bool) {
 	for len(words) > 0 {
 		w := words[0]
 		switch {
-		case w == "--":
-			set = true
-			words = words[1:]
 		case w == "-u" || w == "-C" || w == "-S" || w == "--unset" || w == "--chdir" || w == "--split-string":
 			set = true
 			words = words[min(2, len(words)):]
+		// `--` is one of these: it does not end the reading, and the
+		// assignments after it are still env's.
 		case strings.HasPrefix(w, "-") || assignmentShaped(w):
 			set = true
 			words = words[1:]

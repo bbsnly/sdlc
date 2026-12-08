@@ -155,7 +155,7 @@ type Selection struct {
 // A story already under way wins, always: the loop finishes what it started
 // rather than accumulating half-done work. Otherwise the highest-priority story
 // marked ready whose dependencies are all done, with the id breaking ties so
-// that the same backlog always yields the same choice. A todo story is never
+// that the same backlog always yields the same choice. A to-do story is never
 // picked: the person has not said its criteria are settled, and naming it is
 // how they start one anyway.
 func (b *Backlog) Next() (Selection, bool) {
@@ -172,7 +172,7 @@ func (b *Backlog) Next() (Selection, bool) {
 	return Selection{Story: runnable[0]}, true
 }
 
-// TodoToStart is the ids of the todo stories that only their status keeps Next
+// TodoToStart is the ids of the to-do stories that only their status keeps Next
 // from picking: every dependency done. They are in the order Next would offer
 // them were they ready, so that a refusal can name the first few.
 func (b *Backlog) TodoToStart() []string {

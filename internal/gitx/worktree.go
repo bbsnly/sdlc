@@ -181,7 +181,7 @@ func removeRegistered(ctx context.Context, root, dir string) []string {
 		if !samePath(w.path, dir) {
 			continue
 		}
-		if _, err := git(ctx, root, nil, "worktree", "remove", "--force", "--", dir); err != nil {
+		if _, err := git(ctx, root, nil, "worktree", "remove", argForce, "--", dir); err != nil {
 			left = append(left, "the worktree "+sdlcerr.QuotePath(dir)+" is still registered with git")
 		}
 	}
@@ -221,7 +221,7 @@ func RemoveWorktree(ctx context.Context, root, dir, branch string) error {
 			"a worktree is taken away only with the branch it was made on")
 	}
 	// One --force, not two: the worktrees start makes are never locked.
-	if _, err := git(ctx, root, nil, "worktree", "remove", "--force", "--", dir); err != nil {
+	if _, err := git(ctx, root, nil, "worktree", "remove", argForce, "--", dir); err != nil {
 		return notRemoved("the worktree at "+sdlcerr.QuotePath(dir)+" could not be taken away",
 			failure(err, "git could not remove it")+"; it and the branch "+strconv.Quote(branch)+
 				" are still there, and a file something has open in it keeps it there on Windows")
@@ -250,7 +250,7 @@ func AddDetached(ctx context.Context, root, dir, commit string) error {
 // entry in git's list. There is no prune: it forgets every worktree whose
 // directory is gone, other checkouts' as well as this one.
 func RemoveDetached(ctx context.Context, root, dir string) error {
-	_, err := sealed(ctx, root, "worktree", "remove", "--force", "--", dir)
+	_, err := sealed(ctx, root, "worktree", "remove", argForce, "--", dir)
 	return err
 }
 

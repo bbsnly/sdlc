@@ -265,14 +265,14 @@ func sayWhatIsStillOpen(ctx context.Context, w io.Writer, s *store.Store, record
 	switch asked {
 	case askedNot:
 	case askedForSure:
-		fmt.Fprintf(w, "This approval lets the loop carry on; it does not answer the pre-commit question, "+
+		fmt.Fprintf(w, doesNotAnswerPreCommit+
 			"which %s is still asked before its commit.\n", id)
 	case askedMaybe:
-		fmt.Fprintf(w, "This approval lets the loop carry on; it does not answer the pre-commit question, "+
+		fmt.Fprintf(w, doesNotAnswerPreCommit+
 			"which %s may still be asked before its commit, if its change touches a path in "+
 			"pre_commit_pause_paths.\n", id)
 	case askedUnread:
-		fmt.Fprintf(w, "This approval lets the loop carry on; it does not answer the pre-commit question, "+
+		fmt.Fprintf(w, doesNotAnswerPreCommit+
 			"which %s may still be asked before its commit.\n", id)
 	}
 	if gate, remaining := record.NextGate(); approval.Type == model.KindWorkByHand && remaining {
@@ -281,6 +281,10 @@ func sayWhatIsStillOpen(ctx context.Context, w io.Writer, s *store.Store, record
 	}
 	return nil
 }
+
+// doesNotAnswerPreCommit opens what an approval says where the pre-commit
+// question is, or may be, still to come.
+const doesNotAnswerPreCommit = "This approval lets the loop carry on; it does not answer the pre-commit question, "
 
 // asking is whether the pre-commit question is still to be asked of a story.
 type asking int

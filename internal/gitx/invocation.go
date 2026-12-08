@@ -26,12 +26,14 @@ import (
 // finished after the drop would otherwise store the answer from before the
 // write (US-129's design review, red team F-4).
 type Memo struct {
-	// ctx is the context the invocation began under, which its sessions run
-	// under whichever call starts them (session.go).
-	ctx  context.Context //nolint:containedctx // a session outlives the lookup that starts it and must end with the invocation, not with that lookup's own context
-	mu   sync.Mutex
-	gen  uint64
-	kept map[memoKey][]byte
+	// start starts a session under the context the invocation began under,
+	// whichever call asks for it (session.go): a session outlives the lookup
+	// that starts it and must end with the invocation, not with that lookup's
+	// own context.
+	start func(common string) *session
+	mu    sync.Mutex
+	gen   uint64
+	kept  map[memoKey][]byte
 	// sessions, by the canonical common git directory of the repository.
 	// A nil entry is a repository where no session could be started, so that
 	// it is not tried again in this invocation.
@@ -62,7 +64,8 @@ func WithMemo(ctx context.Context) context.Context {
 	if memoOf(ctx) != nil {
 		return ctx
 	}
-	return context.WithValue(ctx, memoContextKey{}, &Memo{ctx: ctx, kept: map[memoKey][]byte{}})
+	start := func(common string) *session { return startSession(ctx, common) }
+	return context.WithValue(ctx, memoContextKey{}, &Memo{start: start, kept: map[memoKey][]byte{}})
 }
 
 func memoOf(ctx context.Context) *Memo {
@@ -208,7 +211,7 @@ func passesThrough(sub string, has func(flags ...string) bool, privateIndex bool
 // answer holds until something writes.
 func keepsAnswer(sub string, has func(flags ...string) bool, positional []string) bool {
 	switch sub {
-	case "rev-parse", "show-ref", "rev-list", "log", "merge-base", "ls-tree", "for-each-ref", "var", "version",
+	case "rev-parse", "show-ref", "rev-list", "log", argMergeBase, "ls-tree", "for-each-ref", "var", "version",
 		"cat-file", "describe", "name-rev":
 		return true
 	case "diff-tree":
@@ -244,16 +247,23 @@ func hasPrivateIndex(extra []string) bool {
 	return slices.ContainsFunc(extra, func(kv string) bool { return strings.HasPrefix(kv, "GIT_INDEX_FILE=") })
 }
 
+// gitStreams are what a call reads from its standard input and, where stdout
+// is not nil, where its standard output goes.
+type gitStreams struct {
+	stdin  []byte
+	stdout io.Writer
+}
+
 // memoised runs call for args in root, serving a kept answer where there is
 // one and keeping the answer where the class allows; sealed and env make the
 // key with them.
-func memoised(ctx context.Context, sealed bool, root string, env []string, stdin []byte, stdout io.Writer,
+func memoised(ctx context.Context, sealed bool, root string, env []string, streams gitStreams,
 	args []string, call func() ([]byte, error)) ([]byte, error) {
 	m := memoOf(ctx)
 	if m == nil {
 		return call()
 	}
-	class := classOf(args, stdin, stdout, hasPrivateIndex(env))
+	class := classOf(args, streams.stdin, streams.stdout, hasPrivateIndex(env))
 	if class == classDrop {
 		// Dropped before the call and again when it returns: a read on
 		// another goroutine that began while the write ran took its

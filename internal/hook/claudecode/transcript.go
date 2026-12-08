@@ -147,7 +147,7 @@ func (t *tally) read(ctx context.Context, r *bufio.Reader, at int64) (int64, err
 		case long:
 			t.long++
 		default:
-			if bad := t.count(text); bad {
+			if t.count(text) {
 				if !whole {
 					return at, nil
 				}

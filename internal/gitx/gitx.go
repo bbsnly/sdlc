@@ -529,7 +529,7 @@ func git(ctx context.Context, root string, extra []string, args ...string) ([]by
 // environment, either of which could otherwise send what gitx measures, or the
 // worktree start makes, to another directory.
 func gitInput(ctx context.Context, root string, extra []string, stdin []byte, args ...string) ([]byte, error) {
-	return memoised(ctx, false, root, extra, stdin, nil, args, func() ([]byte, error) {
+	return memoised(ctx, false, root, extra, gitStreams{stdin: stdin}, args, func() ([]byte, error) {
 		return runGit(ctx, root, extra, stdin, args...)
 	})
 }

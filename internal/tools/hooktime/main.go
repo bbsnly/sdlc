@@ -277,7 +277,9 @@ func state(dir string, powerShell bool) shellpolicy.State {
 		Readiness: func() (bool, string) { return false, "" },
 		Progress:  func() (bool, bool) { return false, false },
 		Fresh:     func() (bool, string) { return false, "" },
-		Commits:   func() {},
+		Commits: func() {
+			// A stand-in: there is no loop here to write a commit down in.
+		},
 		Nested:    func(string) bool { return false },
 		Carried:   func(string) string { return "" },
 		Checkouts: func() shellpolicy.CheckoutSet { return shellpolicy.CheckoutSet{} },

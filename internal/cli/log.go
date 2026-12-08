@@ -250,14 +250,15 @@ func listCommitted(ctx context.Context, s *store.Store, backlog *model.Backlog, 
 	if err != nil {
 		return err
 	}
-	holders, shown := holdersShown(s)
+	var claimed shownClaims
+	claimed.holders, claimed.shown = holdersShown(s)
 	for _, id := range ids {
 		records, err := committedRecords(s, id, warn)
 		if err != nil {
 			return err
 		}
 		for _, record := range records {
-			if err := listOne(ctx, s, backlog, head, payload, record, holders, shown); err != nil {
+			if err := listOne(ctx, s, backlog, head, payload, record, claimed); err != nil {
 				return err
 			}
 		}
@@ -265,13 +266,20 @@ func listCommitted(ctx context.Context, s *store.Store, backlog *model.Backlog, 
 	return nil
 }
 
+// shownClaims is what holdersShown gave: who holds each story, and whether to
+// say so.
+type shownClaims struct {
+	holders map[string]store.Holder
+	shown   bool
+}
+
 // listOne adds the entry of one committed record, where the log has not already
 // shown it as read.
 func listOne(ctx context.Context, s *store.Store, backlog *model.Backlog, head string, payload *logPayload,
-	record *model.Record, holders map[string]store.Holder, shown bool,
+	record *model.Record, claimed shownClaims,
 ) error {
 	entry := describeCommitted(record, backlog)
-	if h, ok := holders[record.Story]; ok && shown {
+	if h, ok := claimed.holders[record.Story]; ok && claimed.shown {
 		entry.HeldBy, entry.heldIn = h.Checkout, heldIn(record.Story, h)
 	}
 	read, err := placeAndCheck(ctx, s.Root(), head, payload.Since, &entry, record)

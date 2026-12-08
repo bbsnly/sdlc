@@ -56,6 +56,9 @@ const (
 		`is run once more; refused again, the story goes to a person with ` + escalateWrong
 	optionRefreeze = "re-freeze it"
 	optionHandOver = "hand the story to a person as frozen_test_wrong"
+	// couldNotRunB opens a failure of condition (b) where there was no run to
+	// judge.
+	couldNotRunB = "(b) could not run: "
 )
 
 type refreezePayload struct {
@@ -400,7 +403,7 @@ func (r *refreezer) canRun() []failure {
 		{r.record.Cut == "", failure{"b", "(b) cannot run: " + r.id + " was not begun in a worktree of its own, " +
 			"so there is no commit it was cut from to run the tests at", true}},
 		{r.narrow == "", failure{"b", "(b) cannot run: commands.test_files and commands.test are both empty in " + config.File, true}},
-		{len(bad) > 0, failure{"b", "(b) could not run: " + quoteSome(bad) + " cannot be handed to the run one name " +
+		{len(bad) > 0, failure{"b", couldNotRunB + quoteSome(bad) + " cannot be handed to the run one name " +
 			"to a line, or would hide a character in the decision a person reads; rename the file", false}},
 	} {
 		if c.fails {
@@ -689,7 +692,8 @@ func (r *refreezer) runs(t *scratchTree) error {
 	}
 	var nr *narrowRun
 	if err == nil {
-		nr, err = prepareNarrow(ctx, r, r.s, r.id, t.dir, refreezeLog, r.narrowKey, r.narrow, run, r.changed)
+		nr, err = prepareNarrow(ctx, r, r.s, r.id, narrowSpec{root: t.dir, name: refreezeLog, key: r.narrowKey,
+			command: r.narrow, run: run, list: r.changed})
 	}
 	if err == nil {
 		defer nr.log.discard()
@@ -745,13 +749,13 @@ func (r *refreezer) judged(t *scratchTree) error {
 	// refreeze held (b) for a test that passes at the cut (security F-2). sdlc
 	// freeze still reads it as a failure; that route is trunk's.
 	case r.ran.couldNotRun() || r.ran.exit > 128:
-		failed = []failure{{"b", "(b) could not run: " + key + " at the commit " + r.id + " was cut from: " + how +
+		failed = []failure{{"b", couldNotRunB + key + " at the commit " + r.id + " was cut from: " + how +
 			", which says nothing of the tests; its output is in " + where, true}}
 	case r.ran.exit == 0:
 		failed = []failure{{"b", "(b) " + key + " passed at the commit " + r.id + " was cut from, so the corrected tests " +
 			"ask nothing of the work; its output is in " + where, false}}
 	case !t.whole():
-		failed = []failure{{"b", "(b) could not run: " + key + " changed or removed a test file copied into the scratch tree, " +
+		failed = []failure{{"b", couldNotRunB + key + " changed or removed a test file copied into the scratch tree, " +
 			"or the tree itself, so its exit judged other tests than the correction; its output is in " + where, true}}
 	}
 	if failed != nil {
@@ -763,7 +767,7 @@ func (r *refreezer) judged(t *scratchTree) error {
 // noRunDir is a run that could not be set up in the temporary directory, and
 // nil where err is.
 func (r *refreezer) noRunDir(keys, what string, err error) error {
-	return refusedFor(err, keys+" could not be run, so nothing was frozen",
+	return refusedFor(err, keys+notRunNothingFrozen,
 		what+" could not be made in the temporary directory: ",
 		`only a person clears this: they make the temporary directory writable and free room in it (TMPDIR names it, `+
 			`TMP or TEMP on Windows) and "sdlc refreeze" is run again, or the story goes to them with `+escalateWrong)
@@ -772,7 +776,7 @@ func (r *refreezer) noRunDir(keys, what string, err error) error {
 // noShell is a command that could not be made, with neither sh nor bash on
 // PATH, and nil where err is.
 func (r *refreezer) noShell(key string, err error) error {
-	return refusedFor(err, key+" could not be run, so nothing was frozen", "",
+	return refusedFor(err, key+notRunNothingFrozen, "",
 		`only a person clears this: they put sh or bash on PATH (Git Bash on Windows) and "sdlc refreeze" is run again, `+
 			`or the story goes to them with `+escalateWrong)
 }

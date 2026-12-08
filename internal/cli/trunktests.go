@@ -143,7 +143,7 @@ func (l listed) fix(s *store.Store, id, route string) string {
 		acts = append(acts, "a person takes each file that is the story's own out of "+branch+", or restores it as it was frozen")
 	}
 	if len(l.coming) > 0 {
-		acts = append(acts, "a person puts "+branch+" onto "+trunk+" in their own terminal, so that the files are there to "+
+		acts = append(acts, "a person puts "+branch+ontoWord+trunk+" in their own terminal, so that the files are there to "+
 			"freeze: cd -- "+shellPath(s.Root())+"; git rebase "+shellWord(trunk))
 	}
 	if len(l.same)+len(l.coming) > 0 {

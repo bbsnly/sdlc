@@ -659,7 +659,7 @@ func (j *gitRules) subcommand(g gitRead, r ran, here string, e *environment, dep
 		}
 	}
 	if g.script != "" {
-		if f, ok := j.script(g.script, r, here, e, g.settings, depth, defining, reading); ok {
+		if f, ok := j.script(g.script, r, here, e, g.settings, judging{depth: depth, defining: defining}, reading); ok {
 			return f, true
 		}
 	}
@@ -708,8 +708,9 @@ func (j *gitRules) commit(r ran, dir string, c gitCommit, placed, defining bool)
 // script applies the git rules, and the commit rules, to a command line an
 // alias hands the shell, with the settings of the git command running it. git
 // hands it to sh, on Windows as well.
-func (j *gitRules) script(line string, r ran, dir string, e *environment, handed []setting, depth int,
-	defining bool, reading assignments) (Finding, bool) {
+func (j *gitRules) script(line string, r ran, dir string, e *environment, handed []setting, how judging,
+	reading assignments) (Finding, bool) {
+	depth, defining := how.depth, how.defining
 	if depth >= maxGitDepth {
 		return unreadable("an alias's command line, nested deeper than the rules read"), true
 	}
@@ -879,7 +880,7 @@ func (j *gitRules) alias(value string, r ran, dir string, e *environment, depth 
 		return unreadable("an alias nested deeper than the rules read"), true
 	}
 	if script, ok := strings.CutPrefix(value, "!"); ok {
-		return j.script(script, r, dir, e, nil, depth+1, true, reading)
+		return j.script(script, r, dir, e, nil, judging{depth: depth + 1, defining: true}, reading)
 	}
 	words := append([]string{"git"}, splitAlias(value)...)
 	run := ran{words: words, marked: words, group: r.group, env: r.env}

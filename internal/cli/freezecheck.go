@@ -30,6 +30,8 @@ const (
 	// would otherwise fill the session.
 	freezeCheckBytes = 16 << 10
 	freezeCheckLines = 40
+	// notRunNothingFrozen follows the command that could not be run.
+	notRunNothingFrozen = " could not be run, so nothing was frozen"
 )
 
 // vetting is whether this freeze still has a check to run: one is configured,
@@ -179,7 +181,8 @@ func (f *freezer) prepareCommands(ctx context.Context, id string, run *shellx.Ru
 	if narrow == "" {
 		return fc, nil
 	}
-	fc.tests, err = prepareNarrow(ctx, f, f.s, id, f.s.Root(), freezeLog, f.narrowKey, narrow, run, tests)
+	fc.tests, err = prepareNarrow(ctx, f, f.s, id, narrowSpec{root: f.s.Root(), name: freezeLog, key: f.narrowKey,
+		command: narrow, run: run, list: tests})
 	return fc, err
 }
 
@@ -233,7 +236,7 @@ func refusedNames(list []string, refused func(string) bool) []string {
 // it is handed as SDLC_FREEZE_FILES. Both streams go to one writer, so that
 // they keep the order they were written in.
 func prepareCheck(ctx context.Context, root, command string, run *shellx.RunDir, list []string) (*oneCommand, error) {
-	check, err := prepareOne(ctx, root, "freeze_check", command, run, nil, freezeCheckBytes,
+	check, err := prepareOne(ctx, root, "freeze_check", command, run, printing{keep: freezeCheckBytes},
 		freezeFilesVariable+"="+strings.Join(list, "\n"))
 	if err != nil {
 		return nil, err
@@ -248,12 +251,21 @@ type narrowRun struct {
 	log   *outputFile
 }
 
+// narrowSpec is what a narrow run is made from: command, the commands.<key>,
+// to run from root; the run's directory and the list of test files; and the
+// name of the output file.
+type narrowSpec struct {
+	root, name, key, command string
+	run                      *shellx.RunDir
+	list                     []string
+}
+
 // prepareNarrow makes the narrow run while the caller still holds the
 // project's lock: list is written in run as SDLC_TEST_FILES, the output file
 // name is opened in id's directory, and command, the commands.<key>, is made
 // to run from root.
-func prepareNarrow(ctx context.Context, r runRefusals, s *store.Store, id, root, name, key, command string,
-	run *shellx.RunDir, list []string) (*narrowRun, error) {
+func prepareNarrow(ctx context.Context, r runRefusals, s *store.Store, id string, spec narrowSpec) (*narrowRun, error) {
+	root, name, key, command, run, list := spec.root, spec.name, spec.key, spec.command, spec.run, spec.list
 	err := r.noRunDir(commandsPrefix+key, "the list of test files it is handed as $"+shellx.TestFilesVar, run.ListTests(list))
 	var dir string
 	if err == nil {
@@ -265,7 +277,7 @@ func prepareNarrow(ctx context.Context, r runRefusals, s *store.Store, id, root,
 	}
 	var tests *oneCommand
 	if err == nil {
-		tests, err = prepareOne(ctx, root, key, command, run, log, gateTailBytes)
+		tests, err = prepareOne(ctx, root, key, command, run, printing{out: log, keep: gateTailBytes})
 		if err != nil {
 			log.discard()
 		}
@@ -460,7 +472,7 @@ func (f *freezer) narrowCouldNotRun(key string, ran ranCommand, file string) err
 	if ran.startErr != nil {
 		why = "it could not be started: " + ran.startErr.Error()
 	}
-	return refuse(key+" could not be run, so nothing was frozen",
+	return refuse(key+notRunNothingFrozen,
 		why+", which says nothing of the tests, so it is not taken for tests that fail; everything it printed is in "+
 			file+printedTail(&ran),
 		`a person puts the program, the shell or `+key+` in `+config.File+` right, and "sdlc freeze" is run again; `+
@@ -486,7 +498,7 @@ func (f *freezer) noShell(key string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return refuse(key+" could not be run, so nothing was frozen", err.Error(),
+	return refuse(key+notRunNothingFrozen, err.Error(),
 		`a person puts sh or bash on PATH (Git Bash on Windows), and "sdlc freeze" is run again`).WithCause(err)
 }
 
@@ -498,7 +510,7 @@ func (f *freezer) noRunDir(keys, what string, err error) error {
 	if err == nil {
 		return nil
 	}
-	return refuse(keys+" could not be run, so nothing was frozen",
+	return refuse(keys+notRunNothingFrozen,
 		what+" could not be made in the temporary directory: "+err.Error(),
 		`a person makes the temporary directory writable and frees room in it (TMPDIR names it, TMP or TEMP on `+
 			`Windows), and "sdlc freeze" is run again; the test author does not change a test to clear it`).WithCause(err)

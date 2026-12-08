@@ -234,7 +234,10 @@ func noteEvent(event string, raw []byte, getenv func(string) string, read Transc
 // the rules find it. The command of a shell event is left out: where a command
 // ran is not where it is recorded.
 func heldFor(getenv func(string) string, p notePayload, call *callReads) (*held, bool) {
-	project, story := findLoop(getenv, payload{SessionID: p.SessionID, CWD: p.CWD}, "", func(string) {})
+	project, story := findLoop(getenv, payload{SessionID: p.SessionID, CWD: p.CWD}, "", func(string) {
+		// An event is noted after its answer is written, so a warning has
+		// nowhere left to go.
+	})
 	if story == "" {
 		return nil, false
 	}
@@ -774,7 +777,7 @@ func taskTypes(raw json.RawMessage) map[string]int {
 // in it.
 func countsFrom(read Transcripts, which, path string, from int64) (u trace.Usage, next int64, err error) {
 	defer func() {
-		if r := recover(); r != nil {
+		if recover() != nil {
 			u, next, err = trace.Usage{}, 0, errReaderPanicked
 		}
 		if err != nil {

@@ -6,8 +6,10 @@ package gitx
 const (
 	headsPrefix = "refs/heads/"
 	argHead     = "HEAD"
+	argForce    = "--force"
 
 	argRevParse         = "rev-parse"
+	argMergeBase        = "merge-base"
 	argUpdateRef        = "update-ref"
 	argUpdateIndex      = "update-index"
 	argIndexInfo        = "--index-info"

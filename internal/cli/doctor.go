@@ -345,7 +345,7 @@ func policyOnTrunkCheck(ctx context.Context, cfg config.Config, main, p string, 
 		return ok
 	}
 	trunk := trunkOf(cfg)
-	held, err := gitx.Holds(ctx, main, "refs/heads/"+trunk, policyIn(cfg))
+	held, err := gitx.Holds(ctx, main, headsPrefix+trunk, policyIn(cfg))
 	if err != nil || held && here {
 		return ok
 	}
@@ -683,7 +683,7 @@ func storyWorktreesCheck(ctx context.Context, s *store.Store) (check, bool) {
 	trunk := trunkOf(s.Config())
 	var details, fixes []string
 	if s.Config().Git.WorktreesOn() {
-		if has, err := gitx.Holds(ctx, co.Main, "refs/heads/"+trunk, config.File); err == nil && !has {
+		if has, err := gitx.Holds(ctx, co.Main, headsPrefix+trunk, config.File); err == nil && !has {
 			details = append(details, "trunk, "+quote(trunk)+", has no "+config.File+
 				" committed, and a story's worktree has only what trunk commits, so sdlc start refuses to begin one")
 			fixes = append(fixes, commitList(contractToCommit(ctx, co.Main, trunk))+
@@ -724,7 +724,7 @@ func storyWorktreesCheck(ctx context.Context, s *store.Store) (check, bool) {
 // the loop's files, so no story worked in a worktree could land.
 func trackedStateCheck(ctx context.Context, main, trunk string) (detail, fix string, ok bool) {
 	state := config.Dir + "/state"
-	if tracks, err := gitx.Holds(ctx, main, "refs/heads/"+trunk, state); err != nil || !tracks {
+	if tracks, err := gitx.Holds(ctx, main, headsPrefix+trunk, state); err != nil || !tracks {
 		return "", "", false
 	}
 	return "trunk, " + quote(trunk) + ", tracks files under " + state + ", the loop's own state, which every " +

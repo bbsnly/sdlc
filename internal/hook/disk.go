@@ -37,6 +37,8 @@ const (
 	maxMemberName = 4096
 	// tarBlock is one tar header: no tar, even an empty one, is shorter.
 	tarBlock = 512
+	// moreThan opens why a bound was passed.
+	moreThan = "more than "
 )
 
 // diskReader answers the shell rules' questions of the disk for one command:
@@ -130,7 +132,7 @@ func (d *diskReader) list(word string) shellpolicy.Listing {
 	// count of its own: told only "more than 20000 entries", a refusal said
 	// `.sdlc/stories` held them when it held one entry and another directory
 	// had listed 20000 (red team r5, verifier r4 gap 2).
-	cause := "more than " + strconv.Itoa(maxListed) + " entries"
+	cause := moreThan + strconv.Itoa(maxListed) + " entries"
 	if d.listed > 0 {
 		cause += listedElsewhere
 	}
@@ -279,7 +281,7 @@ func zipMembers(f *os.File, size int64) shellpolicy.Listing {
 }
 
 var (
-	tooManyMembers = "more than " + strconv.Itoa(maxMembers) + " members"
+	tooManyMembers = moreThan + strconv.Itoa(maxMembers) + " members"
 	longMemberName = "a member's name is longer than " + strconv.Itoa(maxMemberName) + " bytes"
 )
 
@@ -317,7 +319,7 @@ type countingReader struct {
 type archiveBoundError struct{}
 
 func (archiveBoundError) Error() string {
-	return "more than " + strconv.Itoa(maxArchiveBytes>>20) + " MiB once decompressed"
+	return moreThan + strconv.Itoa(maxArchiveBytes>>20) + " MiB once decompressed"
 }
 
 func (c *countingReader) Read(p []byte) (int, error) {

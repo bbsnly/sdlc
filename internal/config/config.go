@@ -510,13 +510,16 @@ func Read(root string) ([]byte, error) {
 	return raw, nil
 }
 
+// byteOrderMark is what Windows PowerShell 5 starts a file it saves with.
+const byteOrderMark = "\ufeff"
+
 // Parse is Load for the bytes of a configuration file, read from wherever they
 // are: the landing reads the commands and thresholds trunk commits, from git's
 // objects, and never the file on disk.
 func Parse(raw []byte) (Config, error) {
 	// Windows PowerShell 5 saves a file with a byte order mark, and the file is
 	// otherwise fine.
-	raw = bytes.TrimPrefix(raw, []byte("\ufeff"))
+	raw = bytes.TrimPrefix(raw, []byte(byteOrderMark))
 	cfg, err := decode(raw)
 	if err != nil {
 		// A setting of the wrong type is valid JSON, and a JSON checker finds
@@ -560,7 +563,7 @@ func ForRules(root string) (cfg Config, setAside, err error) {
 	if readErr != nil {
 		return Config{}, nil, err
 	}
-	read, decodeErr := decode(bytes.TrimPrefix(raw, []byte("\ufeff")))
+	read, decodeErr := decode(bytes.TrimPrefix(raw, []byte(byteOrderMark)))
 	if decodeErr != nil {
 		return Config{}, nil, err
 	}
@@ -709,7 +712,7 @@ func UnknownKeys(root string) []string {
 // UnknownKeysIn is UnknownKeys for the file's bytes, already read.
 func UnknownKeysIn(raw []byte) []string {
 	var doc any
-	if json.Unmarshal(bytes.TrimPrefix(raw, []byte("\ufeff")), &doc) != nil {
+	if json.Unmarshal(bytes.TrimPrefix(raw, []byte(byteOrderMark)), &doc) != nil {
 		return nil
 	}
 	var unknown []string

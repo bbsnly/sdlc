@@ -160,7 +160,7 @@ func TestAC4AFailureIsAskedAgainAndAnAnswerFromBeforeADropIsNotKept(t *testing.T
 	args := []string{"rev-parse", "HEAD"}
 	calls := 0
 	ask := func(answer string, fail bool, during func()) (string, error) {
-		out, err := memoised(ctx, false, root, nil, nil, nil, args, func() ([]byte, error) {
+		out, err := memoised(ctx, false, root, nil, gitStreams{}, args, func() ([]byte, error) {
 			calls++
 			if during != nil {
 				during()
