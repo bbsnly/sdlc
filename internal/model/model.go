@@ -1218,6 +1218,14 @@ type Record struct {
 	// the landing stood on, the ones skipped as well as the ones run.
 	FreezeRun  *FreezeRun     `json:"freeze_run,omitempty"`
 	LandingRun *CommandSetRun `json:"landing_run,omitempty"`
+	// LiftedFreeze is each file of the freeze a person last lifted, to its
+	// hash, from which the next freeze's narrow run takes only the test files
+	// added or changed since (US-178 AC-1). The next freeze clears it, and so
+	// does a story begun afresh, whose tests an earlier attempt's freeze says
+	// nothing of. An sdlc older than it drops it when it saves the record, and
+	// a freeze that was lost had nothing to keep: where it is absent the run
+	// takes every test file touched since the cut, which sees more, never less.
+	LiftedFreeze map[string]string `json:"lifted_freeze,omitempty"`
 }
 
 // Staffing is the project manager's answer, for one story, to which agents it

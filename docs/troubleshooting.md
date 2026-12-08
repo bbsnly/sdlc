@@ -2478,7 +2478,21 @@ has to fail.
   follow the message. The test author makes each new test fail for the reason
   it is there, and runs `sdlc freeze` again. If the command runs tests other
   than the ones `SDLC_TEST_FILES` lists, other tests decide how it ends:
-  correct `commands.test_files` yourself.
+  correct `commands.test_files` yourself. A passing run is frozen only where a
+  person's unfreeze came after the implementation gate was recorded, as a pass
+  or a fail. Rows added after the code cannot be seen to fail, and the test
+  reviewer judges them on what they hold. To tell whether an unfreeze made now
+  would let the next freeze take them, read the plain `sdlc status` before you
+  unfreeze: `implementation` shown as `pass`, as `fail`, or as `pending` with a
+  note that begins "reopened" means it would. What is recorded after the
+  unfreeze changes what `sdlc status` shows, not what the freeze does.
+  [`sdlc unfreeze`](commands.md#sdlc-unfreeze) names the two cases that read
+  as though the freeze takes them while it refuses them here, which is the
+  safe outcome. Where the code is written and you lifted the freeze before
+  the implementation gate was recorded, no test change clears this, and
+  there is no freeze left to lift.
+  [When a frozen test is wrong](guides/when-a-frozen-test-is-wrong.md#if-the-freeze-refuses-the-corrected-test)
+  gives the way back.
 - **The run of the new tests could not run.** It could not be started, or it
   ended with the shell's status 126 or 127, or by a signal. That says nothing
   about the tests, so it is not taken for tests that fail. Put the program,

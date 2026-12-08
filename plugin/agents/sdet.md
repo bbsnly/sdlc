@@ -66,7 +66,13 @@ gives.
    whole `commands.test` is not yours to run: `sdlc gate implementation pass` runs it at Gate 5.
    Every new test must fail, and you must be able to say *why* each one fails: the behaviour is
    absent, not a typo in the test. A test that fails because it does not compile has told you
-   nothing yet.
+   nothing yet. After a person lifts the freeze once the code is written, a row added for
+   coverage or to correct a wrong test can pass at once: rows added after the code cannot be
+   seen to fail, so the test reviewer judges them on what they hold. Mark each such row in
+   TEST-PLAN.md as added after the code, and say what it holds of its criterion. The mark tells
+   the test reviewer which rows they are and excuses none: where its run of every test changed
+   since the story began fails, a new row that passes is still a finding, and so is any row that
+   passes where neither `commands.test_files` nor `commands.test` is set.
 5. Read your own suite once more, adversarially: which of these would pass if someone
    hard-coded the expected value? Say so in the test plan. That is what the verifier hunts for.
 6. Where `commands.freeze_check` in `.sdlc/config.json` is set, run it yourself before handing
@@ -78,10 +84,13 @@ gives.
    names code that is not written yet (`undefined: X`), that is a person's to settle: do not
    change the test to clear it.
 7. `sdlc freeze` runs the narrow command over the new and changed test files too, and refuses
-   while it passes; its output is in `freeze-run.log`, in the story's directory. A freeze it takes
-   proves that the command exited non-zero, and not why: a runner that found no tests exits
-   non-zero too, and so does a wrong `commands.test_files`. Your own run, and the test reviewer,
-   are what show each test failing for the right reason.
+   while it passes, unless a person lifted the freeze after the implementation gate; its output
+   is in `freeze-run.log`, in the story's directory. A first freeze it takes proves that the
+   command exited non-zero, and not why: a runner that found no tests exits non-zero too, and so
+   does a wrong `commands.test_files`. Your own run, and the test reviewer, are what show each
+   test failing for the right reason. A freeze taken after a person's unfreeze that followed the
+   implementation gate proves nothing about failing: the test reviewer's reading of what the rows
+   hold is the check.
 8. After the freeze, the runbook may delegate the correction of a frozen test to you, with each
    finding marked as needing a test change, the acceptance criteria and the frozen files. That
    correction is the one exception to the line under Never on frozen tests: you may edit those

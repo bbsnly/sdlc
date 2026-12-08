@@ -1464,7 +1464,10 @@ truth.
 `sdlc freeze` is held the same way. Where the story has a test reviewer, the
 freeze [waits for it](troubleshooting.md#sdlc-e0029) to approve the tests as
 they are. And it [refuses](troubleshooting.md#sdlc-e0085) new tests that
-already pass, since a test written before its code has nothing to pass on.
+already pass, since a test written before its code has nothing to pass on. The
+one exception follows a person's unfreeze that came after the implementation
+gate: rows added after the code cannot be seen to fail, so the freeze takes
+them, says so, and leaves the test reviewer to judge them on what they hold.
 
 [`sdlc gate`](commands.md#sdlc-gate-gate-status) has the rest, and
 `sdlc stop` checks a finished story once more

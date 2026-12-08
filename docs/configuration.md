@@ -648,8 +648,9 @@ worktree a `node_modules` of its own.
 `commands.test_files` runs the test files a story adds or changes, and not
 the whole suite. The test author and the test reviewer run it on the story's tests at
 Gate 3, the implementer runs it after each step of the plan, and `sdlc freeze`
-runs it over the new and changed test files before it takes the freeze. The
-whole suite, `test`, is left to the implementation gate.
+runs it over the new and changed test files before it takes the freeze: after
+a person's unfreeze, only those added or changed since the freeze they lifted.
+The whole suite, `test`, is left to the implementation gate.
 
 The command runs from the repository root. `SDLC_TEST_FILES` names a file
 that lists the test files, one to a line, each relative to the root with `/`

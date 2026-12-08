@@ -1599,6 +1599,45 @@ with your reason as their note. They are listed under `reopened`, and in
 > also the move an agent would make to reach green. Writing down why is what
 > tells the two apart.
 
+**What the next freeze takes.** The next [`sdlc freeze`](#sdlc-freeze) runs
+the test files added or changed since the freeze you lifted. Where the
+story's implementation gate was recorded, as a pass or a fail, since the
+story's cut and before this unfreeze, a run that passes is taken, and says so.
+That is how rows added once the code is written get frozen: rows added after
+the code cannot be seen to fail, so the test reviewer judges them on what they
+hold. Anywhere else a run that passes is refused with
+[SDLC-E0085](troubleshooting.md#sdlc-e0085).
+
+A `fail` can be recorded at any gate, so a session can put one on the record
+before any code exists. Before you lift a freeze early, read the plain
+`sdlc status`, not `--json`, which gives no gate's note:
+
+| `implementation` in the plain `sdlc status` | An unfreeze made now lets the next freeze take tests that pass |
+| --- | --- |
+| `pass`, `fail`, or `pending` with a note that begins "reopened" | yes, but for the two cases below |
+| `pending` with any other note, or not listed | no |
+
+What is recorded after the unfreeze changes what `sdlc status` shows, not what
+the freeze does. Two cases read as though the next freeze takes tests that
+pass, and the freeze refuses them with SDLC-E0085, which is the safe outcome:
+
+- a `pending` that a session recorded with a note beginning "reopened";
+- an earlier attempt's outcome, still shown after the story was begun afresh
+  from a new cut.
+
+Where the code is written, as when a test turns out wrong at Gate 5, record
+the implementation's outcome before you unfreeze, whatever `sdlc status`
+shows, with `sdlc gate implementation fail --note "<why>"`: the second case
+above shows an outcome that counts for nothing. A `fail` runs none of your
+commands. Where this attempt had no outcome on the record before the
+unfreeze, one recorded after it counts for nothing: the corrected test, which
+passes against the code, is refused with SDLC-E0085, and with no freeze
+standing there is none to lift again. To come back from that, record
+the gate, put the test files back as the lifted freeze held them, moving aside
+any added since, run `sdlc freeze`, and lift it again with `sdlc unfreeze`.
+[When a frozen test is wrong](guides/when-a-frozen-test-is-wrong.md#if-the-freeze-refuses-the-corrected-test)
+walks through it.
+
 `unfreeze` works on the story being worked on. After an escalation, which ends
 the iteration, answer with `sdlc approve <ID>` and run `sdlc start <ID>`
 first.
@@ -3060,7 +3099,8 @@ exists, so the outcome is read the other way round:
 | The run | The freeze |
 | --- | --- |
 | fails | is taken. The last line of the output says so, and `--json` gives the run as `run`. |
-| passes | is refused: those tests test nothing yet ([SDLC-E0085](troubleshooting.md#sdlc-e0085)) |
+| passes, after your unfreeze that came after the implementation gate | is taken. The last line names the files and says they pass against code written before them, and `--json` gives them as `passed`. |
+| passes, anywhere else | is refused: those tests test nothing yet ([SDLC-E0085](troubleshooting.md#sdlc-e0085)) |
 | could not run at all, as when the shell cannot find the program | is refused, and is yours to put right |
 | changes a test file | is refused |
 
@@ -3069,11 +3109,38 @@ output goes to. Everything the run printed is in
 `.sdlc/stories/<ID>/freeze-run.log`, whether the freeze was taken or refused.
 
 > [!WARNING]
-> A freeze that was taken proves that the command exited non-zero, and not
-> why. A runner that found no tests exits non-zero too, and so does a wrong
-> `commands.test_files` that fails whatever the tests hold. The test author's
-> own run and the test reviewer are what show each test failing for the
-> right reason.
+> A first freeze that was taken proves that the command exited non-zero, and
+> not why. A runner that found no tests exits non-zero too, and so does a
+> wrong `commands.test_files` that fails whatever the tests hold.
+> The test author's own run and the test reviewer are what show each test
+> failing for the right reason. A freeze taken after your unfreeze that came
+> after the implementation gate proves nothing about failing: the test
+> reviewer's reading of what the rows hold is the check.
+
+**After you lift the freeze.** The next freeze runs only the test files added
+or changed since the freeze you lifted, among those changed since the story's
+cut. Where it has no record of what you lifted, as after a freeze that went
+missing, it runs every test file changed since the cut. Where the story's
+implementation gate was recorded, as a pass or a fail, since the cut and
+before your latest unfreeze, and no `pending` for it came after that outcome
+and before the unfreeze, a run that passes is taken: tests added for
+coverage, or to correct a wrong test, once the code is written. Rows added
+after the code cannot be seen to fail, so the test reviewer judges them on
+what they hold. Where no test reviewer is staffed for the story, nothing
+judges them. Anywhere else a run that passes is still refused, and a first
+freeze always is.
+
+```console
+$ sdlc freeze
+AUTH-3  2 test files frozen
+  internal/session/expiry_test.go
+  internal/session/session_test.go
+  commands.test_files ran over "internal/session/expiry_test.go" and passed. They pass against code written before them, so none was seen to fail; the freeze is taken because a person lifted it after the implementation gate. Its output is in /home/<user>/src/billing/.sdlc/stories/AUTH-3/freeze-run.log
+```
+
+The record keeps the same note with the freeze, after your unfreeze and its
+reason. [`sdlc unfreeze`](#sdlc-unfreeze) says how to tell, before you lift a
+freeze, whether the next one will take tests that pass.
 
 **Adding a test file later.** With
 [`freeze.allow_new_test_files`](configuration.md#freezeallow_new_test_files)
@@ -3092,7 +3159,7 @@ and the freeze check runs again. The new tests are not run a second time.
 | the test reviewer has not approved the tests as they are | [SDLC-E0029](troubleshooting.md#sdlc-e0029) |
 | the test reviewer, or its arbiter, blocked | [SDLC-E0030](troubleshooting.md#sdlc-e0030) |
 | the freeze check fails, or changes a test file | [SDLC-E0085](troubleshooting.md#sdlc-e0085) |
-| the new tests pass, could not be run, or the run changed a test file | [SDLC-E0085](troubleshooting.md#sdlc-e0085) |
+| the new tests pass where no implementation gate came before your unfreeze, could not be run, or the run changed a test file | [SDLC-E0085](troubleshooting.md#sdlc-e0085) |
 | the story's commands are already running | [SDLC-E0006](troubleshooting.md#sdlc-e0006) |
 
 [Gate 3: freeze the tests](the-loop.md#gate-3-freeze-the-tests) says what the

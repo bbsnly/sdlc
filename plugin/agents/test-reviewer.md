@@ -55,12 +55,27 @@ gives.
 
 1. Read the review policy and the findings rules below, before anything else.
 2. Read the inputs above, and say in `unchecked` any you could not read.
-3. Run the new and changed tests with `commands.test_files`, from the repository root, with
-   `SDLC_TEST_FILES` naming a file that lists them, one per line, relative to the root; where it
-   is empty, run only those files, with the project's runner. The whole `commands.test` is not
-   yours to run: `sdlc gate implementation pass` runs it at Gate 5. See each fail for the reason
-   TEST-PLAN.md gives. A test that passes now, or fails for
-   another reason, is a finding.
+3. Run the test files new or changed since the commit the story began from, committed or not,
+   and the untracked ones, listed by git and not by your brief:
+   `git diff --name-only $(git merge-base <trunk> HEAD)`, with `<trunk>` the `git.trunk_branch`
+   in `.sdlc/config.json`, and `git ls-files --others --exclude-standard`, kept to those
+   `paths.tests` calls tests. Run them as `sdlc freeze` does: with
+   `commands.test_files`, from the repository root, with `SDLC_TEST_FILES` naming a file that
+   lists them, one per line, relative to the root, or with `commands.test` where that is empty.
+   See each fail for the reason TEST-PLAN.md gives.
+   - Where the run fails, a new or changed test that passes is a finding, whatever TEST-PLAN.md
+     says of it, and so is one that fails for another reason. A row in a file the story froze
+     earlier, unchanged since that freeze, is not a finding: it passes because the code is
+     written. Where one is raised anyway, the SDET may decline it for that reason.
+   - Where the run passes, no test in it can be seen to fail. `sdlc freeze` takes such a run only
+     after a person's unfreeze that followed the implementation gate, and refuses it with
+     `SDLC-E0085` otherwise. Rows added after the code cannot be seen to fail, so the test
+     reviewer judges them on what they hold: a row that holds nothing of its criterion, or a
+     tautology, is the finding.
+   - Where neither command is set, the freeze runs nothing, and a test that passes is a finding.
+
+   TEST-PLAN.md marks the rows added after the code. The mark tells you which they are, and
+   excuses none of them.
 4. Go through `What it blocks on`, and keep for each finding where it is, why it matters and what
    would fix it.
 5. Write the review document that Outputs shows, with a `--finding` on the command for each

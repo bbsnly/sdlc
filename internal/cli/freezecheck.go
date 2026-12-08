@@ -39,8 +39,10 @@ func (f *freezer) vetting() bool { return f.check != "" && !f.passed }
 // vet runs what the freeze runs before it is taken, over the files it is about
 // to hold: commands.freeze_check, and on a first freeze the narrow run of the
 // new and changed tests (PLAN D8). The freeze is taken only where the check
-// passes and the narrow run fails, as tests written before their code do, and
-// neither changed a test file it was given. A test file the check creates is
+// passes and the narrow run fails, as tests written before their code do, or
+// passes after a person's unfreeze that came after the implementation gate
+// (refuseAHollowRun, latefreeze.go), and neither changed a test file it was
+// given. A test file the check creates is
 // refused at the freeze too, since the second pass lists the tests again; one
 // the narrow run alone creates is not, since that pass keeps the first
 // listing, and from Gate 3 on the tests_frozen gate and each one after it
@@ -58,13 +60,21 @@ func (f *freezer) vet(id string, extending bool, before map[string]string) error
 	if slices.ContainsFunc(os.Environ(), isFreezeFiles) || slices.ContainsFunc(os.Environ(), isRunDirVar) {
 		return f.nested()
 	}
-	list, fellBack, err := f.newOrChanged(id, before)
+	record, err := f.s.Record(id)
 	if err != nil {
 		return err
 	}
+	list, fellBack := f.newOrChanged(record, before)
 	f.newer, f.newerKnown = list, !fellBack
+	// After a person's unfreeze the narrow run takes only the tests added or
+	// changed since the freeze they lifted (US-178 AC-1); the check keeps the
+	// list since the cut. Without the lifted files, it runs that list too.
+	tests, testsFellBack := list, fellBack
+	if at, _ := lateFreeze(record); at >= 0 && len(record.LiftedFreeze) > 0 {
+		tests, testsFellBack = changedSinceLifted(record.LiftedFreeze, before, list), false
+	}
 	narrow := f.narrow
-	if extending || len(list) == 0 {
+	if extending || len(tests) == 0 {
 		// An addition to a freeze keeps the check alone (ANALYSIS 3.2), and
 		// with nothing new or changed there is nothing to run.
 		narrow = ""
@@ -84,7 +94,7 @@ func (f *freezer) vet(id string, extending bool, before map[string]string) error
 	}
 	defer held.Release()
 	f.keys = f.runKeys(narrow)
-	if err := f.runCommands(id, list, narrow, fellBack); err != nil {
+	if err := f.runCommands(id, list, tests, narrow, testsFellBack); err != nil {
 		return err
 	}
 	if err := f.retake(before); err != nil {
@@ -111,8 +121,9 @@ type freezeCommands struct {
 }
 
 // runCommands runs the check and then the narrow run, with the project's
-// lock let go, and keeps the narrow run's failure for the record.
-func (f *freezer) runCommands(id string, list []string, narrow string, fellBack bool) error {
+// lock let go, and keeps the narrow run for the record: the check over list,
+// the narrow run over tests.
+func (f *freezer) runCommands(id string, list, tests []string, narrow string, fellBack bool) error {
 	ctx := f.cmd.Context()
 	var tree string
 	var err error
@@ -126,7 +137,7 @@ func (f *freezer) runCommands(id string, list []string, narrow string, fellBack 
 		return f.noRunDir(f.keys, "the run's directory", err)
 	}
 	defer func() { _ = run.Close() }()
-	fc, err := f.prepareCommands(ctx, id, run, list, narrow)
+	fc, err := f.prepareCommands(ctx, id, run, list, tests, narrow)
 	if err != nil {
 		return err
 	}
@@ -148,7 +159,7 @@ func (f *freezer) runCommands(id string, list []string, narrow string, fellBack 
 		}
 	}
 	if fc.tests != nil {
-		return f.runNarrow(ctx, id, fc, tree, fellBack)
+		return f.runNarrow(ctx, id, fc, tree, tests, fellBack)
 	}
 	return nil
 }
@@ -156,7 +167,8 @@ func (f *freezer) runCommands(id string, list []string, narrow string, fellBack 
 // prepareCommands makes the freeze's commands while the lock is still held:
 // with no shell nothing has been let go. The check gets one writer for both
 // streams, so that they keep the order they were written in.
-func (f *freezer) prepareCommands(ctx context.Context, id string, run *shellx.RunDir, list []string, narrow string) (freezeCommands, error) {
+func (f *freezer) prepareCommands(ctx context.Context, id string, run *shellx.RunDir, list, tests []string,
+	narrow string) (freezeCommands, error) {
 	var fc freezeCommands
 	var err error
 	if f.check != "" {
@@ -167,26 +179,29 @@ func (f *freezer) prepareCommands(ctx context.Context, id string, run *shellx.Ru
 	if narrow == "" {
 		return fc, nil
 	}
-	fc.tests, err = prepareNarrow(ctx, f, f.s, id, f.s.Root(), freezeLog, f.narrowKey, narrow, run, list)
+	fc.tests, err = prepareNarrow(ctx, f, f.s, id, f.s.Root(), freezeLog, f.narrowKey, narrow, run, tests)
 	return fc, err
 }
 
-// runNarrow runs the new and changed tests, and refuses where they pass or
-// could not run: tests written before their code fail.
-func (f *freezer) runNarrow(ctx context.Context, id string, fc freezeCommands, tree string, fellBack bool) error {
+// runNarrow runs the new and changed tests, and refuses where they could not
+// run. Tests written before their code fail; a run that passed is kept, and
+// refuseAHollowRun judges it under the lock taken back, since a person's stop
+// and a fresh start can land while the lock is let go, and change what the
+// record says of it.
+func (f *freezer) runNarrow(ctx context.Context, id string, fc freezeCommands, tree string, tests []string, fellBack bool) error {
 	key := commandsPrefix + f.narrowKey
 	fmt.Fprintf(f.cmd.ErrOrStderr(), "sdlc: running %s for %s's freeze in %s; its output is put in %s when the run ends\n",
 		key, id, f.s.Root(), fc.tests.log.final)
 	ran, file := fc.tests.run(ctx)
-	switch {
-	case ran.couldNotRun():
+	if ran.couldNotRun() {
 		return f.narrowCouldNotRun(key, ran, file)
-	case ran.exit == 0:
-		return f.narrowPassed(key, ran, file)
 	}
 	f.ran = &model.FreezeRun{CommandRun: model.CommandRun{Name: key, Exit: ran.exit,
 		DurationMS: ran.duration.Milliseconds(), Digest: commandDigest(f.p.Config, f.narrowKey)}, TreeHash: tree}
 	f.ranLog, f.fellBack = file, fellBack
+	if ran.exit == 0 {
+		f.passing, f.passedOver = &ran, tests
+	}
 	return nil
 }
 
@@ -319,17 +334,13 @@ func isFreezeFiles(entry string) bool {
 // base, sorted: the cut it was branched from, else the base its record holds. A
 // base git cannot read, or none, cannot say what changed, so every file is listed,
 // and fellBack says so: the check sees more, never less.
-func (f *freezer) newOrChanged(id string, before map[string]string) (list []string, fellBack bool, err error) {
-	record, err := f.s.Record(id)
-	if err != nil {
-		return nil, false, err
-	}
+func (f *freezer) newOrChanged(record *model.Record, before map[string]string) (list []string, fellBack bool) {
 	names := slices.Sorted(maps.Keys(before))
 	touched, known := touchedSince(f.cmd.Context(), f.s.Root(), cmp.Or(record.Cut, record.Base))
 	if !known {
-		return names, true, nil
+		return names, true
 	}
-	return slices.DeleteFunc(names, func(n string) bool { return !slices.Contains(touched, n) }), false, nil
+	return slices.DeleteFunc(names, func(n string) bool { return !slices.Contains(touched, n) }), false
 }
 
 // touchedSince is every path committed since base, plus every one staged,
@@ -424,14 +435,21 @@ func (f *freezer) lineInName(names []string) error {
 		`rename it ("git mv") and run "sdlc freeze" again`)
 }
 
-// narrowPassed is a narrow run that passed: tests that pass before the code
-// they test exists test nothing.
+// narrowPassed is a narrow run that passed where no person's late unfreeze
+// lets it through: tests that pass before the code they test exists test
+// nothing.
 func (f *freezer) narrowPassed(key string, ran ranCommand, file string) error {
 	return refuse(key+" passed over the new and changed tests, so nothing was frozen",
 		"a test written before its code fails until the code exists, and these passed, so they test nothing yet; "+
 			"everything it printed is in "+file+printedTail(&ran),
 		`the test author makes each new test fail for the reason it is there, against the code as it is now, and runs `+
-			`"sdlc freeze" again; nobody needs a person for this. Where `+key+` runs tests other than the ones listed in $`+
+			`"sdlc freeze" again. A passing run is frozen only where a person's unfreeze came after the implementation `+
+			`gate was recorded, as a pass or a fail, since rows added after the code cannot be seen to fail. Where the `+
+			`code is written and the unfreeze came first, no test change clears this, and a person takes it from here: `+
+			`record "sdlc gate implementation fail --note <why>", put the test files back as the lifted freeze held `+
+			`them and move aside any added since, run "sdlc freeze" (where a test reviewer is staffed, it reviews the `+
+			`tests as they are first), lift it again with "sdlc unfreeze", and have the tests corrected once more. `+
+			`Where `+key+` runs tests other than the ones listed in $`+
 			shellx.TestFilesVar+`, a person corrects it in `+config.File)
 }
 

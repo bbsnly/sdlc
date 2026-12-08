@@ -259,11 +259,13 @@ var (
 		`give this reviewer the whole plan this round: start it afresh with the path to PLAN.md. Nothing else needs doing, and its verdict counts the same`)
 
 	// FreezeCheckRefused is every refusal of `sdlc freeze` that commands.freeze_check
-	// makes: the check failed, changed a test file, ran inside itself or could
-	// not be run, a name could not be handed to it, or the freeze moved while it
-	// ran. The CLI gives each state a fix of its own; this is the general one.
+	// or the narrow run of the new tests makes: the check failed, changed a test
+	// file, ran inside itself or could not be run, a name could not be handed to
+	// it, the freeze moved while it ran, or the narrow run passed where no
+	// person's late unfreeze lets it, or could not run. The CLI gives each
+	// state a fix of its own; this is the general one.
 	FreezeCheckRefused = register("SDLC-E0085",
-		`read what the message above says commands.freeze_check found. Nothing was frozen. Where the check failed or changed a test file, the test author corrects the files it names and runs "sdlc freeze" again, and nobody needs a person for this; a name with a line break in it is renamed first. Anything no correction to a test file can clear is a person's: a shell that is not on PATH, a program the check needs that is missing, a check that fails whatever the tests hold, one that rewrites a test file every run, or one that runs "sdlc freeze" itself. The person puts commands.freeze_check right in the configuration, and "sdlc freeze" is then run again`)
+		`read what the message above says commands.freeze_check found. Nothing was frozen. Where the check failed or changed a test file, the test author corrects the files it names and runs "sdlc freeze" again, and nobody needs a person for this; a name with a line break in it is renamed first. Anything no correction to a test file can clear is a person's: a shell that is not on PATH, a program the check needs that is missing, a check that fails whatever the tests hold, one that rewrites a test file every run, or one that runs "sdlc freeze" itself. The person puts commands.freeze_check right in the configuration, and "sdlc freeze" is then run again. Where commands.test_files, the run of the new and changed tests, passed, the test author makes each new test fail for the reason it is there and runs "sdlc freeze" again; only after a person's unfreeze, once the story's implementation gate is recorded, is a passing run frozen, since rows added after the code cannot be seen to fail`)
 
 	// BlockWithoutImportant is a block recorded with no important finding counted.
 	// A block costs a whole round, and a review with only nits does not earn one.

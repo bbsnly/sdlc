@@ -111,8 +111,10 @@ test is written against what you asked for and never against what got built.
 
 When it is done, and the test reviewer has approved, the tests are frozen. The
 freeze runs the new tests first, and refuses if they pass, since a test written
-before its code has to fail. From here on nobody edits them: not the
-implementer, not the test author, and not the conversation.
+before its code has to fail. It takes tests that pass only where you lifted
+the freeze after the implementation gate was recorded. From here on nobody
+edits them: not the implementer, not the test author, and not the
+conversation.
 
 ### Gate 3: the test reviewer
 

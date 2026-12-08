@@ -320,7 +320,10 @@ Then the tests are frozen. `sdlc freeze` first runs the new and changed tests
 with `commands.test_files`, your
 [narrow test command](configuration.md#the-narrow-test-command). A test
 written before its code has to fail, so the freeze is refused where that run
-passes. Then it records every test file as it stands, and from that
+passes. After you lift a freeze, the run takes only the tests added or
+changed since the freeze you lifted. A run that passes is taken, and says so,
+only where the story's implementation gate was recorded, as a pass or a fail,
+before your unfreeze. Then it records every test file as it stands, and from that
 moment neither the implementer nor the conversation edits them. A frozen test
 that has changed or vanished stops every gate after this one, and so does a
 test file that appears later, until the freeze takes it.
@@ -380,6 +383,15 @@ the files it names is what to read.
 through `sdlc unfreeze`, which records your reason and sends the story back to
 this gate. A test reviewer that keeps blocking does not come to you: its
 [arbiter](#the-arbiter) rules first.
+
+You may also lift a freeze once the code is written, so that rows can be
+added for coverage or a wrong test corrected. Rows added after the code cannot
+be seen to fail, so the test reviewer judges them on what they hold, and the
+freeze takes them once the implementation gate is on the record before your
+unfreeze. A session can record that gate as failed at any gate, so before you
+lift a freeze early, read the plain `sdlc status`:
+[`sdlc unfreeze`](commands.md#sdlc-unfreeze) says what an unfreeze made then
+lets the next freeze take.
 
 ### Gate 4: plan, and review the plan
 
@@ -545,12 +557,14 @@ and record it with `sdlc approve <ID> --ran "<what you ran and what it showed>"`
 Your build, your tests and your checks are run at several gates, and the loop
 takes care not to run the same thing on the same files twice. The narrow
 command, `commands.test_files`, runs only the story's own tests. The whole
-suite, `commands.test`, is left to `sdlc`:
+suite, `commands.test`, is left to `sdlc`, but for one place: where
+`commands.test_files` is empty, the test reviewer runs the story's tests as the
+freeze will, which is with the whole suite.
 
 | Gate | Command | Who runs it | When |
 | --- | --- | --- | --- |
 | 3 | `commands.test_files` | the test author (`sdet`) | on its own tests, as it writes them |
-| 3 | `commands.test_files` | the test reviewer, where the story has one | on the new and changed tests, before the freeze |
+| 3 | `commands.test_files`, or `commands.test` where that is empty | the test reviewer (`test-reviewer`), where the story has one | on the test files new or changed since the story began, before the freeze |
 | 3 | `commands.freeze_check`, then `commands.test_files`, or `commands.test` where that is empty | `sdlc` | when `sdlc freeze` runs |
 | 4 and 5 | `commands.test_files` | the implementer | before it plans, and after each step |
 | 5 | `commands.test`, with `build`, `lint`, `fmt_check`, `coverage` and `mutation` | `sdlc` | when the implementation gate is recorded, and again after every rework |

@@ -86,7 +86,26 @@ follow it.
 
 ## Lift the freeze
 
-Lifting the freeze takes one command, with your reason, run in a terminal of
+**First, where the code is already written**, as when the test turned out
+wrong at Gate 5, record the implementation's outcome as failed before you
+lift the freeze, whatever `sdlc status` shows: after a story begun afresh it
+can still show an earlier attempt's outcome, which counts for nothing. Use the
+three steps one at a time, below, and run this between `start` and
+`unfreeze`, with your reason:
+
+```console
+$ sdlc gate implementation fail --note "TestAC1 is wrong; the code is written"
+```
+
+The corrected test passes against the code as soon as it is written, and the
+next freeze takes a run that passes only where that gate was recorded before
+your unfreeze. A `fail` runs none of your commands. Skip it where this
+attempt has no outcome on the record yet, and the freeze refuses the
+corrected test with [SDLC-E0085](../troubleshooting.md#sdlc-e0085);
+[If the freeze refuses the corrected test](#if-the-freeze-refuses-the-corrected-test)
+says how to come back from that.
+
+Otherwise lifting the freeze takes one command, with your reason, run in a terminal of
 your own from the story's worktree:
 
 ```console
@@ -164,7 +183,22 @@ what the criterion says, freeze again and pass the gate, in the worktree:
 $ sdlc freeze
 AUTH-3  1 test file frozen
   internal/session/session_test.go
+  commands.test_files ran over "internal/session/session_test.go" and passed. They pass against code written before them, so none was seen to fail; the freeze is taken because a person lifted it after the implementation gate. Its output is in /home/<user>/src/billing/.sdlc/stories/AUTH-3/freeze-run.log
 ```
+
+This example is the case where the code was already written, and the
+implementation gate was recorded before your unfreeze, as
+[Lift the freeze](#lift-the-freeze) says. The freeze runs the test you
+corrected, and only that. A corrected test passes at once against the written
+code: rows added after the code cannot be seen to fail, so the freeze takes
+the run, and says so in its last line. Where no implementation gate came
+before your unfreeze, a run that passes is refused with
+[SDLC-E0085](../troubleshooting.md#sdlc-e0085). Where the code is not written
+yet, the corrected test fails, and the freeze is taken as the first one
+was, with a last line that says it failed. A session can record the
+implementation gate as failed at any gate, so before you lift a freeze early,
+read the plain `sdlc status`, as [`sdlc unfreeze`](../commands.md#sdlc-unfreeze)
+describes.
 
 ```console
 $ sdlc gate tests_frozen pass --note "AC-1's test corrected"
@@ -173,6 +207,36 @@ $ sdlc gate tests_frozen pass --note "AC-1's test corrected"
 The new freeze covers every test file in the worktree at that moment, any you
 added included. Then type `/sdlc:next AUTH-3`, and the loop carries on from the
 gate after.
+
+### If the freeze refuses the corrected test
+
+Where the code is written and you lifted the freeze before the implementation
+gate was recorded, the freeze refuses the corrected test with
+[SDLC-E0085](../troubleshooting.md#sdlc-e0085), and no change to the test
+clears it. A gate recorded now does not count for the unfreeze you made, and
+with no freeze standing `sdlc unfreeze` has nothing to lift. So take the
+freeze again with the tests as they were, and lift it with the gate on the
+record:
+
+1. Record the implementation's outcome as failed, whatever `sdlc status`
+   shows: after a story begun afresh it can still show an earlier attempt's
+   outcome, which counts for nothing.
+2. Put the test files back as the freeze you lifted held them, and move aside
+   any test file added since. The freeze then has no new or changed test to
+   run.
+3. Freeze. Where the test reviewer is staffed, the freeze waits for its review
+   of the tests as they now are
+   ([SDLC-E0029](../troubleshooting.md#sdlc-e0029)): let `/sdlc:next AUTH-3`
+   ask for it, and say why the tests are back as they were.
+4. Lift the freeze again, with your reason.
+
+```console
+$ sdlc gate implementation fail --note "TestAC1 is wrong; the code is written"
+$ sdlc freeze
+$ sdlc unfreeze --reason "TestAC1 is wrong; the gate is now recorded before the unfreeze"
+```
+
+Then correct the test again, as above. This time the freeze takes it.
 
 ## What lifting the freeze costs
 

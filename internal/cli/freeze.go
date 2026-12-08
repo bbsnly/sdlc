@@ -28,6 +28,9 @@ type freezePayload struct {
 	Added []string `json:"added,omitempty"`
 	// Run is the narrow run of the new tests a first freeze made.
 	Run *model.FreezeRun `json:"run,omitempty"`
+	// Passed is the files that run passed over, where the freeze was taken
+	// after a person's late unfreeze (US-178 AC-2).
+	Passed []string `json:"passed,omitempty"`
 }
 
 type unfreezePayload struct {
@@ -91,9 +94,13 @@ type freezer struct {
 	narrow, narrowKey string
 	ran               *model.FreezeRun
 	ranLog            string
-	judged            map[string]string
-	fellBack          bool
-	files             []string
+	// passing is the narrow run where it passed, and passedOver the files it
+	// was handed: frozen only after a person's late unfreeze (US-178).
+	passing    *ranCommand
+	passedOver []string
+	judged     map[string]string
+	fellBack   bool
+	files      []string
 	// newer is the first pass's new and changed test files, and newerKnown
 	// whether git could say which they are: the record counts its frozen test
 	// rows from them rather than asking git a second time.
@@ -126,6 +133,9 @@ func (f *freezer) take() error {
 	}
 	lock, err := f.freezeOnDisk(id)
 	if err != nil {
+		return err
+	}
+	if err := f.refuseAHollowRun(id); err != nil {
 		return err
 	}
 	if lock != nil {
@@ -426,7 +436,7 @@ func (f *freezer) sayFrozen(id string, files, added []string) error {
 	}
 	record, err := s.Record(id)
 	if err == nil {
-		record.Append("freeze", message+f.passedNote(), s.Now())
+		record.Append(freezeEvent, message+f.lateNote()+f.passedNote(), s.Now())
 		if len(added) == 0 {
 			f.firstFreeze(id, record, files)
 		}
@@ -441,7 +451,7 @@ func (f *freezer) sayFrozen(id string, files, added []string) error {
 	}
 	if wantJSON(cmd) {
 		return emitJSON(cmd.OutOrStdout(), freezePayload{
-			OK: true, Story: id, Files: files, Count: len(files), Added: added, Run: ran,
+			OK: true, Story: id, Files: files, Count: len(files), Added: added, Run: ran, Passed: f.passedOver,
 		})
 	}
 	w := cmd.OutOrStdout()
@@ -449,7 +459,13 @@ func (f *freezer) sayFrozen(id string, files, added []string) error {
 	for _, name := range listed {
 		fmt.Fprintf(w, "  %s\n", name)
 	}
-	if ran != nil {
+	switch {
+	case ran == nil:
+	case f.passing != nil:
+		fmt.Fprintf(w, "  %s ran over %s and passed. They %s, so none was seen to fail; the freeze is taken "+
+			"because a person lifted it after the implementation gate. Its output is in %s\n",
+			ran.Name, quoteAll(f.passedOver), writtenBefore, f.ranLog)
+	default:
 		over := "the new and changed test files"
 		if f.fellBack {
 			over = "every test file, since the story's base could not be read"
@@ -466,6 +482,8 @@ func (f *freezer) firstFreeze(id string, record *model.Record, files []string) {
 	// It puts its narrow run on the record, and one that ran none takes an
 	// earlier one off.
 	record.FreezeRun = f.ran
+	// The freeze a person lifted is taken again, so its files say nothing now.
+	record.LiftedFreeze = nil
 	// It holds every test file there is, so the story's list of its own
 	// commits starts again, in the save that says so, unless it was the stop
 	// that lifted the last one (restartForks).
@@ -665,6 +683,13 @@ func liftFreeze(cmd *cobra.Command, s *store.Store, id string, lock *model.Lock,
 		return err
 	}
 	record.Append(unfreezeEvent, reason, s.Now())
+	// What the freeze held, so that the next freeze runs only the tests added
+	// or changed since (US-178 AC-1). A freeze that was lost or would not read
+	// held nothing to keep, and the next freeze runs every test since the cut.
+	record.LiftedFreeze = nil
+	if lock != nil {
+		record.LiftedFreeze = lock.Files
+	}
 	reopened := record.Reopen(model.GateTestsFrozen, "the freeze was lifted: "+reason, s.Now())
 	// What a gate accepted as trunk's under the freeze being lifted says
 	// nothing of the tests as they are about to be. Reopen drops it only

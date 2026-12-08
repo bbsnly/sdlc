@@ -62,7 +62,9 @@ gives.
 
 1. Run the frozen tests with `commands.test_files`, `SDLC_TEST_FILES` naming a file that lists
    them, and read the failures. Read the output file `sdlc freeze` left, `freeze-run.log` in the
-   story's directory, with `freeze_run` in the gate record and `TEST-PLAN.md`. A plan written
+   story's directory, with `freeze_run` in the gate record and `TEST-PLAN.md`. Where `freeze_run`
+   has `exit` 0, the freeze was taken after a person's unfreeze that followed the implementation
+   gate, and its run shows the rows added after the code passing, not failing. A plan written
    without seeing them is a guess.
 2. List the files you will change and what each change does, in the order you will do them.
    Each step should leave the tree building, and each should be small enough to review.

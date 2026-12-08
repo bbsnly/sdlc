@@ -18,6 +18,8 @@ import (
 // freeze. US-128 AC-14 rewrote the fixes of SDLC-E0025, SDLC-E0029,
 // SDLC-E0037, SDLC-E0043 and SDLC-E0046 in it, to the texts
 // personscommands_test.go and us128_test.go pin, and changed no other line.
+// US-178 (D-5) rewrote the fix of SDLC-E0085 in it, to name the narrow run and
+// the person's late unfreeze, as us178_test.go holds, and changed no other line.
 var us129Golden = filepath.Join("testdata", "us129_catalogue.golden")
 
 func us129Catalogue() string {

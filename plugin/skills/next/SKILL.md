@@ -218,24 +218,25 @@ Otherwise, where `test-reviewer` is staffed, delegate to `sdlc:test-reviewer` wi
 criteria, `ANALYSIS.md`, `THREATS.md`, `TEST-PLAN.md` and the new tests. Send a `block` to
 `sdlc:sdet` to correct the tests and `TEST-PLAN.md`, then ask again; at its `max_rounds` (default
 `loop.max_review_rounds`) the tests go to `test-reviewer-arbiter`, as Rework says. Then freeze in
-the background; on its exit notice, read its output and `sdlc status --json`:
+the background; on its exit, read its output and `sdlc status --json`:
 
 ```bash
 sdlc freeze
 sdlc gate tests_frozen pass --note "<n> criteria, <n> failing tests"
 ```
 
-An `SDLC-E0085` refusal goes to the test author, or to a person if no test change clears it.
+`SDLC-E0085` goes to the test author, or a person if no test change clears it. Rows
+added after the code cannot be seen to fail: the test reviewer judges them on what they hold.
 
-At any gate, if a frozen test is wrong, or a finding is marked `--needs-test-change`, finish all
-other rework first, then hand it to the SDET. The implementer never corrects a test. Delegate to a
-fresh `sdlc:sdet`; brief it with each such finding, the acceptance criteria and the frozen files,
-not a test the implementer proposes. Once the test reviewer approves, run `sdlc refreeze <ID>
---reason "<the findings>"` in the background, or `sdlc freeze` if the freeze was lifted. A refusal
-whose fix names the SDET gets one more round. If `sdlc refreeze` refuses again, or its fix names a
-person, escalate every such finding once, `sdlc escalate frozen_test_wrong --message "<its
-refusal>"`, and stop. Findings code or docs can fix never escalate below the limits. The person
-pastes `sdlc approve <ID> --unfreeze --reason "..."` in the story's worktree.
+At any gate, if a frozen test is wrong, or a finding is marked `--needs-test-change`, finish other
+rework first, SDET last; the implementer never corrects a test. Brief a fresh `sdlc:sdet`: each
+such finding, the criteria and the frozen files, not a test the implementer proposes. Once the
+test reviewer approves, run `sdlc refreeze <ID> --reason "<the findings>"` in the background, or
+`sdlc freeze` if the freeze was lifted. A refusal whose fix names the SDET gets one more round.
+If `sdlc refreeze` refuses again or its fix names a person, escalate every such finding once,
+`sdlc escalate frozen_test_wrong --message "<its refusal>"`, and stop. Findings code or docs fix
+never escalate below the limits. The person pastes `sdlc approve <ID> --unfreeze --reason "..."`
+in the worktree.
 
 A test file the freeze does not hold stops every gate it guards (`SDLC-E0043`) until a
 refreeze holds it, or `sdlc freeze` with `freeze.allow_new_test_files` on.

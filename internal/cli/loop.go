@@ -283,7 +283,7 @@ func beginIteration(cmd *cobra.Command, s, target *store.Store, plan startPlan, 
 	if plan.fresh {
 		withdrawMap(s, record, id, "the story was begun afresh")
 	}
-	record.Append(model.EventLoopStart, "iteration started", s.Now())
+	appendStart(record, plan.fresh, s.Now())
 	if err := s.SaveRecord(record); err != nil {
 		return err
 	}
@@ -927,9 +927,33 @@ func forgetWatched(ctx context.Context, s *store.Store, id string) {
 // and `sdlc log` leaves it out of what it flags.
 const finishedUnfreeze = "the story is finished, so its freeze is lifted"
 
+// freezeEvent is the type of the event that records a freeze taken.
+const freezeEvent = "freeze"
+
 // unfreezeEvent is the type of the event that records a freeze lifted, by a
 // person or by the stop.
 const unfreezeEvent = "unfreeze"
+
+// beganAfresh is what the start of a new attempt at a story says on a record
+// an earlier attempt left: a new cut, before which nothing the record holds is
+// this attempt's. A freeze reads it to keep an earlier attempt's
+// implementation gate and unfreeze from letting new tests that pass be frozen
+// over a cut that has none of its code (US-178 AC-3). Records are read by
+// this exact sentence, so it is never reworded.
+const beganAfresh = "iteration started afresh; what is above it is an earlier attempt's"
+
+// appendStart puts the start of an iteration on the record. A start that
+// begins the story afresh, on a record an earlier attempt left, says so, and
+// lets go of the freeze that attempt's person lifted: its files say nothing of
+// the tests on the new cut. A first start has nothing before it, and a resume
+// is the same attempt.
+func appendStart(record *model.Record, fresh bool, at time.Time) {
+	message := "iteration started"
+	if fresh && len(record.Events) > 0 {
+		message, record.LiftedFreeze = beganAfresh, nil
+	}
+	record.Append(model.EventLoopStart, message, at)
+}
 
 func newGateCmd() *cobra.Command {
 	var note, storyID, realRun string

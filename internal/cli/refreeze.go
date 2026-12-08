@@ -874,7 +874,7 @@ func (r *refreezer) commit(lock *model.Lock, kept, sum string, choice model.Choi
 	undo := []func() error{func() error { return os.Rename(kept, r.runLog) }}
 	record, old := r.record, *r.record
 	old.Gates = maps.Clone(r.record.Gates)
-	record.Append("freeze", countFiles(len(lock.Files))+" frozen again, with a correction of "+countFiles(len(r.changed)), now)
+	record.Append(freezeEvent, countFiles(len(lock.Files))+" frozen again, with a correction of "+countFiles(len(r.changed)), now)
 	record.Append(refreezeEvent, fmt.Sprintf("correction %d of %s, run at the cut in %s, sha256 %s",
 		n, countFiles(len(r.changed)), storyRelative(r.id, kept), sum), now)
 	record.Events = append(record.Events, model.Event{
