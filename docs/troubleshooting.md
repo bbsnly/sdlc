@@ -15,7 +15,7 @@
   - [Landing a finished story](#landing-a-finished-story)
   - [Your settings](#your-settings)
   - [Nothing is being refused](#nothing-is-being-refused)
-- [Error codes](#error-codes): `SDLC-E0001` to `SDLC-E0099`, in order
+- [Error codes](#error-codes): `SDLC-E0001` to `SDLC-E0100`, in order
 - [Warnings the hook prints](#warnings-the-hook-prints)
 - [Where to go next](#where-to-go-next)
 
