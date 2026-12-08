@@ -296,8 +296,10 @@ jobs:
           # default, so it goes out under `next` instead of `latest`. Read from
           # the version rather than the ref: a hyphen anywhere in a tag is not
           # the same thing as a semver pre-release.
-          tag=latest
-          case "${version}" in *-*) tag=next ;; esac
+          case "${version}" in
+            *-*) tag=next ;;
+            *) tag=latest ;;
+          esac
 
           # Trusted publishing: npm trades this job's OIDC token for one that
           # may stage @bbsnly/sdlc and nothing else, so no npm token is stored
