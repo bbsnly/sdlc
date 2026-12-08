@@ -895,14 +895,15 @@ is counted in the story's trace.
 
 ### `commands-run-as-configured`
 
-Refuses `sdlc gate implementation pass` and `sdlc freeze` where the same
-command line changes the environment `sdlc` starts with, or runs the call
-behind another program that could. In `PowerShell`, a line that may run either
-call has to be the call alone.
+Refuses `sdlc gate implementation pass`, `sdlc freeze` and `sdlc refreeze`
+where the same command line changes the environment `sdlc` starts with, or runs
+the call behind another program that could. In `PowerShell`, a line that may
+run one of these calls has to be the call alone.
 
-Both calls run [your configured commands](configuration.md#commands) and
-record the result, and the verifier and the landing reuse that result instead
-of running the commands again. The commands inherit the environment `sdlc`
+All three calls run [your configured commands](configuration.md#commands) and
+record what the run showed. The verifier and the landing reuse the result of
+Gate 5 instead of running the commands again, and `sdlc refreeze` takes a
+correction on what its run shows. The commands inherit the environment `sdlc`
 starts with. A setting in front of the call, such as `GOFLAGS='-run=^$'` or a
 `PATH` that finds another `go`, would record a pass of a run that tested
 nothing. So the rule refuses any change, whatever variable it names.

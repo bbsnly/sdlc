@@ -2409,7 +2409,7 @@ sdlc review add GATE ROLE VERDICT [flags]
 | `--important` | how many important findings this review names |
 | `--nits` | how many nits this review found |
 | `--finding` | one finding; once for each finding the review counts, and left out at 0 |
-| `--needs-test-change` | one finding that only a change to a frozen test fixes, written as `--finding` is; it counts as one of the findings, and the loop hands it to a person once the rest of the rework is done |
+| `--needs-test-change` | one finding that only a change to a frozen test fixes, written as `--finding` is; it counts as one of the findings, and once the rest of the rework is done the loop has the test author correct the test for [`sdlc refreeze`](#sdlc-refreeze-id), asking a person only where that refuses |
 | `--story` | record against this story instead of the one being worked on. The id has to be in the backlog. |
 
 ```console

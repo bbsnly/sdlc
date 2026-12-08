@@ -138,9 +138,10 @@ func newReviewAddCmd() *cobra.Command {
 			"design_review and code_review, --finding lists what they count, one flag\n" +
 			"for each, numbered F-1, F-2 and so on across the reviewer's rounds. A finding\n" +
 			"only a change to a frozen test fixes is given with --needs-test-change in its\n" +
-			"place, in the same form: it only marks the finding, and a person lifts the\n" +
-			"freeze. A path with a space in it is read as text. Keep $, backticks and\n" +
-			"double quotes out of a finding and a note: the shell expands them.\n\n" +
+			"place, in the same form: it only marks the finding. The loop has the test\n" +
+			"author correct the test and runs sdlc refreeze, and asks a person where\n" +
+			"that refuses. A path with a space in it is read as text. Keep $, backticks\n" +
+			"and double quotes out of a finding and a note: the shell expands them.\n\n" +
 			"A defect already there at the commit the story was cut from is marked with\n" +
 			"pre-existing straight after the importance, with or without a colon after\n" +
 			"it. review list, finding list, status and log show the mark, trace counts\n" +
