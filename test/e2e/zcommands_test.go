@@ -85,6 +85,7 @@ func knownGaps() map[string]string {
 	if runtime.GOOS == "windows" {
 		gaps["codemap write"] = "its cases land stories through the POSIX launcher (skipWithoutTheLauncher)"
 		gaps["remap"] = "its cases land stories through the POSIX launcher (skipWithoutTheLauncher)"
+		gaps["refreeze"] = "its case uses the POSIX launcher and a narrow command that is a POSIX shell line"
 	}
 	return gaps
 }
