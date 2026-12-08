@@ -7,6 +7,113 @@ All notable changes to this project are documented here. The format follows
 Error codes are part of the interface: once published, a code's meaning does
 not change and it is never reused.
 
+## [0.8.0](https://github.com/bbsnly/sdlc/releases/tag/v0.8.0) - 2026-12-08
+
+Upgrading from 0.7.1: see
+[docs/migrations/v0.7.1-to-v0.8.0.md](docs/migrations/v0.7.1-to-v0.8.0.md).
+
+### Added
+
+- A wrong frozen test can be corrected without a person. A fresh test author corrects it, the
+  test reviewer approves, and `sdlc refreeze <ID> --reason` takes it into the freeze only where
+  the acceptance criteria are unchanged, the corrected tests fail at the commit the story was cut
+  from, every frozen test is still there by name, and the story has a correction left under
+  `freeze.max_corrections` (3 by default, 0 takes none). Each refusal is the new `SDLC-E0097`.
+  Names are read with `paths.tests.name_pattern`, which `sdlc init` writes for Go, Rust, Node and
+  Python; a project set up earlier has none, so every correction comes to a person until it is
+  added. Breaking: the hook lets the test author edit a frozen test, or add one, while the freeze
+  stands, and nothing it writes counts until a freeze takes it; the new rule
+  `implementer-does-not-refreeze` keeps `sdlc refreeze` from the implementer; `tests.lock` gains
+  `criteria`; and the gate record gains `refreeze` events. The long help of `sdlc review add`
+  and the comment over `freeze` in a new configuration say so too.
+- Gate 6 runs the change, and a person is told which stories they still have to run. Where a
+  project sets `commands.run`, the verifier runs it at every Gate 6, and the gate is refused with
+  the new `SDLC-E0100` until `VERIFICATION.md` has a `## Run` section naming one of the story's
+  criteria. Gate 2 records with `--real-run needed|not-needed` whether a person has to run the
+  story once for real; `sdlc status` and `sdlc trace --all` list each landed story that owes a
+  run until the person records it with `sdlc approve <ID> --ran "..."`. Breaking: the hook
+  refuses `sdlc approve` in every session of a project set up for the loop, whether or not a
+  story is waiting, with new reason and route words; a project that already sets `commands.run`
+  has Gate 6 held to `## Run`; `sdlc doctor` gains a `run command` line and JSON check, a warning
+  where `commands.run` is empty; `sdlc promote` refuses a story that owes a run;
+  `--real-run not-needed` is refused where the record says `needed`, and `--real-run` is refused
+  once the story's commit gate has passed, except `needed` while an earlier gate has reopened it;
+  the gate record gains `real_run`; and the short help of `sdlc approve` has changed.
+- A story has a maturity, `poc`, `mvp` or `production`, set by `maturity` in the backlog or by
+  `backlog.default_maturity` (`production` by default) and fixed when the story starts. Below
+  `production` an important finding at the design or code review may be declined as
+  `maturity: <level>`, which lifts that block and is listed in the story's `HARDENING.md`; the
+  verifier's block, a block at the test review and security's on a security-sensitive story are
+  never lifted so. A person raises a done story with `sdlc promote <ID> <maturity>` or
+  `/sdlc:promote`, refused with the new `SDLC-E0096` where the story cannot be raised. Breaking:
+  a backlog whose stories already use a `maturity` field for something else is refused with
+  `SDLC-E0008`; `sdlc status`, `sdlc staffing show`, `sdlc log` and `sdlc trace` print the
+  maturity or what was declined for it, and their `--json` gains fields; and the gate record gains
+  `maturity` and `frozen_test_rows`.
+- Agents read what they need from short commands: `sdlc finding list --gate <gate> --role <role>`,
+  `sdlc story show <ID>` and `sdlc staffing show --json --brief`. Breaking: the hook reads some
+  spellings more strictly. In every session an `sdlc` command with a shell-made flag or flag value
+  in front of the subcommand is refused, and so is a `staffing` command with a shell-made word
+  anywhere up to the word after `staffing`. The project manager's `review`, `artifact`, `story`
+  and `finding` reads need `list` or `show` straight after the noun, with only `--json` between,
+  and refuse substitutions, and `sdlc cost` is refused to it where a later word is made by the
+  shell.
+- A reviewer can mark a finding `pre-existing`, as in `--finding "important pre-existing <path>:
+  <text>"`, and `sdlc trace` shows for each reviewer and gate the rounds it took to approve and
+  each round's new, repeated and pre-existing important findings. Reviewers raise a defect once
+  with every instance, and all the findings of a round go to the implementer in one brief.
+  Breaking: `pre-existing` as the first word after a finding's importance is read as the mark, a
+  near miss of the mark is refused, the gate record gains `pre_existing`, and the output of
+  `sdlc review list`, `sdlc finding list`, `sdlc status`, `sdlc log` and `sdlc trace` changes.
+
+### Changed
+
+- Breaking: a rebase or an unfreeze costs only the gates whose inputs changed. A frozen test that
+  both the story and trunk changed is accepted where it is the clean merge of the two; reviews of
+  the work and the pre-commit approval stand across a rebase that leaves the story's change line
+  for line the same; and `sdlc review list` names what changed since each stale review. A block
+  that repeats nothing and names fewer important findings than the last does not count towards the
+  review limit. A reviewer marks a finding only a test change fixes with `--needs-test-change`,
+  and a person who is asked can answer and lift the freeze in one command,
+  `sdlc approve <ID> --unfreeze --reason "..."`. For a script: the fixes of `SDLC-E0025`,
+  `SDLC-E0029`, `SDLC-E0037`, `SDLC-E0043` and `SDLC-E0046` change; `tests.lock` gains blob ids;
+  the gate record gains `base_moved`, `carried` and `rebased` events, `reviews[].base`,
+  `approvals[].base` and `trunk_tests.merged`; stories gain a `subjects/` directory;
+  `sdlc review add --json` gains `converging` and `compared`; `sdlc review list --json` gains
+  `changed` and `carried`; and an edit to a `## Where each finding landed` section of `PLAN.md`
+  that holds only cross-references makes no design review stale.
+- Breaking: a landing that was cut short carries on where it stopped. `sdlc stop` records each
+  command that passes as `landing_run`, and a later stop on the same tree does not run it again,
+  except that `test` runs again where `commands.coverage` is set and had not passed too, and every
+  command runs again after one has failed. A signal stops the running command with everything it
+  started, and the stop exits with 128 plus the signal and the new `SDLC-E0098`, which says to
+  stop again and not to rework the story; an interrupted `sdlc gate` exits with the same status.
+  The configured commands now run and print cheapest first (`fmt_check`, `lint`, `build`, `test`,
+  `coverage`, `mutation`), a command that could not be run has a fix that does not send the story
+  back, and `sdlc status` matches Gate 5's commands as a set, whatever their order.
+- Breaking: a re-staffing takes one step at a time: a check the agent was not given, then one step
+  more effort up to the new `team.effort_ceiling` (`high` by default), then the next model.
+  `sdlc staffing amend` refuses a bigger raise with the new `SDLC-E0099`, counting an agent brought
+  back from what it was last asked for, and a reason that starts with `check`, with no other
+  flag, is a check amendment. The gate record gains `step`, `had_model` and `had_effort`, and the
+  output of `sdlc staffing show`, `sdlc log` and `sdlc trace --all` changes.
+- Breaking: a session that waits for its agents ends its turn and is not sent back for it. The
+  stop guard lets a stop through, uncounted, while a subagent of the session is listed, until 30
+  minutes after the first stop with none listed, and while the story's own `sdlc stop` runs. The
+  runbook runs `sdlc freeze`, `sdlc gate implementation pass` and `sdlc stop` in the background.
+  In `.sdlc/state/stop-blocks.json`, `unlisted_since` replaces `waiting_since`, which is ignored.
+- Agents read only the sections of `CODEMAP.md` that a story needs, and the bookkeeper keeps the
+  file a short map of where things are.
+- The documentation is rewritten around the task each page's reader has.
+
+### Fixed
+
+- A person who lifted the freeze after the code was written can freeze the corrected tests again.
+  `sdlc freeze` refused them with `SDLC-E0085`, because they passed against code already built.
+  It now takes a passing run where the unfreeze followed a recorded `implementation` pass or fail,
+  and says so. Breaking: `sdlc freeze` prints a new last line there and a `passed` field in its
+  `--json`, the gate record gains `lifted_freeze`, and the text of `SDLC-E0085` changes.
+
 ## [0.7.1](https://github.com/bbsnly/sdlc/releases/tag/v0.7.1) - 2026-11-24
 
 Upgrading from 0.6.1: see

@@ -426,6 +426,7 @@ change, in what order, and how to check that it worked:
 
 - [0.5.0 to 0.6.1](migrations/v0.5.0-to-v0.6.1.md)
 - [0.6.1 to 0.7.1](migrations/v0.6.1-to-v0.7.1.md)
+- [0.7.1 to 0.8.0](migrations/v0.7.1-to-v0.8.0.md)
 
 ## Uninstalling
 
