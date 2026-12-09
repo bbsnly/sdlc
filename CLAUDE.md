@@ -57,8 +57,9 @@ has to pass the leg of `./task check` that covers it (`markdownlint`, `linkcheck
   decision the code made, never a side effect of a crash.
 - Errors: a package whose errors reach a person builds them with `sdlcerr.New` and `WithCause`
   (the linter refuses `errors.New` and `fmt.Errorf` there). A new code goes in
-  `internal/sdlcerr/catalogue.go` with a fix, gets a heading in `docs/troubleshooting.md`, and is
-  never reused or renumbered; a dead one is marked retired, not deleted. Tests hold all of it.
+  `internal/sdlcerr/catalogue.go` with a fix, gets a heading in `docs/troubleshooting.md` and in
+  `docs/for-agents/errors.md`, and is never reused or renumbered; a dead one is marked retired,
+  not deleted. Tests hold the catalogue; a reviewer holds the two headings.
 - Every refusal says what to do next, in words a person can act on without reading the source.
 - Windows, macOS and Linux are all first class: `filepath` for the disk and slash-separated paths
   inside the loop, platform files as `_windows.go` beside `_other.go`, and a command the tool runs
@@ -101,6 +102,10 @@ has to pass the leg of `./task check` that covers it (`markdownlint`, `linkcheck
 - A criterion about what a runbook, an agent or a doc says has no test: the verifier and the
   reviewers read the text. No test reads a document for a sentence: such a row passes on a
   sentence that says the opposite, and breaks at every rewording.
+- No Go test reads a documentation page for completeness either: nothing under `docs/`, and not
+  `README.md`, `npm/README.md`, `SECURITY.md` or `CONTRIBUTING.md`, is checked for an entry, a
+  heading or an example. Tests that pinned them once made the docs impossible to rewrite for
+  their readers.
 
 ### Code conventions
 
@@ -108,10 +113,16 @@ has to pass the leg of `./task check` that covers it (`markdownlint`, `linkcheck
   not restate the code. Match the density of the file you are in.
 - Prose everywhere (comments, docs, messages, errors) is plain British English: behaviour,
   artefact, recognise.
-- Text a user reads changes together with the docs that quote it; `docs/` reproduces command
-  output, and `linkcheck` holds the links. Before Gate 6, each sentence the story adds about what
-  a command, a gate or the hook does is tried on a built binary, and the docs are searched for the
-  claim that is now false, not only for the old name.
+- There are two sets of docs, and `docs/style.md` says how each is written: `docs/` is for a
+  person using sdlc, short and friendly after the manner of Laravel's documentation, and
+  `docs/for-agents/` is for a coding agent, terse and complete. Neither is for contributors. A
+  detail one reader in a hundred needs goes in the agent pages only.
+- Text a user reads changes together with both sets of docs; `linkcheck` holds the links. Before
+  Gate 6, each sentence the story adds about what a command, a gate or the hook does is tried on a
+  built binary, and the docs are searched for the claim that is now false, not only for the old
+  name.
+- A heading the binary links to keeps its form: `### SDLC-E0053` in `docs/troubleshooting.md` for
+  every code, and a heading for every rule in `docs/enforcement.md`.
 - Conventional Commits, checked by CI on the subject line. Commits are small and go to trunk.
   After a push, check every workflow on the commit (`gh run list --commit <sha>`), not only `ci`.
 - Scout rule: a story leaves what it touches better than it found it. A finding raised in its
