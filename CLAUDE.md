@@ -83,8 +83,8 @@ has to pass the leg of `./task check` that covers it (`markdownlint`, `linkcheck
   unless the code under test is.
 - Before `sdlc freeze`, every new or changed test file passes `commands.lint` and compiles, and
   each new row is seen to fail against the code as it is and to pass against a prototype of the
-  behaviour (a shell row in bash and zsh). A row a design review asks for is added before the
-  freeze; one found later goes to a person as an unfreeze with the row named.
+  behaviour (a shell row in bash and zsh). A row found after the freeze, from design review or
+  later, goes in through `sdlc refreeze`; a person is asked only where that refuses.
 - Coverage headroom against `thresholds.coverage_min` is measured on the tree being judged, in
   covered and total statements, before a brief quotes it; the one-decimal figure the command
   prints is not a margin.
@@ -92,6 +92,14 @@ has to pass the leg of `./task check` that covers it (`markdownlint`, `linkcheck
   `test/e2e`, and one that drives an outside tool or prints a command a person runs is not done
   until a person has run it once for real; the retro records the run. `CONTRIBUTING.md` says
   how to build a sandbox by hand.
+- A new command has a case in `test/e2e` that runs on Windows, or an entry with its reason in
+  `knownGaps` (`test/e2e/zcommands_test.go`). Only the Windows CI job sees a miss.
+- A file a test writes and then runs is written with `testenv.WriteExecutable`.
+- Goldens and pinned text sit in other packages than the code that prints it. Gate 2 lists the
+  existing tests the story will break, Gate 3 changes them before the freeze, and the whole suite
+  runs before a change to text a user reads is pushed.
+- A criterion about what a runbook, an agent or a doc says is tested by the whole sentence it
+  needs, not by a word: a keyword row can pass on a sentence that says the opposite.
 
 ### Code conventions
 
@@ -100,8 +108,11 @@ has to pass the leg of `./task check` that covers it (`markdownlint`, `linkcheck
 - Prose everywhere (comments, docs, messages, errors) is plain British English: behaviour,
   artefact, recognise.
 - Text a user reads changes together with the docs that quote it; `docs/` reproduces command
-  output, and `linkcheck` holds the links.
+  output, and `linkcheck` holds the links. Before Gate 6, each sentence the story adds about what
+  a command, a gate or the hook does is tried on a built binary, and the docs are searched for the
+  claim that is now false, not only for the old name.
 - Conventional Commits, checked by CI on the subject line. Commits are small and go to trunk.
+  After a push, check every workflow on the commit (`gh run list --commit <sha>`), not only `ci`.
 - Scout rule: a story leaves what it touches better than it found it. A finding raised in its
   reviews is fixed in the story or declined with a reason on the record, never deferred to a
   follow-up story; a defect noticed in a file the story changes is fixed there too.
@@ -112,15 +123,13 @@ has to pass the leg of `./task check` that covers it (`markdownlint`, `linkcheck
 
 `docs/the-loop.md` owns the full definitions. The words that get misused:
 
-- gate — one of the nine numbered stages; a gate record key is not a gate (there are eleven keys,
-  because Gates 4 and 6 each record the work and its review).
+- gate — one of the nine numbered stages; a gate record key is not a gate (there are eleven keys).
 - freeze — the content hashes in `.sdlc/state/tests.lock`; frozen tests are what the implementer
   cannot touch. Only a person unfreezes.
 - trunk — the branch named by `git.trunk_branch`; never "main" or "master" in code or messages.
 - escalate — hand the story to a person and end the iteration; the story is then `awaiting_human`.
 - blocking / advisory — whether a reviewer's `block` stops the gate; an advisory review is still
   required, never skipped.
-- contract — this section; the configuration is its other half, not part of it.
 - a person — whoever is at the keyboard. `approve`, `unfreeze`, `ack` and `remap` are theirs alone;
   a model-driven session that can reach one is a security bug.
 
@@ -141,7 +150,6 @@ has to pass the leg of `./task check` that covers it (`markdownlint`, `linkcheck
 - `risk_tier: medium`, where nothing above applies, for anything that touches `internal/hook`,
   `internal/shellpolicy`, `internal/policy`, `internal/pathrules`, the freeze
   (`internal/testset`, `sdlc freeze`) or story-id and path validation in `internal/store`.
-  `SECURITY.md` says why these and the ones above are in scope.
 - A shell spelling that gets past classification is the most valuable bug here: a change to
   `internal/shellpolicy` comes with the evasions it was tried against. A hole trunk already has
   blocks a story only where the story's criteria or docs say it is closed; Gate 2 lists the
