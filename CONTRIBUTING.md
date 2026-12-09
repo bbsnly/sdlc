@@ -62,6 +62,15 @@ that leaves anything in that cache directory fails the package and is named,
 and the message says how to find the test. On Windows the `Microsoft`
 directory there is left out: the system's own programs keep it, not a test.
 
+A test that writes a file it is going to run, or have a program run, writes it
+with `testenv.WriteExecutable`. Written any other way, a parallel test that
+starts a process can hold the file open, and running it then fails on Linux
+with `text file busy`.
+
+A change to what a command prints or to what `sdlc init` writes is recorded in
+golden files that sit in other packages, so run the whole suite before you
+push, not only the packages you edited.
+
 A leg that fails on a file it read also says whether git tracks that file,
 so you can tell whether the same failure would happen on a fresh clone.
 
@@ -565,9 +574,15 @@ immediately rather than during a release.
    ```console
    $ git switch -c release/v0.1.0 origin/main
    $ git commit -am "chore(release): v0.1.0"
+   $ ./task check
+   $ ./task check-linux
    $ git tag v0.1.0
    $ git push origin release/v0.1.0 v0.1.0
    ```
+
+   Tag only when both pass on that commit and every CI job is green on the
+   trunk commit below it. A tag cannot be moved: 0.6.0 and 0.7.0 were never
+   released, because their checks first failed on the tag.
 
    `release.yml` builds a tag whose commit is on trunk, or exactly one commit
    on top of trunk on `release/<tag>`, counting every commit a merge brings;
