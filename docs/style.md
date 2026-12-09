@@ -1,269 +1,184 @@
 # Writing the documentation
 
-- [Introduction](#introduction)
-- [Start from the reader](#start-from-the-reader)
-- [The shape of a page](#the-shape-of-a-page)
-- [Voice](#voice)
-- [Words](#words)
-- [Headings](#headings)
-- [Commands and code](#commands-and-code)
-  - [When to show output](#when-to-show-output)
-- [Notes and warnings](#notes-and-warnings)
-- [Links](#links)
-- [Error codes and internal names](#error-codes-and-internal-names)
-- [Edge cases](#edge-cases)
-- [Before and after](#before-and-after)
+- [Two sets of pages](#two-sets-of-pages)
+- [Pages for people](#pages-for-people)
+  - [Voice](#voice)
+  - [Shape](#shape)
+  - [Length](#length)
+  - [What to leave out](#what-to-leave-out)
+  - [Commands and output](#commands-and-output)
+  - [Notes and warnings](#notes-and-warnings)
+  - [Upgrade guides](#upgrade-guides)
+- [Pages for agents](#pages-for-agents)
+- [Headings other things depend on](#headings-other-things-depend-on)
 - [Before you send a page](#before-you-send-a-page)
 
-## Introduction
+## Two sets of pages
 
-These pages are for a developer reading in a browser who wants to get
-something done. They are not a specification, and they are not written for an
-agent to parse. This guide says how to write one, and every page, and every
-story that changes a page, follows it.
+`sdlc` has two readers, and each gets pages of their own.
 
-The model is [Laravel's documentation](https://laravel.com/docs). Its pages
-open by saying what a thing is and why you would use it. Their headings are
-tasks. A command sits exactly where you need it, with a sentence or two after
-it. Where this guide does not settle a question, read a Laravel page and do
-what it does.
-
-## Start from the reader
-
-A page is designed around its reader's task, not around the code's structure.
-Before you write anything, answer three questions:
-
-1. Who is reading, and what have they just done?
-2. What did they come here to do? Say it as one task, in their words.
-3. What do they need first, in what order, and what can wait?
-
-Then write the page for that path, starting from an empty file. The code has
-commands, flags, settings and rules; the reader has a job. A page shaped like
-the code, with a section for every flag and a sentence for every branch,
-answers questions nobody asked and buries the one they did.
-
-When you rewrite a page, the old one is a source of facts and nothing else: not
-its order, not its paragraphs. Keep a sentence only where it is already the
-best way to say the thing. A true fact that another user will look for is not
-deleted. It moves to the page where they will look, and you check it is there
-before you cut it here.
-
-These pages are for people who use sdlc, not for people who work on it. What
-only shows how sdlc works inside, such as package names, the files it keeps
-for itself, how it hashes or locks, what the hook passes to Claude Code, and
-why the code was built the way it was, is deleted, not moved. Keep what a user
-needs to act, to decide, or to trust what the tool did.
-
-## The shape of a page
-
-Each kind of page has its own reader:
-
-| Kind | Its reader | Its shape |
+| Pages | Reader | Goal |
 | --- | --- | --- |
-| [Getting started](getting-started.md) | new, and wants a first result | one path from nothing to working |
-| A guide, under `guides/` | has one job to do, or has hit one situation | that job, in the order it is done |
-| How it works, such as [The loop](the-loop.md) | wants to understand | each idea in plain words, then its details |
-| Reference, such as [Commands](commands.md) | is looking one thing up | one entry for each thing, every entry alike |
+| `docs/` | a developer using `sdlc` | get something done, then leave |
+| `docs/for-agents/` | a coding agent working in a project that uses `sdlc` | find the exact rule, quickly |
 
-Whatever its kind, a page runs in this order:
+The pages for people are short and friendly, and leave things out on purpose.
+The pages for agents are terse and complete. When a detail matters to one in a
+hundred readers, it goes in the agent pages and nowhere else.
 
-1. **The title, and a list of its sections**, each linked.
-2. **An Introduction.** What this is, why you would want it, and what the page
-   covers, in two or three short paragraphs.
-3. **The main task.** The common case, in the order the reader does it.
-4. **The details.** Variations and the less common cases, each under a heading
-   of its own.
-5. **Where to go next.** A short list of links.
+Neither set is for people who work on `sdlc` itself. That is what
+`CONTRIBUTING.md` is for.
 
-The reference pages are where completeness lives. Every other page may leave
-things out, and should.
+## Pages for people
 
-## Voice
+The model is [Laravel's documentation](https://laravel.com/docs). When this
+guide doesn't settle a question, open a Laravel page and do what it does.
 
-- **Speak to the reader as "you".** The tool is `sdlc`, or the command by name:
-  "`init` writes five files". Use "let's" to walk through an example. There is
-  no "we" and no "the user".
-- **Present tense, active verbs.** "`init` writes five files", not "five files
-  will be written".
-- **Warm, direct and confident.** Say what to do, then why in a clause. "Don't
-  worry" is welcome where a reader might, and "you may" where there is a
-  choice. Leave out "simply", "just", "easy" and "obviously".
-- **Short paragraphs.** One idea each, in two to four sentences. A sentence that
-  needs three commas is two sentences.
-- **Honest about limits.** Where the tool does not enforce something, say so
-  once, plainly. Everywhere else, do not hedge.
-- **Plain British English.** Behaviour, artefact, recognise, licence.
-  Contractions are fine where they sound natural.
+### Voice
 
-## Words
+- Talk to the reader as "you". The tool is `sdlc`.
+- Use the present tense and active verbs: "`init` writes five files".
+- Be warm and direct. Say what to do, then why in a few words.
+- Keep paragraphs to two to four sentences.
+- Write plain British English: behaviour, artefact, recognise.
+- Use the words [The loop](the-loop.md) defines (gate, freeze, escalate, a
+  person) the same way every time, and say what one means in a few words the
+  first time a page uses it.
+- Keep three names apart. "Your agent" is Claude Code working for you. "The
+  session" is the Claude Code session working a story. "An agent", or its name,
+  is one of the team: the implementer, the verifier.
+- Give a word one job. A checkout holds a story, so nothing else "holds": the
+  hook keeps your agent to the gates, and work must meet a threshold.
+- Link to a page by its title, and nothing else. A reader who clicks
+  "Approvals" should land on a page called Approvals.
+- Say a thing on the page that owns it, and link from the others.
 
-[The loop](the-loop.md#introduction) defines the words that carry weight here:
-gate, freeze, escalate, blocking and advisory, a person. Use each the same way
-every time, and never swap in a synonym for variety. A gate is not a stage or a
-step, and a freeze is not a lock.
+Read each sentence aloud. If you wouldn't say it to a colleague at their desk,
+rewrite it.
 
-- **Say a term in plain words the first time a page uses it.** "It escalates:
-  it hands the story to you and stops."
-- **The trunk branch is trunk**, never the name a project happens to give it.
-  That name appears only in output and configuration you reproduce.
-- **"You" or "a person"?** Write "you" when you are talking to the reader.
-  Write "a person" when the point is the line between people and agents: "only
-  a person can start the loop".
-- **No path from anyone's machine.** Write `/home/<user>/src/billing`.
-- **Keep to the examples the other pages use**, such as the story `AUTH-3`,
-  so that a reader meets the same project on every page.
+### Shape
 
-## Headings
+Every page runs in the same order:
 
-Name a heading after what the reader is doing or asking: "Write a story",
-"Commit the setup", "When a reviewer blocks". Use sentence case, and keep it
-short enough to scan in the list at the top of the page.
+1. The title, and a linked list of its sections.
+2. An introduction: what this is and why you'd want it, in a paragraph or two.
+3. The common case, in the order the reader does it.
+4. The less common cases, each under its own heading.
 
-Do not name a heading after the code. "Gate 3 — `tests_frozen`" tells a new
-reader nothing; "Gate 3: freeze the tests" does. The reference pages are the
-exception. There an entry is headed by the thing being looked up, such as
-`sdlc init` or `SDLC-E0053`, because that is what the reader searches for.
+Name a heading after the thing or the task, in a few words: "Installation",
+"Writing a story", "When a reviewer blocks". A heading is not a sentence.
 
-Others depend on an anchor: other pages, `README.md`, the links `sdlc` prints
-with an error, and some tests. Before you rename a heading, search for the
-links to it (`grep -rn 'getting-started.md#' .`), then keep it or change them
-all.
+Reference pages have one entry for each command, setting or error code, and
+every entry looks alike: what it is in one sentence, an example, then a table
+if it has options.
 
-## Commands and code
+### Length
 
-Put a command right where the reader needs it. Lead in with one sentence that
-says what it does and where to run it. Follow with a sentence or two on what
-happened, or what to look for.
+Less is more. These are ceilings, not targets:
 
-- Use `console`, with a `$` before each line the reader types in a terminal.
-- Use `text` for what is typed into Claude Code, such as `/sdlc:next`, and for
-  output shown on its own.
-- Use `json` or `markdown` for a file's contents.
-- One step to a block. Where a value is the reader's own, write it as `<ID>`.
-
-Every command and every example is real. Run it against a binary built from
-the tree you are documenting. Tests check some of them too: the story on the
-Getting started page is decoded as a backlog.
-
-### When to show output
-
-Show output when the reader needs it to recognise success, or has to read it
-to decide what to do next. Leave it out when it only repeats the command, or
-when it differs on every machine, as a version does.
-
-- **Exact.** Copy it from the binary, never from memory or from another page.
-- **Whole, or one line.** Show all of it, or quote a single line and say which
-  it is ("its last line reads"). Never trim it silently.
-- **One substitution.** The machine's own path becomes a placeholder.
-
-A message that changes in the code changes in the same commit on every page
-that quotes it.
-
-## Notes and warnings
-
-A **note** (`> [!NOTE]`) is worth knowing, but the main path survives without
-it: a shortcut, or a pointer for a reader whose situation differs. A
-**warning** (`> [!WARNING]`) is for what bites: lost work, a wasted hour, or
-something that cannot be undone. Say what to do first, then what happens
-otherwise.
-
-Keep each to three sentences and a link. One to a section is plenty, and two
-never sit together. The next step is never inside one: a reader who skips
-every note and warning still finishes the task.
-
-## Links
-
-- **Link the words that name the destination.**
-  "[Writing stories](guides/writing-stories.md) lists every pattern", never
-  "click here" and never a bare address.
-- **Link for depth, never for a missing step.** The reader finishes the task
-  without leaving the page.
-- **Link a destination once in a section**, the first time it comes up, and
-  link to the section when it is a section you mean.
-- **Use relative links between these pages.** `README.md` links by full address,
-  because it is shown in places these pages are not.
-- **Give every new page a line in [the index](README.md).** A page nothing
-  links to fails the build.
-
-## Error codes and internal names
-
-A narrative page says what the reader sees and what to do about it. Codes and
-internal names belong where they are looked up.
-
-An `SDLC-E` code belongs in [Troubleshooting](troubleshooting.md), which has a
-heading for each, and in the reference entry of the command that prints it. In
-the narrative, say what happens and link those words to the code's entry. A
-code does appear in output you reproduce, because that is where the reader
-meets it.
-
-The same goes for internal names: a gate's record key, a rule's name, an
-agent's identifier, a file under `.sdlc/state/`, an environment variable. They
-belong in [Commands](commands.md), [Configuration](configuration.md),
-[Enforcement](enforcement.md) and [Agents](the-agents.md). A name the reader
-types or sees while doing the task is part of the task, and stays:
-`/sdlc:next`, `"status": "ready"`, `.sdlc/config.json`.
-
-| Instead of | Write |
+| Page | Words |
 | --- | --- |
-| A story started before the commit is refused with SDLC-E0053. | Until you commit, `sdlc` [refuses to start a story](troubleshooting.md#sdlc-e0053). |
-| `sdlc:sdet` records `tests_frozen`. | The test author writes a failing test for each criterion, then freezes them. |
-| The story becomes `awaiting_human`. | The story waits for you. |
+| Getting started | 1,000 |
+| A guide | 700 |
+| An upgrade guide | 600 |
+| A "how it works" page | 2,500 |
+| One reference entry | 120 |
+| One error code | 60 |
 
-## Edge cases
+A page over its ceiling is doing two jobs, or saying things most readers don't
+need. Cut it or move the detail to the agent pages.
 
-The main path is the common case. For anything else, ask whether a reader with
-an ordinary project would meet it today, doing this page's task.
+### What to leave out
 
-- **Yes, and it bites:** one note or warning where it happens, with a link.
-- **Sometimes:** a section of its own, later in the page.
-- **Rarely:** the reference page, and nowhere else.
+- **Edge cases.** Cover what most readers meet. The rest goes in the agent
+  pages.
+- **How it works inside.** No package names, no hashing or locking, no history
+  of why the code is the way it is.
+- **Every branch of every rule.** Say the rule once. Don't list its exceptions
+  unless a reader will hit one in their first week.
+- **Anything said on another page.** Link to it.
 
-A sentence in the main path that begins "Where", "Unless" or "With that
-setting on" is usually an edge case that has not been moved yet.
+### Commands and output
 
-## Before and after
+Put a command where the reader needs it, with a sentence before it saying what
+it does and a sentence after saying what happened.
 
-This paragraph is from the [`sdlc init`](commands.md#sdlc-init) reference
-entry. Every word is true, and as reference it earns its place. As a first
-meeting with `init`, it answers six questions before the reader has asked one:
+- `console` with a `$` for what you type in a terminal.
+- `text` for what you type in Claude Code, and for output shown alone.
+- `json` or `markdown` for a file's contents.
 
-> `init` reads the repository, detects the stack, and writes
-> `.sdlc/config.json` with commands that already match it, a backlog with one
-> example story, the story schema, and a `## SDLC Contract` section appended to
-> `CLAUDE.md`. Where the project has an `AGENTS.md` and no `CLAUDE.md`, or its
-> `CLAUDE.md` is a link to `AGENTS.md`, the section goes in `AGENTS.md`
-> instead, and no `CLAUDE.md` is made: Claude Code reads `AGENTS.md` only where
-> there is no `CLAUDE.md`. init then prints `created  AGENTS.md (appended to)`.
-> Beside them it writes `.sdlc/.gitignore`, which keeps each story's
-> `trace.jsonl` on this machine ([the trace](the-loop.md#the-trace)); it is not
-> in the list init prints. It never overwrites a file you wrote, and it never
-> touches your own `.gitignore`.
+A regular expression goes in a fenced block, never in a table or inline code:
+the link checker reads `](` wherever it finds it.
 
-[Getting started](getting-started.md#set-up-your-project) tells the same reader
-what to do, shows what they will see, and says the one thing to know next:
+Show output only when the reader needs it to recognise success or to decide
+what to do next. Copy it from a binary built from the tree you are documenting,
+never from memory. Use `/home/<user>/src/billing` for a path and `AUTH-3` for a
+story, as the other pages do.
 
-> With both installed, you can set up the project you want to work on. From
-> anywhere inside its repository, run `sdlc init`, or type `/sdlc:init` in
-> Claude Code.
->
-> *(The command, and all of what it prints.)*
->
-> `init` works out what your project is built with (it recognises Go, Rust,
-> Node and Python) and fills in the commands that build, test and lint it.
+### Notes and warnings
 
-The `AGENTS.md` case became a short note with a link. The linked `CLAUDE.md`
-and the ignore file stayed in the guide and the reference, where the reader
-who needs them will look.
+A note (`> [!NOTE]`) is useful but skippable. A warning (`> [!WARNING]`) is for
+lost work or something that cannot be undone. Keep each to three sentences, and
+use at most one in a section.
+
+### Upgrade guides
+
+An upgrade guide answers one question: what must I change to move to this
+release? It follows
+[Laravel's upgrade guide](https://laravel.com/docs/upgrade):
+
+1. The estimated time, and a link to the release notes.
+2. How to update, as numbered steps. The first is to land the stories under
+   way. Say that `@latest` installs the newest release, and link to the next
+   guide for a reader who is jumping several.
+3. Recommended settings, if the release added one most projects should set.
+4. The changes, listed by how likely they are to affect you: high, medium, low.
+5. One short entry for each change: **Likelihood of impact:**, what changed in
+   a sentence or two, and what to do.
+
+An entry is something the reader acts on: a setting that changed meaning, a
+command of theirs that now fails, a file a script might read. New features
+don't belong here. They go in the release notes.
+
+## Pages for agents
+
+A page under `for-agents/` is read by a model in the middle of a task. It wants
+the exact rule and the exact command, and it does not need persuading.
+
+- **Complete.** Every command, flag, setting, value, error code and rule is
+  there, with its conditions and exceptions.
+- **Terse.** No introductions, no motivation, no transitions. Use tables and
+  lists before prose.
+- **Exact.** Give names, codes, paths and output as `sdlc` spells them.
+- **Self-contained entries.** A reader who lands on one heading gets the whole
+  answer there, without following a link.
+- **Explicit about who may act.** Say whether an agent may run a command, or
+  only a person, every time it matters.
+- **Stable headings.** One heading for each thing that can be looked up, named
+  by the thing: `sdlc freeze`, `commands.run`, `SDLC-E0053`.
+
+## Headings other things depend on
+
+`sdlc` prints links and page names in its own output, so these stay as they
+are:
+
+- `troubleshooting.md` has a heading for every code, written `### SDLC-E0053`.
+- `enforcement.md` has a heading for every rule, named as `sdlc doctor` names
+  it.
+- `configuration.md` keeps `### \`commands.run\`` and a section called
+  "Upgrading from the `staffing` section".
+- `the-loop.md` keeps "Two kinds of decision" and "Parallel stories and
+  `CODEMAP.md`".
+- `configuration.md`, `the-loop.md` and `guides/writing-stories.md` keep their
+  file names.
+
+Before you rename any other heading, search for links to it and change them
+all.
 
 ## Before you send a page
 
-- You can say who the reader is, and the page gives them the main task before
-  anything else.
-- Every command and every line of output was run against a binary built from
-  this tree.
-- Every fact you cut is on the page it moved to, and the links to any heading
-  you renamed still land.
-- `./task markdownlint` and `./task linkcheck` pass, and so do the tests that
-  read the pages. `go test ./internal/cli ./internal/plugin` runs most of them,
-  and `./task check` runs them all. Where a test holds a phrase you would
-  rather change, say so in the review and leave the test as it is.
+- Is it under its ceiling, and no longer than it needs to be?
+- Does the first paragraph say what the page is for?
+- Could a new reader finish the common case without opening another page?
+- Did you run every command, on a binary built from this tree?
+- Does `./task markdownlint` pass, and `./task linkcheck`?

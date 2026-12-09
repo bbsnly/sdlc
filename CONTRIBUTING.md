@@ -320,7 +320,7 @@ is Windows 11 on Arm, the same as the `windows-11-arm` runner.
 A sandbox, here, is a throwaway directory to try a change to sdlc in: a new git
 repository with sdlc initialised and one ready story, and the `sdlc` built from
 your checkout. It is not the sandbox the manual means when it says that sdlc is
-[a discipline tool, not a sandbox](docs/enforcement.md#what-sdlc-does-not-stop).
+[a discipline tool, not a sandbox](docs/enforcement.md#what-the-hook-does-not-do).
 That sentence is about confinement, and this confines nothing. It is somewhere
 to run the loop that is not a project you care about.
 
@@ -435,7 +435,7 @@ Each agent is defined by one markdown file in the plugin, named after the
 agent, under [`plugin/agents`](plugin/agents). Read any of them to see exactly
 what an agent is told. A person who has turned an agent off reads its
 definition too, to
-[do its gate by hand](docs/the-agents.md#doing-an-agents-gate-by-hand).
+[do its gate by hand](docs/for-agents/team.md#disabled-agents-and-doing-a-gate-by-hand).
 
 Every definition follows one contract, so that each reads like the others. A
 new agent under `plugin/agents` must conform to it, and the plugin's tests
@@ -535,7 +535,7 @@ The implementer then closes every finding with `sdlc finding close`: as
 `--fixed`, as `--declined` with a reason, or as `--referred` for something
 outside the story's files that cannot wait. This is the scout rule. A finding
 in a file the story changes is dealt with in the story, and never left for a
-later one. [The loop](docs/the-loop.md#the-scout-rule) explains it in full.
+later one. [The loop](docs/for-agents/loop.md#findings-and-the-scout-rule) explains it in full.
 
 ### Prompt injection
 
