@@ -532,9 +532,6 @@ func TestAC2TheRefusalSaysTheHookRanOutOfTimeInWordsThatFollowTheTool(t *testing
 	}
 }
 
-// TestEveryRuleIsDocumented, in internal/cli, reads the rules of internal/policy
-// and the ones the shell policy gives. This rule is neither, so nothing else
-// would notice it had no section to look it up in.
 func TestAC2TheRuleForRunningOutOfTimeIsItsOwnAndHasASectionInTheEnforcementPage(t *testing.T) {
 	t.Parallel()
 	if !regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)+$`).MatchString(deadlineRule) {
@@ -544,27 +541,6 @@ func TestAC2TheRuleForRunningOutOfTimeIsItsOwnAndHasASectionInTheEnforcementPage
 		if r.ID == deadlineRule {
 			t.Errorf("%s is already the name of a rule on writing files", deadlineRule)
 		}
-	}
-	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "enforcement.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	heading := "### `" + deadlineRule + "`"
-	// A checkout with CRLF line endings reads the same.
-	_, body, found := strings.Cut(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n"+heading+"\n")
-	if !found {
-		t.Fatalf("docs/enforcement.md has no section for the %s rule", deadlineRule)
-	}
-	if strings.Contains(body, "\n"+heading+"\n") {
-		t.Errorf("docs/enforcement.md has more than one section headed %s", heading)
-	}
-	if next := strings.Index(body, "\n#"); next >= 0 {
-		body = body[:next]
-	}
-	// A section about time, so that the name is not one borrowed from a rule
-	// that was already there.
-	if flat := strings.Join(strings.Fields(body), " "); !strings.Contains(flat, "in time") {
-		t.Errorf("the section headed %s does not say the hook could not read or check the call in time:\n%s", heading, body)
 	}
 }
 

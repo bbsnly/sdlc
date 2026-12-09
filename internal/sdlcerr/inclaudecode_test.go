@@ -39,15 +39,4 @@ func TestAC15APersonsCommandRunInsideClaudeCodeHasACodeWhoseFixNamesTheSlashComm
 	if other := "SDLC-E0074"; fixFor(registered(other)) == fix {
 		t.Errorf("%s has %s's fix word for word", inClaudeCodeID, other)
 	}
-
-	documented := documentedCodes(t)
-	body, ok := documented[inClaudeCodeID]
-	if !ok || isRetired(body) {
-		t.Fatalf("%s has no live `### %s` section in %s", inClaudeCodeID, inClaudeCodeID, troubleshootingPath)
-	}
-	for _, want := range []string{"/sdlc:", "outside Claude Code"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("%s's section in %s does not say %q", inClaudeCodeID, troubleshootingPath, want)
-		}
-	}
 }

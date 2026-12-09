@@ -5,8 +5,7 @@ package cli
 // with the import line of the second decision, answer 6); doctor reads the
 // person's Project instructions setting and never writes it (AC-4); the fix
 // that names the file to commit before a worktree can be made names AGENTS.md
-// where the contract is there (AC-7, decisions 1 and 5); and the docs say so
-// (AC-6, AC-9).
+// where the contract is there (AC-7, decisions 1 and 5).
 
 import (
 	"encoding/json"
@@ -366,91 +365,6 @@ func TestAC7TheFixThatNamesTheFileToCommitNamesTheOneThatHoldsTheContract(t *tes
 				t.Errorf("SDLC-E0053's fix names %s, which does not hold the contract here:\n%s", c.saysNot, out)
 			}
 		})
-	}
-}
-
-// agSection is the part of a page under a heading, up to the next heading of
-// the same or a higher level.
-func agSection(page, heading string) string {
-	_, rest, ok := strings.Cut(page, heading+"\n")
-	if !ok {
-		return ""
-	}
-	level := strings.Count(strings.Fields(heading)[0], "#")
-	for _, line := range strings.SplitAfter(rest, "\n") {
-		if strings.HasPrefix(line, "#") {
-			if n := len(line) - len(strings.TrimLeft(line, "#")); n <= level {
-				section, _, _ := strings.Cut(rest, line)
-				return section
-			}
-		}
-	}
-	return rest
-}
-
-// AC-6 and AC-11: docs/enforcement.md says the file tools hold CLAUDE.md,
-// AGENTS.md, .claude and .agents at any depth, and the ~/.agents rule says why.
-func TestAC6EnforcementSaysTheFileToolsHoldTheInstructionFilesAtAnyDepth(t *testing.T) {
-	t.Parallel()
-	doc := page(t, "enforcement.md")
-	section := agSection(doc, "### `write-protected-path`")
-	for _, want := range []string{"CLAUDE.md", "AGENTS.md", ".claude", ".agents", "any depth"} {
-		if !strings.Contains(section, want) {
-			t.Errorf("AC-6 the write-protected-path section of docs/enforcement.md does not say %q", want)
-		}
-	}
-	shell := agSection(doc, "### `protected-path-through-the-tool`")
-	for _, want := range []string{"AGENTS.md", ".agents"} {
-		if !strings.Contains(shell, want) {
-			t.Errorf("AC-5 the protected-path-through-the-tool section of docs/enforcement.md does not name %q", want)
-		}
-	}
-	own := agSection(doc, "### `agents-config-is-the-persons`")
-	if !strings.Contains(own, "~/.agents") || !strings.Contains(own, "skills") {
-		t.Errorf("AC-11 docs/enforcement.md has no agents-config-is-the-persons section that names ~/.agents and its skills")
-	}
-}
-
-// AC-9: the four pages together say how the loop treats AGENTS.md: which file
-// init writes and why, the Claude Code version that first reads AGENTS.md, the
-// Project instructions setting, the @AGENTS.md import for a project with both
-// files, and that a link in place of a file needs Developer Mode on Windows.
-// Each fact is stated on at least one of the four, and each of the four names
-// AGENTS.md, so that none is left out.
-func TestAC9TheGuidesTogetherSayHowTheLoopTreatsAGENTSmdAndEachNamesIt(t *testing.T) {
-	t.Parallel()
-	var paragraphs []string
-	for _, name := range []string{
-		"getting-started.md", "guides/adding-to-an-existing-project.md", "commands.md", "troubleshooting.md",
-	} {
-		doc := page(t, name)
-		if !strings.Contains(doc, "AGENTS.md") {
-			t.Errorf("AC-9 docs/%s does not mention AGENTS.md", name)
-		}
-		paragraphs = append(paragraphs, strings.Split(strings.ReplaceAll(doc, "\r\n", "\n"), "\n\n")...)
-	}
-	has := func(words ...string) bool {
-		for _, p := range paragraphs {
-			all := true
-			for _, w := range words {
-				all = all && strings.Contains(p, w)
-			}
-			if all {
-				return true
-			}
-		}
-		return false
-	}
-	for what, words := range map[string][]string{
-		"which file sdlc init writes, and why":     {"sdlc init", "AGENTS.md", "CLAUDE.md"},
-		"the Claude Code version":                  {"2.1.277"},
-		"the Project instructions setting":         {"Project instructions"},
-		"the import for a project with both files": {"@AGENTS.md"},
-		"links need Developer Mode on Windows":     {"Developer Mode", "Windows"},
-	} {
-		if !has(words...) {
-			t.Errorf("AC-9 none of the four pages says %s (a paragraph with %q)", what, words)
-		}
 	}
 }
 

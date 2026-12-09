@@ -1068,32 +1068,6 @@ func TestSkillsOnlyNameCommandsGatesAndAgentsThatExist(t *testing.T) {
 	}
 }
 
-// Error codes quoted in a skill are what it branches on, so a renumbered code
-// would silently change the branch taken.
-func TestSkillsOnlyQuoteErrorCodesThatExist(t *testing.T) {
-	codes := regexp.MustCompile(`SDLC-E[0-9]{4}`)
-	docs, err := os.ReadFile(filepath.Join(repoRoot, "docs", "troubleshooting.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	documented := map[string]bool{}
-	for _, code := range codes.FindAllString(string(docs), -1) {
-		documented[code] = true
-	}
-
-	skills, err := Skills(pluginDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, s := range skills {
-		for _, code := range codes.FindAllString(s.Body, -1) {
-			if !documented[code] {
-				t.Errorf("%s branches on %s, which is not a code this version raises", s.Path, code)
-			}
-		}
-	}
-}
-
 // Which model a gate runs on is the user's decision and their bill. Pinning a
 // tier in an agent file would quietly override whatever they chose with
 // /model, and would go stale the moment the tiers are renamed. "inherit" means

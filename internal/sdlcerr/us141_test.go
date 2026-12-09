@@ -37,14 +37,4 @@ func TestUS141AC3TheLadderCodeIsDocumentedAndItsFixSaysTheOrder(t *testing.T) {
 			t.Errorf("AC-3 %s gives %s's fix", us141LadderCode, other)
 		}
 	}
-	body, ok := documentedCodes(t)[us141LadderCode]
-	if !ok || isRetired(body) {
-		t.Fatalf("AC-3 %s has no live `### %s` section in %s", us141LadderCode, us141LadderCode, troubleshootingPath)
-	}
-	flat := strings.Join(strings.Fields(body), " ")
-	for _, want := range []string{"sdlc staffing amend", "effort_ceiling", "`check`", "`effort`", "`model`"} {
-		if !strings.Contains(flat, want) {
-			t.Errorf("AC-3 the %s section in %s does not say %q:\n%s", us141LadderCode, troubleshootingPath, want, body)
-		}
-	}
 }

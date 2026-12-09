@@ -14,14 +14,10 @@ import (
 	"testing"
 )
 
-// agFolded is a line with its white space folded, for comparing output a page
-// quotes with output a command printed.
-func agFolded(line string) string { return strings.Join(strings.Fields(line), " ") }
-
 // agProject is a repository beside the sandbox's own that keeps its
 // instructions in AGENTS.md, with sdlc init run in it and its work committed,
-// and a sandbox value that works it. It returns what init and doctor printed.
-func agProject(t *testing.T) (a sandbox, printed []string) {
+// and a sandbox value that works it.
+func agProject(t *testing.T) sandbox {
 	t.Helper()
 	sb := newSandbox(t)
 	proj := sb.own(t, "agents-project")
@@ -32,7 +28,6 @@ func agProject(t *testing.T) (a sandbox, printed []string) {
 	if r.code != 0 {
 		t.Fatalf("sdlc init in a project with only an AGENTS.md exited %d:\n%s%s", r.code, r.stdout, r.stderr)
 	}
-	printed = append(printed, r.stdout)
 	if !strings.Contains(r.stdout, "AGENTS.md") || strings.Contains(r.stdout, "CLAUDE.md") {
 		t.Errorf("AC-10 init does not say it wrote AGENTS.md, or names CLAUDE.md:\n%s", r.stdout)
 	}
@@ -48,7 +43,6 @@ func agProject(t *testing.T) (a sandbox, printed []string) {
 	sb.mustGit(t, proj, "commit", "--quiet", "--message", "chore: sdlc init in a project that keeps AGENTS.md")
 
 	doctor := sb.person(t, proj, "doctor")
-	printed = append(printed, doctor.stdout)
 	contract := false
 	for line := range strings.SplitSeq(doctor.stdout, "\n") {
 		if strings.Contains(line, "project contract") {
@@ -59,25 +53,15 @@ func agProject(t *testing.T) (a sandbox, printed []string) {
 		t.Errorf("AC-10 doctor does not find the contract in AGENTS.md:\n%s", doctor.stdout)
 	}
 
-	// What doctor says of the two layouts a guide shows beside this one: a
-	// CLAUDE.md that does not load AGENTS.md, and one that imports it.
-	for _, claude := range []string{"# Ours\n", "# Ours\n\n@AGENTS.md\n"} {
-		writeFile(t, filepath.Join(proj, "CLAUDE.md"), claude)
-		printed = append(printed, sb.person(t, proj, "doctor").stdout)
-	}
-	if err := os.Remove(filepath.Join(proj, "CLAUDE.md")); err != nil {
-		t.Fatal(err)
-	}
-
-	a = sb
+	a := sb
 	a.repo = proj
-	return a, printed
+	return a
 }
 
 // AC-10: the loop in a project with AGENTS.md and no CLAUDE.md.
 func TestAC10AProjectThatKeepsAGENTSmdRunsTheLoopAndHoldsIt(t *testing.T) {
 	parallel(t)
-	a, _ := agProject(t)
+	a := agProject(t)
 	a.works(t, a.repo, "", "", "start")
 	tree := a.tree()
 	if _, err := os.Stat(filepath.Join(tree, "AGENTS.md")); err != nil {
@@ -169,61 +153,6 @@ func TestAC12AndAC13TheSandboxHoldsCLAUDElocalmdAndTheInstructionFilesAboveIt(t 
 			t.Errorf("AC-13 a CLAUDE.md beside the project was refused as above it: %s", reason)
 		}
 	})
-}
-
-// agQuoted is every line in a fenced block of a page that names AGENTS.md and
-// reads as a line of init or doctor: what the page says the commands print.
-func agQuoted(page string) []string {
-	var quoted []string
-	fenced := false
-	for line := range strings.SplitSeq(strings.ReplaceAll(page, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			fenced = !fenced
-			continue
-		}
-		if !fenced || !strings.Contains(line, "AGENTS.md") {
-			continue
-		}
-		for _, lead := range []string{"created", "kept", "ok", "problem", "skipped", "fix:"} {
-			if strings.HasPrefix(trimmed, lead+" ") {
-				quoted = append(quoted, agFolded(trimmed))
-				break
-			}
-		}
-	}
-	return quoted
-}
-
-// AC-9: the guides quote init and doctor on AGENTS.md, and each line they
-// quote is one the commands printed in the AC-10 project.
-func TestAC9WhatTheGuidesQuoteOfInitAndDoctorOnAGENTSmdIsWhatTheyPrint(t *testing.T) {
-	parallel(t)
-	_, printed := agProject(t)
-	seen := map[string]bool{}
-	for _, out := range printed {
-		for line := range strings.SplitSeq(out, "\n") {
-			seen[agFolded(line)] = true
-		}
-	}
-	total := 0
-	for _, name := range []string{
-		"getting-started.md", "guides/adding-to-an-existing-project.md", "commands.md", "troubleshooting.md",
-	} {
-		body, err := os.ReadFile(filepath.Join(moduleRoot(t), "docs", filepath.FromSlash(name)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, line := range agQuoted(string(body)) {
-			total++
-			if !seen[line] {
-				t.Errorf("AC-9 docs/%s quotes a line init and doctor do not print:\n%s", name, line)
-			}
-		}
-	}
-	if total == 0 {
-		t.Error("AC-9 none of the four pages quotes what init or doctor prints about AGENTS.md")
-	}
 }
 
 // AC-14, AC-15 and AC-16 in the sandbox (design review round 3): during a

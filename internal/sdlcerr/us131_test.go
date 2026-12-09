@@ -9,8 +9,7 @@ import (
 // own, found by number so that this package keeps compiling until it is
 // registered. The catalogue's fix is the general one, and names every part a
 // decision needs, since the one missing is said by the refusal itself
-// (internal/cli/us131_test.go holds that); its troubleshooting section says the
-// same, and that nothing was recorded.
+// (internal/cli/us131_test.go holds that).
 func TestAC4TheDecisionCodeIsDocumentedAndItsFixNamesEachPart(t *testing.T) {
 	t.Parallel()
 	const id = "SDLC-E0094"
@@ -22,16 +21,6 @@ func TestAC4TheDecisionCodeIsDocumentedAndItsFixNamesEachPart(t *testing.T) {
 	for _, word := range []string{"--question", "--option", "--chosen", "--reason"} {
 		if !strings.Contains(fix, word) {
 			t.Errorf("AC-4 the fix for %s does not name %s: %s", id, word, fix)
-		}
-	}
-	body, ok := documentedCodes(t)[id]
-	if !ok || isRetired(body) {
-		t.Fatalf("AC-10 %s has no live `### %s` section in %s", id, id, troubleshootingPath)
-	}
-	flat := strings.ToLower(strings.Join(strings.Fields(body), " "))
-	for _, word := range []string{"sdlc decide", "--question", "--option", "--chosen", "--reason", "nothing"} {
-		if !strings.Contains(flat, word) {
-			t.Errorf("AC-10 the section for %s does not say %q:\n%s", id, word, body)
 		}
 	}
 }

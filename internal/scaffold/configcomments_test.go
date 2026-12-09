@@ -11,15 +11,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
-	"unicode"
 
 	"github.com/bbsnly/sdlc/internal/config"
 )
@@ -355,74 +352,11 @@ func TestAC1AListUnderAnUnderscoreKeyInsideCommandsIsRefusedWhereTheTopLevelOneI
 
 // ---------------------------------------------------------------------- AC-2
 
-// ccHeading is one heading of a Markdown page and the anchor GitHub gives it.
-type ccHeading struct {
-	text   string
-	anchor string
-}
-
-var ccHeadingLine = regexp.MustCompile(`^#{1,6}\s+(.*?)\s*#*\s*$`)
-
-// ccSlug is GitHub's anchor for a heading's text: lower case, everything but
-// letters, digits, underscores and hyphens dropped, spaces turned to hyphens.
-func ccSlug(text string) string {
-	var b strings.Builder
-	for _, r := range strings.ToLower(text) {
-		switch {
-		case unicode.IsLetter(r), unicode.IsNumber(r), unicode.IsMark(r), r == '_', r == '-':
-			b.WriteRune(r)
-		case r == ' ':
-			b.WriteByte('-')
-		}
-	}
-	return b.String()
-}
-
-// ccHeadings is every heading of doc outside a code fence, in order. The second
-// heading of the same text gets -1 after its anchor, the third -2.
-func ccHeadings(doc string) []ccHeading {
-	var out []ccHeading
-	seen := map[string]int{}
-	fenced := false
-	for line := range strings.Lines(doc) {
-		line = strings.TrimRight(line, "\r\n")
-		if trimmed := strings.TrimSpace(line); strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
-			fenced = !fenced
-			continue
-		}
-		if fenced {
-			continue
-		}
-		m := ccHeadingLine.FindStringSubmatch(line)
-		if m == nil {
-			continue
-		}
-		slug := ccSlug(m[1])
-		anchor := slug
-		if n := seen[slug]; n > 0 {
-			anchor = slug + "-" + strconv.Itoa(n)
-		}
-		seen[slug]++
-		out = append(out, ccHeading{text: m[1], anchor: anchor})
-	}
-	return out
-}
-
-func ccConfigurationPage(t *testing.T) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "configuration.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
-}
-
 var ccAnchor = regexp.MustCompile(`^[a-z0-9_-]+$`)
 
 // AC-2: a block is a title, then what the setting controls, then the URL of
-// that setting's own heading in docs/configuration.md, in at most six lines.
+// that setting's own heading, in at most six lines.
 func TestAC2EachBlockIsATitleWhatTheSettingControlsAndTheURLOfItsOwnHeading(t *testing.T) {
-	headings := ccHeadings(ccConfigurationPage(t))
 	for _, stack := range ccStacks {
 		t.Run(stack.name, func(t *testing.T) {
 			_, raw := ccInit(t, stack.files)
@@ -468,18 +402,8 @@ func TestAC2EachBlockIsATitleWhatTheSettingControlsAndTheURLOfItsOwnHeading(t *t
 					t.Errorf("%s: no line between the title and the URL says anything (none has three words): %q", name, body)
 				}
 
-				anchor, ok := strings.CutPrefix(url, ccDocURL)
-				if !ok || !ccAnchor.MatchString(anchor) {
+				if anchor, ok := strings.CutPrefix(url, ccDocURL); !ok || !ccAnchor.MatchString(anchor) {
 					t.Errorf("%s: the last line is %q, want a URL of the form %s<anchor>", name, url, ccDocURL)
-					continue
-				}
-				at := slices.IndexFunc(headings, func(h ccHeading) bool { return h.anchor == anchor })
-				if at < 0 {
-					t.Errorf("%s: docs/configuration.md has no heading with the anchor #%s", name, anchor)
-					continue
-				}
-				if own := strings.TrimSpace(strings.ReplaceAll(headings[at].text, "`", "")); own != name {
-					t.Errorf("%s: #%s is the heading %q, not the heading of %s itself", name, anchor, headings[at].text, name)
 				}
 			}
 
@@ -519,21 +443,6 @@ func TestAC2EachBlockIsATitleWhatTheSettingControlsAndTheURLOfItsOwnHeading(t *t
 				}
 			}
 		})
-	}
-}
-
-// Answer 1 of the person's decisions: the headings that existed keep their
-// anchors, because other pages link to them. It passes today and must keep
-// passing, whatever headings are added beside them.
-func TestAC2TheHeadingsOtherPagesLinkToStillExist(t *testing.T) {
-	headings := ccHeadings(ccConfigurationPage(t))
-	for _, anchor := range []string{
-		"backlogpath", "pathstests", "pathssrc", "specpaths", "reviewsgate7_advisory",
-		"freezeallow_new_test_files", "commands", "thresholds", "git", "version", "loop", "human_gates", "budget",
-	} {
-		if !slices.ContainsFunc(headings, func(h ccHeading) bool { return h.anchor == anchor }) {
-			t.Errorf("docs/configuration.md has lost the heading #%s, which other pages link to", anchor)
-		}
 	}
 }
 

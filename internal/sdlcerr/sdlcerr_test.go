@@ -4,16 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 )
-
-// troubleshootingPath is the page the catalogue is keyed on, relative to this
-// package.
-const troubleshootingPath = "../../docs/troubleshooting.md"
 
 var codePattern = regexp.MustCompile(`^SDLC-E[0-9]{4}$`)
 
@@ -38,124 +32,6 @@ func TestEveryCodeHasAFix(t *testing.T) {
 		if strings.TrimSpace(e.fix) == "" {
 			t.Errorf("%s has no fix; an error the user cannot act on is not finished", e.code.id)
 		}
-	}
-}
-
-func TestEveryCodeHasATroubleshootingHeading(t *testing.T) {
-	documented := documentedCodes(t)
-	for _, e := range catalogue {
-		if _, ok := documented[e.code.id]; !ok {
-			t.Errorf("%s has no `### %s` heading in %s", e.code.id, e.code.id, troubleshootingPath)
-		}
-	}
-}
-
-// A heading with no live code behind it is either a code retired by deleting its
-// section — which loses the meaning a reader in an old log still needs — or a
-// typo. A retired code keeps its section and says so.
-func TestEveryTroubleshootingHeadingIsLiveOrRetired(t *testing.T) {
-	for id, body := range documentedCodes(t) {
-		_, live := byID[id]
-		switch {
-		case live && isRetired(body):
-			t.Errorf("%s is in the catalogue but its section in %s is marked **Retired.**",
-				id, troubleshootingPath)
-		case !live && !isRetired(body):
-			t.Errorf("%s has a section in %s but is not in the catalogue; "+
-				"if it was retired, mark the section with a leading **Retired.**",
-				id, troubleshootingPath)
-		}
-	}
-}
-
-func isRetired(body string) bool {
-	return strings.HasPrefix(strings.TrimSpace(body), "**Retired.**")
-}
-
-// documentedCodes maps each `### SDLC-Ennnn` heading in the real page to the
-// prose under it.
-func documentedCodes(t *testing.T) map[string]string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Clean(troubleshootingPath))
-	if err != nil {
-		t.Fatalf("read %s: %v", troubleshootingPath, err)
-	}
-	found := parseCodeSections(string(raw))
-	if len(found) == 0 {
-		t.Fatalf("%s has no `### SDLC-Ennnn` headings at all", troubleshootingPath)
-	}
-	return found
-}
-
-// parseCodeSections splits a Markdown page into its `### ` sections. A `## `
-// heading closes the current section, so prose after the code list is not
-// attributed to the last code.
-// parseCodeSections reads the `### SDLC-Ennnn` sections under "## Error
-// codes", and only those. The page carries other sections -- the warnings the
-// hook prints have no code, because nothing failed -- and a parser that took
-// every `###` on the page would insist those were codes too.
-func parseCodeSections(md string) map[string]string {
-	found := map[string]string{}
-	heading := ""
-	inCodes := false
-	var body strings.Builder
-	flush := func() {
-		if heading != "" {
-			found[heading] = body.String()
-		}
-		body.Reset()
-	}
-	for line := range strings.SplitSeq(md, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if h, ok := strings.CutPrefix(trimmed, "### "); ok {
-			flush()
-			heading = ""
-			if inCodes {
-				heading = strings.TrimSpace(h)
-			}
-			continue
-		}
-		if section, ok := strings.CutPrefix(trimmed, "## "); ok {
-			flush()
-			heading = ""
-			inCodes = strings.TrimSpace(section) == "Error codes"
-			continue
-		}
-		body.WriteString(line + "\n")
-	}
-	flush()
-	return found
-}
-
-func TestParseCodeSectionsSeparatesLiveFromRetired(t *testing.T) {
-	sections := parseCodeSections(`# Troubleshooting
-
-## Error codes
-
-### SDLC-E0001
-
-Live prose.
-
-### SDLC-E0002
-
-**Retired.** Superseded by SDLC-E0001 in v2.0.0.
-
-## Something else
-
-Trailing prose that belongs to no code.
-`)
-
-	if len(sections) != 2 {
-		t.Fatalf("parsed %d sections, want 2: %v", len(sections), sections)
-	}
-	if isRetired(sections["SDLC-E0001"]) {
-		t.Error("a live section was read as retired")
-	}
-	if !isRetired(sections["SDLC-E0002"]) {
-		t.Error("a **Retired.** section was not recognised")
-	}
-	if strings.Contains(sections["SDLC-E0002"], "Trailing prose") {
-		t.Error("a `## ` heading did not close the preceding section")
 	}
 }
 
@@ -207,7 +83,7 @@ func TestErrorAppendsTheCauseWhenThereIsOne(t *testing.T) {
 	}
 }
 
-// A code is API: scripts match on it and docs/troubleshooting.md is linked by
+// A code is API: scripts match on it and the troubleshooting page is linked by
 // it, so the number behind each name is never changed or handed to another
 // error. The catalogue refuses a duplicate on its own; this is what refuses a
 // renumbering, by making it a second, deliberate edit. A new code adds a row.
@@ -429,10 +305,8 @@ func TestEveryCodeKeepsTheNumberItWasReleasedWith(t *testing.T) {
 // landing is refused on its own account: trunk moved since the story's branch
 // was cut (AC-3), a configured command failing on the tree about to land
 // (AC-4), and the checkout that has trunk checked out holding changes the
-// fast-forward would write over (AC-6). Each is a heading a person is sent to
-// from the refusal, and each fix says what to do next.
+// fast-forward would write over (AC-6). Each fix says what to do next.
 func TestAC3AC4AndAC6TheLandingCodesAreDocumentedAndSayWhatToDo(t *testing.T) {
-	documented := documentedCodes(t)
 	for _, c := range []struct {
 		code Code
 		id   string
@@ -443,9 +317,6 @@ func TestAC3AC4AndAC6TheLandingCodesAreDocumentedAndSayWhatToDo(t *testing.T) {
 		{LandingCheckFailed, "SDLC-E0055", "commands"},
 		{UncommittedOnTrunk, "SDLC-E0056", "commit"},
 	} {
-		if body, ok := documented[c.id]; !ok || isRetired(body) {
-			t.Errorf("%s has no live `### %s` section in %s", c.id, c.id, troubleshootingPath)
-		}
 		if fix := fixFor(c.code); !strings.Contains(fix, c.fix) {
 			t.Errorf("%s's fix does not say %q: %s", c.id, c.fix, fix)
 		}

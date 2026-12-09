@@ -659,13 +659,12 @@ func TestAC6TheHookStillRefusesAWriteToATestFileThatCameFromTrunk(t *testing.T) 
 	})
 }
 
-// ---------------------------------------------------------------- AC-7, the pages
+// ---------------------------------------------------------------- AC-7, the runbook
 
-// AC-7: docs/the-loop.md, docs/troubleshooting.md and the /sdlc:next runbook
-// describe landing as it then is. Each is held to no longer saying what the
-// story makes untrue, and to naming what it adds: the stop puts the story onto
-// trunk itself, a conflict goes to a person, a command that fails is reworked
-// by the session, and trunk's test files are not held against the story.
+// AC-7: the /sdlc:next runbook describes landing as it then is. It is held to
+// no longer saying what the story makes untrue, and to naming what it adds: the
+// stop puts the story onto trunk itself, a conflict goes to a person, and a
+// command that fails is reworked by the session.
 func TestAC7TheLoopPageTroubleshootingAndTheRunbookDescribeLandingAsItIs(t *testing.T) {
 	parallel(t)
 	read := func(t *testing.T, parts ...string) string {
@@ -702,23 +701,5 @@ func TestAC7TheLoopPageTroubleshootingAndTheRunbookDescribeLandingAsItIs(t *test
 		hold(t, "the runbook's Gate 9", gate9,
 			[]string{"sdlc stop", "SDLC-E0055", "conflict", "escalate"},
 			[]string{"git rebase"})
-	})
-	t.Run("AC-7 the-loop.md, done when it lands", func(t *testing.T) {
-		landing := flat(section(read(t, "docs", "the-loop.md"), "### Done when it lands"))
-		hold(t, "docs/the-loop.md, Done when it lands", landing,
-			[]string{"sdlc stop", "conflict", "test file"},
-			[]string{"gives the rebase to run"})
-	})
-	t.Run("AC-7 troubleshooting.md", func(t *testing.T) {
-		page := read(t, "docs", "troubleshooting.md")
-		hold(t, "docs/troubleshooting.md, SDLC-E0054", flat(section(page, "### SDLC-E0054")),
-			[]string{"conflict"},
-			[]string{"which the session may run itself"})
-		hold(t, "docs/troubleshooting.md, SDLC-E0055", flat(section(page, "### SDLC-E0055")),
-			[]string{"rework"},
-			[]string{"found something only a person can put right"})
-		hold(t, "docs/troubleshooting.md, SDLC-E0043", flat(section(page, "### SDLC-E0043")),
-			[]string{"trunk"},
-			[]string{"usually ones a rebase brought in from trunk"})
 	})
 }

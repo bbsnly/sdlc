@@ -6,8 +6,8 @@ package plugin
 // The shipped agents are run through the check in contract_check_test.go, one
 // test per criterion, so that a failure says which criterion is unmet. The
 // check itself is held by fixtures: a conforming set of twelve agents made in
-// t.TempDir(), broken one rule at a time (AC-14). The runbook (AC-10) and the
-// agents page (AC-1, AC-6, AC-15) are in contract_docs_test.go.
+// t.TempDir(), broken one rule at a time (AC-14). The runbook (AC-10) is in
+// contract_docs_test.go.
 
 import (
 	"encoding/json"

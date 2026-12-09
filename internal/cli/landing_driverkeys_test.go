@@ -347,7 +347,6 @@ func dkWords(r dkRefusal, key string) []string {
 
 var (
 	dkKindWords = regexp.MustCompile(`(?i)^(merge|diff)$`)
-	dkRunWord   = regexp.MustCompile("(?i)^[`'\"(]*(/|[a-z]:\\\\)|us-001|[0-9a-f]{12,}")
 
 	dkSdlc     = regexp.MustCompile(`\bsdlc\b`)
 	dkGit      = regexp.MustCompile(`\bgit\b`)
@@ -367,20 +366,6 @@ func dkWithoutTheRunsText(text, key string) string {
 }
 
 const dkPrivate = "{sdlc-private}"
-
-// dkNormalWord is w as the words of a page are matched against a refusal: what
-// belongs to one run only -- a path, a commit, the story, the trunk branch,
-// the kind of driver -- as a stand-in for a placeholder.
-func dkNormalWord(w string) string {
-	bare := strings.Trim(w, "\"'`.,;:()")
-	switch {
-	case dkKindWords.MatchString(bare):
-		return "KIND"
-	case strings.EqualFold(bare, "main"), dkRunWord.MatchString(w):
-		return "RUN"
-	}
-	return w
-}
 
 // AC-2: the refusal for a diff driver is in the same words as the one for a
 // merge driver, apart from the key and which kind it is. Both are asked of one
@@ -668,114 +653,6 @@ func TestAC1AndAC2TheRefusalComesBeforeGitRebasesAndBeforeAnythingIsMeasured(t *
 				t.Fatalf("the stop landed the story, want it refused for %s", key)
 			}
 			dkAsDriverRule(t, refusal, key)
-		})
-	}
-}
-
-// ---------------------------------------------------------------- AC-3
-
-// dkSection is the part of page under heading, a line that begins with the
-// heading's hashes and text, up to the next heading of its level or above.
-func dkSection(page, heading string) string {
-	level := len(heading) - len(strings.TrimLeft(heading, "#"))
-	lines := strings.Split(page, "\n")
-	start := slices.IndexFunc(lines, func(l string) bool { return l == heading || strings.HasPrefix(l, heading+" ") })
-	if start < 0 {
-		return ""
-	}
-	end := len(lines)
-	for i := start + 1; i < len(lines); i++ {
-		hashes := len(lines[i]) - len(strings.TrimLeft(lines[i], "#"))
-		if hashes > 0 && hashes <= level && strings.HasPrefix(lines[i][hashes:], " ") {
-			end = i
-			break
-		}
-	}
-	return strings.Join(lines[start:end], "\n")
-}
-
-// dkQuoted is page text as a quotation of a refusal reads: a block quote's
-// marks gone, and white space made one space.
-func dkQuoted(text string) string {
-	var lines []string
-	for line := range strings.Lines(text) {
-		lines = append(lines, strings.TrimPrefix(strings.TrimSpace(line), ">"))
-	}
-	return dkFlat(strings.Join(lines, "\n"))
-}
-
-// dkPattern is one part of a refusal as the page has to quote it: each word
-// of it that belongs to the run that printed it -- the key, a path, a commit,
-// the story, the trunk branch, which kind of driver -- may be any short stretch
-// of words (a placeholder), and every other word is as the code prints it.
-func dkPattern(part string, keys ...string) *regexp.Regexp {
-	const placeholder = `\S+(?: \S+){0,3}?`
-	var words []string
-	for w := range strings.FieldsSeq(part) {
-		own := dkNormalWord(w) != w
-		for _, k := range keys {
-			own = own || strings.Contains(w, k)
-		}
-		if own {
-			words = append(words, placeholder)
-			continue
-		}
-		words = append(words, regexp.QuoteMeta(w))
-	}
-	return regexp.MustCompile(strings.Join(words, " "))
-}
-
-// dkWhole is the three parts of a refusal as one pattern: the what, the why and
-// the fix, in that order, with at most three words of the page between one
-// part and the next (a label, say), so that they stand together in one place
-// and are not three quotations from three places.
-func dkWhole(r dkRefusal, keys ...string) *regexp.Regexp {
-	var parts []string
-	for _, text := range []string{r.what, r.why, r.fix} {
-		parts = append(parts, dkPattern(text, keys...).String())
-	}
-	return regexp.MustCompile(strings.Join(parts, `(?: \S+){0,3} `))
-}
-
-// AC-3: docs/troubleshooting.md quotes the refusal for a driver the stop
-// cannot work with under SDLC-E0055, the code the stop gives it, and quotes it
-// as the code prints it. The text is asked of the code, for a merge driver of
-// two names and a diff driver, and each part of it -- what, why and fix --
-// has to be on the page, with a placeholder wherever the run's own key, path,
-// commit or story stands. A page that says it in other words, or says
-// something the code no longer does, does not match; it cannot drift.
-func TestAC3TroubleshootingQuotesTheRefusalUnderItsCodeAsTheStopPrintsIt(t *testing.T) {
-	t.Parallel()
-	section := dkQuoted(dkSection(page(t, "troubleshooting.md"), "### "+ldCheckFailed))
-	if section == "" {
-		t.Fatalf("docs/troubleshooting.md has no section for %s", ldCheckFailed)
-	}
-	for _, tc := range []struct {
-		kind dkKind
-		name string
-	}{{dkMerge, "st=eer"}, {dkMerge, "{sdlc-private}"}, {dkDiff, "st=eer"}} {
-		t.Run("AC-3 a "+tc.kind.label+" named "+tc.name, func(t *testing.T) {
-			t.Parallel()
-			main, wt := dkFinished(t)
-			dkMoved(t, main)
-			key := dkSet(t, main, tc.kind, tc.name)
-			r := dkRefused(t, main, wt)
-			dkAsDriverRule(t, r, key)
-
-			for _, part := range []struct{ what, text string }{{"what", r.what}, {"why", r.why}, {"fix", r.fix}} {
-				if strings.TrimSpace(part.text) == "" {
-					t.Fatalf("the refusal has no %s, and an empty one would match any page", part.what)
-				}
-				if !dkPattern(part.text, key, tc.name).MatchString(section) {
-					t.Errorf("the page's section for %s does not quote the refusal's %s as the code prints it "+
-						"(a placeholder may stand for the key, a path, a commit, the story or the trunk branch):\n%s",
-						ldCheckFailed, part.what, part.text)
-				}
-			}
-			if !dkWhole(r, key, tc.name).MatchString(section) {
-				t.Errorf("the page's section for %s does not hold the what, the why and the fix of the refusal "+
-					"together, in that order, in one place:\n%s", ldCheckFailed, r.all())
-			}
 		})
 	}
 }

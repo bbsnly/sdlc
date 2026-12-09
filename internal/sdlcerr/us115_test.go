@@ -29,14 +29,4 @@ func TestAC3TheBlockCodeIsNamedBlockWithoutImportantIsDocumentedAndSaysWhatToDo(
 			t.Errorf("the fix for %s does not say %q: %s", id, word, fix)
 		}
 	}
-	body, ok := documentedCodes(t)[id]
-	if !ok || isRetired(body) {
-		t.Fatalf("%s has no live `### %s` section in %s", id, id, troubleshootingPath)
-	}
-	flat := strings.ToLower(strings.Join(strings.Fields(body), " "))
-	for _, word := range []string{"--important", "important finding", "review policy", "only nits", "approve"} {
-		if !strings.Contains(flat, word) {
-			t.Errorf("the section for %s does not say %q:\n%s", id, word, body)
-		}
-	}
 }

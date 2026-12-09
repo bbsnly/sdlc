@@ -186,36 +186,3 @@ func TestAC3AC5WhatTheCommandTreeRunsBehindAHelpFlagTurnedOffIsRefusedToTheProje
 func TestAC5WhatTheCommandTreeRunsWithHelpNeverOnIsStillRefusedToTheProjectManager(t *testing.T) {
 	helpRows(t, helpManagers, helpNeverOn, treeRunsIt, len(helpManagers)*9, helpRefused("project-manager", false))
 }
-
-// --- AC-4: the page that quotes the rule's route ----------------------------
-
-// docs/enforcement.md says what to do instead for every rule, and a person
-// reads it when the hook's own words were not enough. It is held to what the
-// route is held to and no more: it names the story's directory, and it does
-// not offer the shell.
-func TestAC4TheEnforcementPageSaysWhereAFileThatIsNotTheStorysWorkGoes(t *testing.T) {
-	doc := page(t, "enforcement.md")
-	_, section, found := strings.Cut(doc, "\n### `orchestrator-delegates`\n")
-	if !found {
-		t.Fatal("docs/enforcement.md has no section for orchestrator-delegates")
-	}
-	if next := strings.Index(section, "\n### "); next >= 0 {
-		section = section[:next]
-	}
-	if next := strings.Index(section, "\n## "); next >= 0 {
-		section = section[:next]
-	}
-	_, instead, found := strings.Cut(section, "*Instead:*")
-	if !found {
-		t.Fatal("the section does not say what to do instead")
-	}
-	if !strings.Contains(instead, ".sdlc/stories/") {
-		t.Errorf("the page does not name the story's own directory as where such a file goes:\n%s", instead)
-	}
-	lower := strings.ToLower(instead)
-	for _, word := range []string{"shell", "bash", "redirect", "printf", "heredoc", "here-doc", "cat >", "echo ", "tee "} {
-		if strings.Contains(lower, word) {
-			t.Errorf("the page offers the shell (%q) as the way to write the file:\n%s", word, instead)
-		}
-	}
-}

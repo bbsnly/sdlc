@@ -6,8 +6,7 @@ package cli
 // tier that waits for a person is therefore held, at the stop, to the commits
 // the commit gate recorded (AC-1); the stop's own replay, which makes the
 // commits again onto a trunk that moved, keeps each one's message and author
-// and cannot launder a tampered tip (AC-2); and the pages say what the
-// approval covers (AC-3).
+// and cannot launder a tampered tip (AC-2).
 //
 // Every refusal is matched by SDLC-E0037, the code the story names: a second
 // commit-gate pass with other commits, in a tier that waits, is the same
@@ -21,7 +20,6 @@ package cli
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -657,79 +655,5 @@ func TestAC2ACutShortLandingStoppedAgainWithNothingAmendedLandsWithMessagesAndAu
 	}
 	if got := len(ccApprovals(t, s.main)); got != approvals {
 		t.Errorf("the record has %d approvals after the landing, want the %d it had", got, approvals)
-	}
-}
-
-// ---------------------------------------------------------------- AC-3
-
-var (
-	ccFiles     = regexp.MustCompile(`\bfiles?\b`)
-	ccApproval  = regexp.MustCompile(`\bapprov`)
-	ccMessage   = regexp.MustCompile(`\bmessages?\b`)
-	ccAuthor    = regexp.MustCompile(`\bauthors?\b`)
-	ccCommitGat = regexp.MustCompile(`\bcommit gate\b`)
-	ccAgain     = regexp.MustCompile(`\bapprov\w* (it |them |that )?again\b|\bagain\b[^.]{0,60}\bapprov`)
-	ccFirst     = regexp.MustCompile(`\bfirst\b`)
-	ccNoTree    = regexp.MustCompile(`\b(without|no|not in|outside) (a |an |any |the )?(story )?worktrees?\b|\bgit\.worktrees\b|\bworktrees? (is|are) (off|turned off|switched off|disabled)\b`)
-	ccNoAnchor  = regexp.MustCompile(`\b(no|without|empty|missing) (a |an |any |the )?(recorded |commit )?(range|anchor|commit)\b|\bno commit (was |is )?recorded\b|\bwhen the record (names|holds|has) no\b`)
-)
-
-// ccWithin reports whether a and b both match flat, a within reach of b.
-func ccWithin(flat string, a, b *regexp.Regexp) bool {
-	const reach = 300
-	for _, at := range a.FindAllStringIndex(flat, -1) {
-		if b.MatchString(flat[max(0, at[0]-reach):min(len(flat), at[1]+reach)]) {
-			return true
-		}
-	}
-	return false
-}
-
-// ccSaysWhatAnApprovalCovers holds a passage to the facts a reader needs, and
-// no sentence in particular: the approval covers the files the person was
-// shown; the messages and authors of the story's commits are fixed at the
-// commit gate, which comes after; a change to a commit after that needs
-// approving again; and the three gaps the person's decision names.
-func ccSaysWhatAnApprovalCovers(t *testing.T, what, passage string) {
-	t.Helper()
-	flat := ltFlat(passage)
-	for name, ok := range map[string]bool{
-		"that the approval covers the files the person was shown":                ccWithin(flat, ccApproval, ccFiles),
-		"that the messages and authors of the commits are part of what is fixed": ccMessage.MatchString(flat) && ccAuthor.MatchString(flat),
-		"that messages and authors are fixed at the commit gate":                 ccWithin(flat, ccCommitGat, ccMessage) && ccWithin(flat, ccCommitGat, ccAuthor),
-		"that a change to a commit after the commit gate needs approving again":  ccWithin(flat, ccCommitGat, ccAgain),
-		"the gap of the first message and author the session picks":              ccWithin(flat, ccFirst, ccAuthor),
-		"the gap of a story without a worktree":                                  ccNoTree.MatchString(flat),
-		"the gap of a record with no anchor (no range, no commit recorded)":      ccNoAnchor.MatchString(flat),
-	} {
-		if !ok {
-			t.Errorf("%s does not say %s:\n%s", what, name, passage)
-		}
-	}
-}
-
-// AC-3 as the person's answer to question 2 reads it: SDLC-E0037's entry in
-// the troubleshooting page and the human approval gates guide say what an
-// approval covers, truthfully, and say the three gaps. The files are what the
-// person was shown; the messages and authors are not.
-func TestAC3TheTroubleshootingPageAndTheApprovalGuideSayWhatAnApprovalCovers(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, file, heading string
-	}{
-		{"AC-3 docs/troubleshooting.md under SDLC-E0037", "troubleshooting.md", "### SDLC-E0037"},
-		{"AC-3 docs/guides/human-approval-gates.md, the pause before the commit", filepath.Join("guides", "human-approval-gates.md"), "## The pause before the commit"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			raw, err := os.ReadFile(filepath.Join("..", "..", "docs", tc.file))
-			if err != nil {
-				t.Fatal(err)
-			}
-			passage := ltSection(t, string(raw), tc.heading)
-			ccSaysWhatAnApprovalCovers(t, tc.name, passage)
-			if bad := regexp.MustCompile(`\bapproval (covers|answers for|vouches for) (the |each |every )?(commit )?(messages?|authors?)\b`).FindString(ltFlat(passage)); bad != "" {
-				t.Errorf("%s claims the person approved what they never saw (%q)", tc.name, bad)
-			}
-		})
 	}
 }

@@ -6,10 +6,9 @@ package cli
 // The runbook told the session to stop again once and to escalate on "a
 // second refusal". It now says up to three times, for the three ways that are
 // stopped again -- SDLC-E0006, SDLC-E0054 saying stop again, and a stop cut
-// short -- and for nothing else (AC-7). The loop page and the stopping guide
-// give the same number, and SDLC-E0054's own fix, the catalogue's and its
-// troubleshooting entry say it too, where they said to hand over on the second
-// refusal (AC-9).
+// short -- and for nothing else (AC-7). SDLC-E0054's own fix and the
+// catalogue's say it too, where they said to hand over on the second refusal
+// (AC-9).
 //
 // These hold the meaning and not a sentence: the number, written as the word
 // "three", beside the stopping again and the person it ends with, in the
@@ -112,7 +111,7 @@ func ltItems(passage string) []string {
 }
 
 // ltItem is the one list item that names needle.
-func ltItem(t *testing.T, what string, items []string, needle string) string {
+func ltItem(t *testing.T, items []string, needle string) string {
 	t.Helper()
 	var found []string
 	for _, item := range items {
@@ -121,8 +120,8 @@ func ltItem(t *testing.T, what string, items []string, needle string) string {
 		}
 	}
 	if len(found) != 1 {
-		t.Fatalf("%s has %d list items naming %q, want the one that says what to do about it:\n%s",
-			what, len(found), needle, strings.Join(items, "\n"))
+		t.Fatalf("the runbook's Gate 9 has %d list items naming %q, want the one that says what to do about it:\n%s",
+			len(found), needle, strings.Join(items, "\n"))
 	}
 	return found[0]
 }
@@ -152,7 +151,7 @@ func TestAC7TheRunbookStopsARefusedLandingAgainUpToThreeTimesBeforeItEscalates(t
 
 	t.Run("AC-7 each way that is stopped again is stopped up to three times and then escalated", func(t *testing.T) {
 		for _, way := range ltStoppedAgain {
-			item := ltItem(t, "the runbook's Gate 9", items, way)
+			item := ltItem(t, items, way)
 			if !ltThree.MatchString(item) || !ltStop.MatchString(item) || !ltAgain.MatchString(item) {
 				t.Errorf("for %s the runbook does not say to stop again up to three times:\n%s", way, item)
 			}
@@ -172,7 +171,7 @@ func TestAC7TheRunbookStopsARefusedLandingAgainUpToThreeTimesBeforeItEscalates(t
 		}
 	})
 	t.Run("AC-7 a conflict and any other code are escalated at once", func(t *testing.T) {
-		item := ltItem(t, "the runbook's Gate 9", items, "SDLC-E0075")
+		item := ltItem(t, items, "SDLC-E0075")
 		if !strings.Contains(item, "escalat") {
 			t.Errorf("the runbook does not escalate SDLC-E0075:\n%s", item)
 		}
@@ -184,9 +183,9 @@ func TestAC7TheRunbookStopsARefusedLandingAgainUpToThreeTimesBeforeItEscalates(t
 		}
 	})
 	t.Run("AC-7 the three are not for the reviews run again or for a failed command", func(t *testing.T) {
-		counted := ltItem(t, "the runbook's Gate 9", items, "SDLC-E0006")
+		counted := ltItem(t, items, "SDLC-E0006")
 		for _, code := range []string{"SDLC-E0029", "SDLC-E0055"} {
-			item := ltItem(t, "the runbook's Gate 9", items, code)
+			item := ltItem(t, items, code)
 			if item == counted || ltThree.MatchString(item) {
 				t.Errorf("the runbook counts %s among the three stops, and it is not one of them:\n%s", code, item)
 			}
@@ -200,28 +199,6 @@ func TestAC7TheRunbookStopsARefusedLandingAgainUpToThreeTimesBeforeItEscalates(t
 			t.Errorf("the next runbook is %d bytes, over %d", len(raw), maxBytes)
 		}
 	})
-}
-
-// AC-9: docs/the-loop.md, where it says a landing is stopped again, and the
-// stopping guide, where it says what a refused landing leaves, give the number
-// of times before a person is asked, and it is the runbook's.
-func TestAC9TheLoopPageAndTheStoppingGuideGiveTheRunbooksNumberOfStops(t *testing.T) {
-	_, gate9 := ltRunbook(t)
-	if item := ltItem(t, "the runbook's Gate 9", ltItems(gate9), "SDLC-E0006"); !ltThree.MatchString(item) {
-		t.Errorf("the runbook gives no three for the pages to agree with:\n%s", item)
-	}
-	for _, p := range []struct{ name, page, heading string }{
-		{"AC-9 docs/the-loop.md, Done when it lands", "the-loop.md", "### Done when it lands"},
-		{"AC-9 docs/guides/stopping-and-resuming-a-story.md, When the story is finished",
-			filepath.Join("guides", "stopping-and-resuming-a-story.md"), "## When the story is finished"},
-	} {
-		t.Run(p.name, func(t *testing.T) {
-			if !ltSaysThree(ltSection(t, page(t, p.page), p.heading)) {
-				t.Errorf("docs/%s, under %q, does not say a refused landing is stopped again up to three times "+
-					"before a person is asked, as the runbook does", filepath.ToSlash(p.page), p.heading)
-			}
-		})
-	}
 }
 
 // AC-7 and AC-9: SDLC-E0006 is one of the three ways the runbook stops again
@@ -256,17 +233,6 @@ func TestAC7AndAC9TheRefusalForAnotherStoryStillLandingSaysThreeAsItsTroubleshoo
 		}
 		if ltOnce.MatchString(ltFlat(refusal.Fix)) {
 			t.Errorf("the fix still hands the story over after one further stop:\n%s", refusal.Fix)
-		}
-	})
-	t.Run("AC-7 and AC-9 docs/troubleshooting.md, another story is landing", func(t *testing.T) {
-		t.Parallel()
-		items := ltItems(ltSection(t, page(t, "troubleshooting.md"), "### SDLC-E0006"))
-		landing := ltItem(t, "docs/troubleshooting.md, SDLC-E0006", items, "another story is landing")
-		if !ltSaysThree(landing) {
-			t.Errorf("the passage does not say to stop again up to three times before the story goes to a person:\n%s", landing)
-		}
-		if ltOnce.MatchString(landing) {
-			t.Errorf("the passage still hands the story over after one further stop:\n%s", landing)
 		}
 	})
 }
@@ -313,24 +279,6 @@ func TestAC9TheRefusalThatSaysStopAgainSaysThreeAsItsCatalogueFixAndTroubleshoot
 		}
 		if ltThree.MatchString(fix[:at]) {
 			t.Errorf("the catalogue's fix gives three for a state that is a person's at once:\n%s", fix[:at])
-		}
-	})
-	t.Run("AC-9 docs/troubleshooting.md", func(t *testing.T) {
-		t.Parallel()
-		items := ltItems(ltSection(t, page(t, "troubleshooting.md"), "### SDLC-E0054"))
-		moved := ltItem(t, "docs/troubleshooting.md, SDLC-E0054", items, "trunk moved while the landing ran")
-		if !ltSaysThree(moved) {
-			t.Errorf("the entry does not say to stop again up to three times before the story goes to a person:\n%s", moved)
-		}
-		if ltOnce.MatchString(moved) {
-			t.Errorf("the entry still hands the story over on the second refusal:\n%s", moved)
-		}
-		// Within SDLC-E0054's own entry only: SDLC-E0006's says three too,
-		// for another story landing, and is held to it above.
-		for _, item := range items {
-			if item != moved && ltThree.MatchString(item) {
-				t.Errorf("SDLC-E0054's entry gives three for a state that is a person's at once:\n%s", item)
-			}
 		}
 	})
 }

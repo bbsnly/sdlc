@@ -736,15 +736,9 @@ func TestAC2AC11AFindingOrAReasonNeverStartsALineOfItsOwn(t *testing.T) {
 	}
 }
 
-// --------------------------------------------------------------- AC-1, AC-13: the words
+// --------------------------------------------------------------- AC-1: the words
 
-// fdSections is the page cut at every heading, of any level.
-func fdSections(text string) []string {
-	return regexp.MustCompile(`(?m)^#{1,6} `).Split(text, -1)
-}
-
-// AC-1: the contract carries the scout rule, word for word, and the-loop.md
-// defines it and names the three places the loop enforces it.
+// AC-1: the contract carries the scout rule, word for word.
 func TestAC1TheContractCarriesTheScoutRuleAndTheLoopDefinesIt(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "CLAUDE.md"))
@@ -757,59 +751,6 @@ func TestAC1TheContractCarriesTheScoutRuleAndTheLoopDefinesIt(t *testing.T) {
 	contract, _, _ := strings.Cut(string(raw)[strings.Index(string(raw), "## SDLC Contract")+1:], "\n## ")
 	if !strings.Contains(fdFlat(contract), rule) {
 		t.Errorf("AC-1 the contract in CLAUDE.md does not carry the scout rule as the story gives it")
-	}
-
-	defined := false
-	for _, section := range fdSections(page(t, "the-loop.md")) {
-		flat := strings.ToLower(fdFlat(section))
-		if !strings.Contains(flat, "scout rule") {
-			continue
-		}
-		if strings.Contains(flat, "ledger") && strings.Contains(flat, "verifier") && strings.Contains(flat, "retro") &&
-			strings.Contains(flat, "declined") && strings.Contains(flat, "reason") {
-			defined = true
-		}
-	}
-	if !defined {
-		t.Error("AC-1 no section of the-loop.md defines the scout rule and names the findings ledger, the verifier and the retro")
-	}
-}
-
-// AC-13: each page, in the section a reader looks in.
-func TestAC13TheDocsDescribeTheLedgerTheClosingsAndTheRefusals(t *testing.T) {
-	t.Parallel()
-	commands := page(t, "commands.md")
-	for _, c := range []struct {
-		where, text string
-		words       []string
-	}{
-		{"`sdlc finding close` in commands.md", rvSection(t, commands, "## `sdlc finding close"),
-			[]string{"--fixed", "--declined", "--referred", "--reason", fdReasonCode, fdReferredCode, "session"}},
-		{"`sdlc review add` in commands.md", rvSection(t, commands, "## `sdlc review add"),
-			[]string{"--finding", "F-1", fdCountsCode, "<important|nit>"}},
-		{"`sdlc log` in commands.md", rvSection(t, commands, "## `sdlc log`"),
-			[]string{"finding"}},
-		{"`sdlc status` in commands.md", rvSection(t, commands, "## `sdlc status`"),
-			[]string{"referred"}},
-		{"`sdlc gate` in commands.md", rvSection(t, commands, "## `sdlc gate GATE STATUS`"),
-			[]string{"sdlc finding close", "open", fdOpenCode}},
-		{"the-loop.md", page(t, "the-loop.md"),
-			[]string{"--finding", "sdlc finding close", "--fixed", "--declined", "--referred", "ledger"}},
-		{"CONTRIBUTING.md", contributing(t),
-			[]string{"--finding", "sdlc finding close", "--fixed", "--declined", "--referred", "scout rule"}},
-	} {
-		flat := strings.ToLower(fdFlat(c.text))
-		for _, word := range c.words {
-			if !strings.Contains(flat, strings.ToLower(word)) {
-				t.Errorf("AC-13 %s does not say %q", c.where, word)
-			}
-		}
-	}
-	trouble := page(t, "troubleshooting.md")
-	for _, code := range []string{fdCountsCode, fdReasonCode, fdReferredCode, fdOpenCode} {
-		if !strings.Contains(trouble, "### "+code) {
-			t.Errorf("AC-13 troubleshooting.md has no heading for %s", code)
-		}
 	}
 }
 

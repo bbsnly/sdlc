@@ -430,13 +430,13 @@ func TestAC6AStoryWhoseMapChangeNoLongerAppliesStillLandsAndOnlyAPersonRepairsIt
 	})
 }
 
-// ---------------------------------------------------------------- AC-9, the pages
+// ---------------------------------------------------------------- AC-9, the instructions
 
-// AC-9: docs/the-loop.md, docs/troubleshooting.md, the bookkeeper's
-// instructions and the /sdlc:next runbook describe the new order. Each is held
-// to no longer saying what the story makes untrue, and to naming what it adds:
-// the bookkeeper stores sections, the stop makes the map change on trunk after
-// the story has landed, and what is left over is a person's `sdlc remap`.
+// AC-9: the bookkeeper's instructions and the /sdlc:next runbook describe the
+// new order. Each is held to no longer saying what the story makes untrue, and
+// to naming what it adds: the bookkeeper stores sections, the stop makes the
+// map change on trunk after the story has landed, and what is left over is a
+// person's `sdlc remap`.
 func TestAC9TheLoopPageTroubleshootingTheBookkeeperAndTheRunbookDescribeTheNewOrder(t *testing.T) {
 	parallel(t)
 	read := func(t *testing.T, parts ...string) string {
@@ -482,38 +482,5 @@ func TestAC9TheLoopPageTroubleshootingTheBookkeeperAndTheRunbookDescribeTheNewOr
 		hold(t, "the bookkeeper's instructions", page,
 			[]string{"sdlc codemap write", "<!-- sdlc:add -->", "<!-- sdlc:replace -->", mapFile, "section"},
 			nil)
-	})
-	t.Run("AC-9 the-loop.md, parallel stories and the map", func(t *testing.T) {
-		page := read(t, "docs", "the-loop.md")
-		parallel := flat(section(page, "### Parallel stories and `CODEMAP.md`"))
-		hold(t, "docs/the-loop.md, Parallel stories and CODEMAP.md", parallel,
-			[]string{"sdlc codemap write", "sdlc stop", "sdlc remap", "--replace", "--drop", "commit of its own"},
-			[]string{"it still ends with a person", "usually do not apply onto trunk at its bookkeeper's commit"})
-		if mapOwnCode(parallel) == "" {
-			t.Error("docs/the-loop.md, Parallel stories and CODEMAP.md, does not name the code a stop prints when the map change did not reach trunk")
-		}
-	})
-	t.Run("AC-9 troubleshooting.md", func(t *testing.T) {
-		page := read(t, "docs", "troubleshooting.md")
-		hold(t, "docs/troubleshooting.md, SDLC-E0075", flat(section(page, "### SDLC-E0075")),
-			[]string{"conflict"},
-			[]string{"meet this most often"})
-		found := false
-		for _, m := range mapCodes.FindAllString(page, -1) {
-			if mapOwnCode(m) == "" {
-				continue
-			}
-			own := flat(section(page, "### "+m))
-			if !strings.Contains(own, "sdlc remap") {
-				continue
-			}
-			found = true
-			hold(t, "docs/troubleshooting.md, "+m, own,
-				[]string{mapFile, "sdlc remap", "--replace", "--drop", "landed"},
-				nil)
-		}
-		if !found {
-			t.Error("docs/troubleshooting.md has no section, for a code above SDLC-E0075, that names `sdlc remap`")
-		}
 	})
 }

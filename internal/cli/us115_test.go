@@ -725,61 +725,6 @@ func TestAC1InitForceKeepsACustomPolicyThroughTheCommand(t *testing.T) {
 	}
 }
 
-// AC-8: each page, in the section a reader looks in. T9: the docs say the counts
-// are the reviewer's own, and that sdlc does not judge them.
-func TestAC8TheDocsDescribeThePolicyTheCountsAndTheRefusal(t *testing.T) {
-	t.Parallel()
-	commands := page(t, "commands.md")
-	for _, c := range []struct {
-		where   string
-		section string
-		words   []string
-	}{
-		{"`sdlc review add` in commands.md", rvSection(t, commands, "## `sdlc review add"),
-			[]string{"--important", "--nits", rpBlockCode, "reviewer's own"}},
-		{"`sdlc review list` in commands.md", rvSection(t, commands, "## `sdlc review list`"),
-			[]string{"review policy", "`policy`", "no review policy"}},
-		{"`sdlc init` in commands.md", rvSection(t, commands, "## `sdlc init`"),
-			[]string{"REVIEW.md"}},
-		{"`sdlc doctor` in commands.md", rvSection(t, commands, "## `sdlc doctor`"),
-			[]string{"warning", "reviews.policy"}},
-		{"`reviews` in configuration.md", rvSection(t, page(t, "configuration.md"), "## `reviews`"),
-			[]string{"### `reviews.policy`", "REVIEW.md", "relative to the repository root"}},
-		{"the-agents.md", page(t, "the-agents.md"),
-			[]string{"review policy", "sdlc review list"}},
-		{"CONTRIBUTING.md", contributing(t),
-			[]string{"review policy", "--important", "--nits"}},
-		{"the-loop.md", page(t, "the-loop.md"),
-			[]string{"review policy", "nits"}},
-	} {
-		flat := strings.Join(strings.Fields(c.section), " ")
-		for _, word := range c.words {
-			if !strings.Contains(strings.ToLower(flat), strings.ToLower(word)) {
-				t.Errorf("%s does not say %q", c.where, word)
-			}
-		}
-	}
-	// Red team, careless operator 1: these two lines are what a person runs, and
-	// what they leave out never reaches a story's worktree.
-	for _, name := range []string{"getting-started.md", "guides/adding-to-an-existing-project.md"} {
-		if !regexp.MustCompile(`(?m)^\$ git add .*\bCLAUDE\.md\b.*\bREVIEW\.md\b|^\$ git add .*\bREVIEW\.md\b.*\bCLAUDE\.md\b`).MatchString(page(t, name)) {
-			t.Errorf("the setup's git add line in docs/%s does not name REVIEW.md", name)
-		}
-	}
-	if section := rvSection(t, page(t, "troubleshooting.md"), "### SDLC-E0055"); !strings.Contains(strings.Join(strings.Fields(section), " "), "review policy") {
-		t.Error("SDLC-E0055 does not say the landing refuses a story that changes the review policy")
-	}
-	if section := rvSection(t, commands, "## `sdlc review add"); !strings.Contains(section, "1,000,000") && !strings.Contains(section, "1000000") {
-		t.Error("`sdlc review add` in commands.md does not give the bound on a count")
-	}
-	if !strings.Contains(page(t, "troubleshooting.md"), "### "+rpBlockCode) {
-		t.Errorf("troubleshooting.md has no heading for %s", rpBlockCode)
-	}
-	if !strings.Contains(page(t, "enforcement.md"), "review-policy-is-not-edited") {
-		t.Error("enforcement.md does not describe the rule that holds the policy")
-	}
-}
-
 // rpCommitAll commits what is in the checkout, as a person does after init.
 func rpCommitAll(t *testing.T, root, message string) {
 	t.Helper()

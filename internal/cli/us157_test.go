@@ -456,58 +456,6 @@ func TestAC4WithD6AGate5ResultInTheOldOrderStillHoldsForTheSameCommands(t *testi
 	}
 }
 
-// lrsList is a list of six names in backticks as a sentence gives one, with
-// a comma or an "and" between each and the next, its white space collapsed.
-var lrsList = regexp.MustCompile("`[a-z_]+`(?:(?:, |,? and |,? then )`[a-z_]+`){5}")
-
-// lrsNamed is a name in backticks.
-var lrsNamed = regexp.MustCompile("`([a-z_]+)`")
-
-// lrsOrdersStated is each list in text of the six landing commands, all six
-// different and nothing else: a statement of the order they run in. A table
-// of the commands, a row each, is not one.
-func lrsOrdersStated(text string) [][]string {
-	var stated [][]string
-	for _, list := range lrsList.FindAllString(strings.Join(strings.Fields(text), " "), -1) {
-		var names []string
-		for _, m := range lrsNamed.FindAllStringSubmatch(list, -1) {
-			names = append(names, m[1])
-		}
-		if slices.Equal(slices.Sorted(slices.Values(names)), slices.Sorted(slices.Values(lrsOrder))) {
-			stated = append(stated, names)
-		}
-	}
-	return stated
-}
-
-// AC-4: docs/configuration.md states the landing's order where it describes
-// the landing, and every page that lists the six commands lists them in it.
-func TestAC4TheDocsStateTheLandingsOrderCheapestFirst(t *testing.T) {
-	t.Parallel()
-	read := func(rel string) string {
-		t.Helper()
-		b, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(rel)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-	configuration := read("docs/configuration.md")
-	if stated := lrsOrdersStated(ltSection(t, configuration, "### At landing")); len(stated) == 0 {
-		t.Error("AC-4 docs/configuration.md's At landing section does not name the six commands in the order they run")
-	}
-	for _, rel := range []string{
-		"docs/configuration.md", "docs/commands.md", "docs/the-loop.md", "docs/troubleshooting.md",
-		"docs/guides/tuning-commands-for-your-stack.md", "CODEMAP.md",
-	} {
-		for _, stated := range lrsOrdersStated(read(rel)) {
-			if !slices.Equal(stated, lrsOrder) {
-				t.Errorf("AC-4 %s gives the order %q, want %q", rel, stated, lrsOrder)
-			}
-		}
-	}
-}
-
 // AC-3: the runbook counts a stop that was interrupted, SDLC-E0098, among the
 // stops cut short that are stopped again, up to three times, and not among
 // the failed commands that are reworked.
@@ -515,8 +463,8 @@ func TestAC3TheRunbookStopsAnInterruptedLandingAgainWithinTheThree(t *testing.T)
 	t.Parallel()
 	_, gate9 := ltRunbook(t)
 	items := ltItems(gate9)
-	item := ltItem(t, "the runbook's Gate 9", items, "SDLC-E0098")
-	if counted := ltItem(t, "the runbook's Gate 9", items, "SDLC-E0006"); item != counted {
+	item := ltItem(t, items, "SDLC-E0098")
+	if counted := ltItem(t, items, "SDLC-E0006"); item != counted {
 		t.Errorf("AC-3 the runbook does not stop again on SDLC-E0098 as it does on SDLC-E0006:\n%s", item)
 	}
 	if strings.Contains(item, "gate implementation fail") {

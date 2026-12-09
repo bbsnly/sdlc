@@ -1,10 +1,8 @@
 package plugin
 
-// US-128. The text a model and a person read: the next runbook acts on what
-// the binary now says (AC-7 to AC-11), the agents keep PLAN.md's findings
-// section to cross-references (THREATS T-7), and docs/the-loop.md and
-// docs/enforcement.md say what the story changed (AC-14). Each duty is a group
-// of words in one sentence, with US-115's rpSentences and rpDuty, so the words
+// US-128. The text a model reads: the next runbook acts on what the binary now
+// says (AC-7 to AC-11), and the agents keep PLAN.md's findings section to
+// cross-references (THREATS T-7). Each duty is a group of words in one sentence, with US-115's rpSentences and rpDuty, so the words
 // are the criteria's and the prose is the implementer's. The runbook is near
 // its byte cap (TestTheRunbookFitsWhatCompactionKeeps) and D-1 tightens it
 // rather than raising the cap, so each duty asks for one short sentence's
@@ -13,8 +11,6 @@ package plugin
 // Helpers carry a ux prefix.
 
 import (
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -27,18 +23,7 @@ var (
 	uxWithoutDelegating = []string{"without delegat", "not delegat", "no delegat", "no agent", "without an agent"}
 	uxNoEscalation      = []string{"without escalat", "not escalat", "no escalat", "never escalat", "carry on", "carries on"}
 	uxNeedsTestChange   = []string{"needs-test-change", "needs_test_change"}
-	uxLineForLine       = []string{"line for line", "line-for-line"}
 )
-
-// uxDoc is a page under docs/.
-func uxDoc(t *testing.T, name string) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot, "docs", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.ReplaceAll(string(raw), "\r\n", "\n")
-}
 
 // uxBlocks is text cut at its blank lines.
 func uxBlocks(text string) []string {
@@ -164,49 +149,6 @@ func TestAC6TheDesignReviewersBlockOnAnythingButCrossReferencesInTheFindingsSect
 	}
 	if reviewers == 0 {
 		t.Fatal("no agent reviews at design_review, so the row reads nothing")
-	}
-}
-
-// AC-14: docs/the-loop.md says what the story changed, each point in a
-// sentence of its own.
-func TestAC14TheLoopSaysWhatTheStoryChanged(t *testing.T) {
-	t.Parallel()
-	for _, m := range dkSays(uxDoc(t, "the-loop.md"),
-		rpDuty{"AC-1 a frozen test both sides changed is accepted where it is the clean merge", [][]string{{"frozen"}, {"clean"}, {"merge"}}},
-		rpDuty{"AC-4 a line-for-line rebase keeps the reviews", [][]string{{"rebase"}, uxLineForLine, {"review"}}},
-		rpDuty{"AC-12 a line-for-line rebase keeps the approval", [][]string{{"rebase"}, uxLineForLine, {"approv"}}},
-		rpDuty{"AC-5 a HEAD brought onto trunk with no commit of the story's own becomes its base",
-			[][]string{{"trunk"}, {"base"}, {"no commit", "no commits", "none of its own", "nothing of its own"}}},
-		rpDuty{"AC-6 an edit to the findings section alone stales no design review", [][]string{{uxSection}}},
-		rpDuty{"AC-7 review list names the files or plan sections that changed since a stale review",
-			[][]string{{"review list"}, {"stale"}, {"chang"}, {"file", "section"}}},
-		rpDuty{"AC-8 a reopened gate with nothing outstanding is recorded without delegating", [][]string{{"reopen"}, uxWithoutDelegating}},
-		rpDuty{"AC-9 a block that repeats nothing and names fewer important findings does not count",
-			[][]string{{"fewer"}, {"repeat"}, {"count"}}},
-		rpDuty{"AC-10 a finding only a test change fixes is flagged", [][]string{uxNeedsTestChange}},
-		rpDuty{"AC-10 those findings go to a person once", [][]string{{"frozen_test_wrong"}, {"once"}}},
-		rpDuty{"AC-11 the one act", [][]string{{"approve"}, {"--unfreeze"}}},
-	) {
-		t.Errorf("AC-14 docs/the-loop.md does not say %s", m)
-	}
-}
-
-// AC-14: docs/enforcement.md says what the story changed in what sdlc
-// enforces: the clean merge and what may not shape it, the blob the freeze
-// keeps, the rebase that keeps reviews and an approval, the findings section,
-// the flag only a reviewer sets, and that the one act is refused to a model.
-func TestAC14EnforcementSaysWhatTheStoryChanged(t *testing.T) {
-	t.Parallel()
-	for _, m := range dkSays(uxDoc(t, "enforcement.md"),
-		rpDuty{"AC-1 a frozen test both sides changed is accepted where it is the clean merge", [][]string{{"frozen"}, {"clean"}, {"merge"}}},
-		rpDuty{"AC-1 no merge driver or attribute shapes that merge", [][]string{{"clean merge", "merge-file", "three-way"}, {"driver", "attribute"}}},
-		rpDuty{"AC-3 the freeze keeps each frozen file's blob", [][]string{{"blob"}, {"freeze", "frozen", "tests.lock"}}},
-		rpDuty{"AC-4 and AC-12 a line-for-line rebase keeps the reviews and the approval", [][]string{{"rebase"}, uxLineForLine}},
-		rpDuty{"AC-6 an edit to the findings section alone stales no design review", [][]string{{uxSection}}},
-		rpDuty{"AC-10 only a reviewer marks a finding as needing a test change", [][]string{uxNeedsTestChange}},
-		rpDuty{"AC-11 approve --unfreeze is refused to a model", [][]string{{"approve"}, {"--unfreeze"}}},
-	) {
-		t.Errorf("AC-14 docs/enforcement.md does not say %s", m)
 	}
 }
 

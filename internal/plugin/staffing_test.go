@@ -286,9 +286,8 @@ func TestAC5TheRunbookDoesNotDelegateADisabledWorkersGate(t *testing.T) {
 	}
 }
 
-// Architect note 1: `docs/installation.md` and `README.md` both say `/sdlc:next` offers to
-// install, and that it does nothing else until a person says yes. The offer is what a person
-// without the binary meets first, and it carries the two routes that need no Node, so the room
+// Architect note 1: the runbook offers to install, and does nothing else until a person says
+// yes. The offer is what a person without the binary meets first, and it carries the two routes that need no Node, so the room
 // the runbook needs for the team does not come out of it. Asked from the AC-14 test of the
 // runbook's team text, since on its own it passed before the runbook changed.
 func runbookStillOffersToInstallTheBinaryAndWaitsForAYes(t *testing.T) {

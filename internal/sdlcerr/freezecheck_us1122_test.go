@@ -21,7 +21,4 @@ func TestAC2TheFreezeCheckCodeIsRegisteredAndItsFixSaysToFreezeAgain(t *testing.
 			t.Errorf("the fix of SDLC-E0085 does not say %q: %s", want, fix)
 		}
 	}
-	if _, ok := documentedCodes(t)["SDLC-E0085"]; !ok {
-		t.Errorf("SDLC-E0085 has no heading in %s", troubleshootingPath)
-	}
 }

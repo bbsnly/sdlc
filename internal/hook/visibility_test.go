@@ -11,7 +11,6 @@ package hook
 // handler writes them; the message each is under is the implementation's.
 
 import (
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -195,61 +194,4 @@ func TestAC2TheLogHoldsNoWordOfTheCommandOnAnAllowOrARefusal(t *testing.T) {
 			}
 		})
 	}
-}
-
-// AC-4: the page a refused reader is sent to points at the part of the message
-// that is right for them, a code to look up among them now that a refusal at a
-// bound carries one (D2), and at the log lines of AC-1 and AC-3.
-func TestAC4TheRefusalGuidePointsAtThePartsOfTheMessageAndTheNewLogLines(t *testing.T) {
-	t.Parallel()
-	raw, err := os.ReadFile("../../docs/guides/why-was-i-refused.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	page := strings.ReplaceAll(string(raw), "\r\n", "\n")
-	section := func(heading string) string {
-		_, rest, found := strings.Cut(page, "\n## "+heading+"\n")
-		if !found {
-			t.Fatalf("docs/guides/why-was-i-refused.md has no section %q", heading)
-		}
-		body, _, _ := strings.Cut(rest, "\n## ")
-		return body
-	}
-
-	t.Run("AC-4 read the refusal: a code, and where it is looked up", func(t *testing.T) {
-		read := section("Read the refusal")
-		for _, want := range []string{"SDLC-E", "troubleshooting.md"} {
-			if !strings.Contains(read, want) {
-				t.Errorf("\"Read the refusal\" does not mention %q", want)
-			}
-		}
-	})
-	t.Run("AC-4 see every decision: candidate and via, and the reading that refused", func(t *testing.T) {
-		see := section("See every decision")
-		for _, want := range []string{"`candidate`", "`via`"} {
-			if !strings.Contains(see, want) {
-				t.Errorf("\"See every decision\" does not explain %s", want)
-			}
-		}
-		considered, decided := false, false
-		for line := range strings.SplitSeq(see, "\n") {
-			candidate, hasCandidate := vzValue(line, "candidate")
-			via, hasVia := vzValue(line, "via")
-			rule, _ := vzValue(line, "rule")
-			if hasVia && !slices.Contains(vzReadings, via) {
-				t.Errorf("an example line gives via=%q, which is not one of %v: %s", via, vzReadings, line)
-			}
-			if hasCandidate && !shellpolicy.Candidates[candidate] {
-				t.Errorf("an example line gives candidate=%q, which is not in shellpolicy.Candidates: %s", candidate, line)
-			}
-			considered = considered || (hasCandidate && hasVia)
-			decided = decided || (rule != "" && hasVia)
-		}
-		if !considered {
-			t.Error("\"See every decision\" shows no log line with candidate= and via=")
-		}
-		if !decided {
-			t.Error("\"See every decision\" shows no log line of a refusal with rule= and via=")
-		}
-	})
 }

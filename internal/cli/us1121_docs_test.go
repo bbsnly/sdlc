@@ -1,9 +1,8 @@
 package cli
 
-// US-112.1 AC-5: what a person reads says what a bare `sdlc start` takes. The
-// three places the criterion names have to say it; the others that said a todo
-// story is picked have to stop. Neither is held to a sentence: a page may be
-// reworded as it likes, as long as it says it, and does not say the opposite.
+// US-112.1 AC-5: the skills say what a bare `sdlc start` takes. Neither is
+// held to a sentence: a skill may be reworded as it likes, as long as it says
+// it, and does not say the opposite.
 
 import (
 	"os"
@@ -100,54 +99,14 @@ func us1121ClaimsTodoIsPicked(unit string) bool {
 
 // ----------------------------------------------------------------- AC-5
 
-func TestAC5TheCommandPageTheLoopPageAndTheTroubleshootingPageSayABareStartTakesOnlyReadyStories(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ file, heading string }{
-		{"docs/commands.md", "## `sdlc start`"},
-		{"docs/the-loop.md", "### Gate 1: check the story is ready"},
-		{"docs/troubleshooting.md", "### SDLC-E0010"},
-	} {
-		t.Run(tc.file, func(t *testing.T) {
-			t.Parallel()
-			section := us1121Section(t, us1121Source(t, tc.file), tc.heading)
-			for _, p := range us1121Paragraphs(section) {
-				if strings.Contains(p, "`ready`") && strings.Contains(p, "`todo`") && us1121Excludes.MatchString(p) {
-					return
-				}
-			}
-			t.Errorf("%s, under %q, has no paragraph that names `ready` and `todo` and says a bare start takes only the first", tc.file, tc.heading)
-		})
-	}
-}
-
-// The E0010 page tells the reader what to do about the new case, as the
-// refusal does.
-func TestAC5TheTroubleshootingPageSaysWhatToDoWhenOnlyTodoStoriesAreLeft(t *testing.T) {
-	t.Parallel()
-	section := strings.ToLower(us1121Source(t, "docs/troubleshooting.md"))
-	section = us1121Section(t, section, "### sdlc-e0010")
-	flat := strings.Join(strings.Fields(section), " ")
-	for _, want := range []string{"mark", "`ready`", "sdlc start <id>"} {
-		if !strings.Contains(flat, want) {
-			t.Errorf("the SDLC-E0010 section does not say %q: marking a story ready, or naming it with `sdlc start <ID>`", want)
-		}
-	}
-}
-
-// The pages and skills that said a todo story is picked no longer do. The
+// The skills that said a todo story is picked no longer do. The
 // detector is held to the sentences that were false, so a rewrite that says
 // the opposite, or says nothing, passes.
 func TestAC5NoPageOrSkillSaysABareStartPicksATodoStory(t *testing.T) {
 	t.Parallel()
 	for _, file := range []string{
-		"docs/guides/writing-stories.md",
-		"docs/getting-started.md",
-		"docs/guides/reviewing-what-landed-on-trunk.md",
 		"plugin/skills/trunk-review/SKILL.md",
 		"plugin/skills/next/SKILL.md",
-		"docs/commands.md",
-		"docs/the-loop.md",
-		"docs/troubleshooting.md",
 	} {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()

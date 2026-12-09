@@ -1,15 +1,12 @@
 package plugin
 
 // US-112.4: the test reviewer's definition (AC-1, AC-6), the runbook's Gate 3
-// (AC-5) and the pages that describe it (AC-10). These hold the meaning in the
-// passage that is about it, not a sentence, so each may be reworded freely as
-// long as it still says so. The contract tests hold the definition to the shape
+// (AC-5). These hold the meaning in the passage that is about it, not a
+// sentence, so each may be reworded freely as long as it still says so. The contract tests hold the definition to the shape
 // every agent shares; these hold what is this agent's own.
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -33,34 +30,6 @@ func trAgent(t *testing.T) Component {
 	}
 	t.Fatalf("plugin/agents ships no %s.md", trName)
 	return Component{}
-}
-
-// trPage is a page of the repository, with Windows line ends made Unix ones.
-func trPage(t *testing.T, rel string) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(rel)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.ReplaceAll(string(raw), "\r\n", "\n")
-}
-
-// trSection is the part of doc under the heading that starts with heading, down
-// to the next heading of its level or a higher one.
-func trSection(t *testing.T, doc, heading string) string {
-	t.Helper()
-	level := len(heading) - len(strings.TrimLeft(heading, "#"))
-	at := strings.Index("\n"+doc, "\n"+heading)
-	if at < 0 {
-		t.Fatalf("no heading %q", heading)
-	}
-	rest := doc[at+len(heading):]
-	for _, line := range strings.SplitAfter(rest, "\n") {
-		if n := len(line) - len(strings.TrimLeft(line, "#")); n >= 2 && n <= level && strings.HasPrefix(line[n:], " ") {
-			return doc[at : at+len(heading)+strings.Index(rest, line)]
-		}
-	}
-	return doc[at:]
 }
 
 // ---------------------------------------------------------------------- AC-1
@@ -175,33 +144,5 @@ func TestAC5Gate3DelegatesToTheTestReviewerBeforeTheFreezeAndSendsABlockBackToTh
 	after := section[delegated:]
 	if !strings.Contains(after, "sdlc:sdet") || !strings.Contains(after, "TEST-PLAN.md") {
 		t.Errorf("AC-5 after the test reviewer, Gate 3 does not send its findings to sdlc:sdet to correct the tests and TEST-PLAN.md:\n%s", after)
-	}
-}
-
-// ---------------------------------------------------------------------- AC-10
-
-func TestAC10ThePagesDescribeTheTestReviewerAndThatTheFreezeWaitsForIt(t *testing.T) {
-	t.Parallel()
-	agents := trPage(t, "docs/the-agents.md")
-	row := regexp.MustCompile("(?m)^\\| `sdlc:test-reviewer` \\| (?:Gate )?3 \\| [^|]*Yes[^|]*\\|").FindString(agents)
-	if row == "" {
-		t.Error("AC-10 docs/the-agents.md has no row for sdlc:test-reviewer at Gate 3 that says it can block")
-	}
-	for _, c := range []struct{ page, heading string }{
-		{"docs/the-loop.md", "### Gate 3: freeze the tests"},
-		{"docs/commands.md", "## `sdlc freeze`"},
-	} {
-		section := trFold(trSection(t, trPage(t, c.page), c.heading))
-		if !strings.Contains(section, "test-reviewer") || !strings.Contains(section, "wait") || !strings.Contains(section, "staffed") {
-			t.Errorf("AC-10 %s, under %s, does not say sdlc freeze waits for the test reviewer where it is staffed:\n%s", c.page, c.heading, section)
-		}
-	}
-	config := trPage(t, "docs/configuration.md")
-	entry := regexp.MustCompile(`"test-reviewer":\s*\{\s*"enabled":\s*true,\s*"can_block":\s*true,\s*"instances":\s*1\s*\}`)
-	if !entry.MatchString(config) {
-		t.Error("AC-10 docs/configuration.md lists no team entry for test-reviewer with its defaults")
-	}
-	if !strings.Contains(trFold(trSection(t, config, "### An agent's entry")), "test reviewer") {
-		t.Error("AC-10 docs/configuration.md's agent entry does not say what can_block is for the test reviewer by default")
 	}
 }

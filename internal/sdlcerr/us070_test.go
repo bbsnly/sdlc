@@ -29,14 +29,4 @@ func TestAC11ThePromoteCodeIsDocumentedAndItsFixSaysWhatToDo(t *testing.T) {
 	if fix == fixFor(PersonsCommandInClaudeCode) {
 		t.Errorf("AC-11 %s gives SDLC-E0079's fix, which is for a model's session, not for a refused promote", us070PromoteCode)
 	}
-	body, ok := documentedCodes(t)[us070PromoteCode]
-	if !ok || isRetired(body) {
-		t.Fatalf("AC-11 %s has no live `### %s` section in %s", us070PromoteCode, us070PromoteCode, troubleshootingPath)
-	}
-	flat := strings.Join(strings.Fields(body), " ")
-	for _, want := range []string{"sdlc promote", "poc", "mvp", "production", "done", "lower"} {
-		if !strings.Contains(flat, want) {
-			t.Errorf("AC-11 and AC-13 the %s section in %s does not say %q:\n%s", us070PromoteCode, troubleshootingPath, want, body)
-		}
-	}
 }

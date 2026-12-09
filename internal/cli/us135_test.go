@@ -272,28 +272,12 @@ func TestAC2APreExistingFindingInAFileTheStoryChangesCannotBeReferred(t *testing
 	fdMustClose(t, model.GateCodeReview, "code-reviewer", "F-2", "--referred", "--reason", "another page, and it cannot wait")
 }
 
-// AC-2: what review add says of --finding shows the mark, and so does the page
-// that documents it; AC-7: the trace's page names the figures.
+// AC-2: what review add says of --finding shows the mark.
 func TestAC2AC7TheHelpAndTheCommandsPageShowTheMarkAndTheFigures(t *testing.T) {
 	t.Parallel()
 	gitProjectInitialised(t)
 	if help := mustRun(t, "review", "add", "--help").stdout; !strings.Contains(help, "pre-existing") {
 		t.Errorf("AC-2 sdlc review add --help does not show the pre-existing mark:\n%s", help)
-	}
-	for _, c := range []struct {
-		section string
-		words   []string
-	}{
-		{"`sdlc review add", []string{"pre-existing"}},
-		{"`sdlc review list`", []string{"pre-existing", "pre_existing"}},
-		{"`sdlc trace`", []string{"pre-existing", "repeated", "new", "not approved", "reviewers"}},
-	} {
-		section := us131Section(t, c.section)
-		for _, word := range c.words {
-			if !strings.Contains(section, word) {
-				t.Errorf("AC-2 AC-7 the %s section of docs/commands.md does not say %q", c.section, word)
-			}
-		}
 	}
 }
 

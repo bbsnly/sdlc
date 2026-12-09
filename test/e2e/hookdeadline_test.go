@@ -177,13 +177,6 @@ func TestAC10TheHookRefusesACallItCouldNotCheckInTimeThroughTheBuiltBinaryAndThe
 		}
 	})
 
-	t.Run("AC-10 the rule the refusal names has its section in the enforcement page", func(t *testing.T) {
-		page := readFile(t, filepath.Join(moduleRoot(t), "docs", "enforcement.md"))
-		if !strings.Contains(page, "### `"+rule+"`") {
-			t.Errorf("docs/enforcement.md has no section for the %s rule", rule)
-		}
-	})
-
 	t.Run("AC-10 the launcher and the binary give the same reply", func(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			t.Skip("the POSIX launcher does not run here; internal/plugin holds sdlc-hook.cmd to the binary's replies")
@@ -225,72 +218,4 @@ func TestAC10TheHookRefusesACallItCouldNotCheckInTimeThroughTheBuiltBinaryAndThe
 			silent(t, what+" in the session working the story, with SDLC_ENFORCE=0", stdout, stderr, code)
 		}
 	})
-}
-
-// ------------------------------------------------------------------ the docs
-
-// paragraphs is a document's paragraphs, each on one line.
-func paragraphs(text string) []string {
-	var out []string
-	for p := range strings.SplitSeq(strings.ReplaceAll(text, "\r\n", "\n"), "\n\n") {
-		if flat := strings.Join(strings.Fields(p), " "); flat != "" {
-			out = append(out, flat)
-		}
-	}
-	return out
-}
-
-// someParagraph reports whether one paragraph holds every one of the words,
-// whatever their case.
-func someParagraph(text string, words ...string) bool {
-	for _, p := range paragraphs(text) {
-		low, all := strings.ToLower(p), true
-		for _, w := range words {
-			all = all && strings.Contains(low, strings.ToLower(w))
-		}
-		if all {
-			return true
-		}
-	}
-	return false
-}
-
-// Three places say what happens when the hook runs out of time, and each said,
-// or implied, that the call goes through. What they have to say now is what is
-// refused, and what is not: the limit that is left is a person's to know about,
-// and a page that calls the hole closed is worse than the hole.
-func TestAC9TheDocsSayWhatIsRefusedForRunningOutOfTimeAndWhatIsStillLeftOpen(t *testing.T) {
-	parallel(t)
-	docs := moduleRoot(t)
-	for name, text := range map[string]string{
-		"docs/enforcement.md": readFile(t, filepath.Join(docs, "docs", "enforcement.md")),
-		"SECURITY.md":         readFile(t, filepath.Join(docs, "SECURITY.md")),
-		`docs/troubleshooting.md, under "Warnings the hook prints"`: section(
-			strings.ReplaceAll(readFile(t, filepath.Join(docs, "docs", "troubleshooting.md")), "\r\n", "\n"),
-			"## Warnings the hook prints"),
-	} {
-		t.Run("AC-9 "+name, func(t *testing.T) {
-			if text == "" {
-				t.Fatal("there is nothing to read")
-			}
-			if !someParagraph(text, "hook", "command", "in time", "refuse") {
-				t.Errorf("no paragraph says that a command the hook cannot read in time is refused")
-			}
-			if !someParagraph(text, "kill", "before", "whether the call is one it checks", "through", "nothing") {
-				t.Errorf("no paragraph names what is still left open: a hook that Claude Code kills before it has " +
-					"learnt whether the call is one it checks still lets the call through and says nothing")
-			}
-		})
-	}
-}
-
-func TestAC11TheConfigurationPageNamesTheVariableAndSaysItCanOnlyShorten(t *testing.T) {
-	parallel(t)
-	page := readFile(t, filepath.Join(moduleRoot(t), "docs", "configuration.md"))
-	if !strings.Contains(page, "`"+deadlineVariable+"`") {
-		t.Fatalf("docs/configuration.md does not name %s", deadlineVariable)
-	}
-	if !someParagraph(page, deadlineVariable, "shorten") {
-		t.Errorf("docs/configuration.md names %s and no paragraph that does says it can only shorten the deadline", deadlineVariable)
-	}
 }

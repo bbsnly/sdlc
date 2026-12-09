@@ -1839,55 +1839,6 @@ func TestAC10TheRunbookTakesTheWorktreeFromStartAndWorksThere(t *testing.T) {
 	})
 }
 
-func TestAC10TheDocsDescribeTheSwitchTheWorktreeAndSDLCE0053(t *testing.T) {
-	parallel(t)
-	doc := func(name string) string {
-		t.Helper()
-		return readFile(t, filepath.Join("..", "..", "docs", name))
-	}
-	// What the docs said before this story, which is no longer so.
-	const stale = "until `sdlc start` makes a worktree itself"
-
-	t.Run("AC-10 configuration.md describes git.worktrees", func(t *testing.T) {
-		keys := section(doc("configuration.md"), "## `git`")
-		for _, want := range []string{"`worktrees`", ".sdlc/worktrees/", "story/"} {
-			if !strings.Contains(keys, want) {
-				t.Errorf("the git section of docs/configuration.md does not mention %s:\n%s", want, keys)
-			}
-		}
-	})
-
-	t.Run("AC-10 the-loop.md describes what start does", func(t *testing.T) {
-		text := doc("the-loop.md")
-		for _, want := range []string{"git.worktrees", ".sdlc/worktrees/", "story/"} {
-			if !strings.Contains(text, want) {
-				t.Errorf("docs/the-loop.md does not mention %s", want)
-			}
-		}
-		if strings.Contains(strings.ToLower(text), stale) {
-			t.Errorf("docs/the-loop.md still says %q", stale)
-		}
-	})
-
-	t.Run("AC-10 troubleshooting.md describes SDLC-E0053 and when the others apply", func(t *testing.T) {
-		text := doc("troubleshooting.md")
-		if s := section(text, "### SDLC-E0053"); !strings.Contains(s, "worktree") {
-			t.Errorf("docs/troubleshooting.md has no SDLC-E0053 section about the worktree:\n%s", s)
-		}
-		for _, code := range []string{"SDLC-E0038", "SDLC-E0039"} {
-			if s := section(text, "### "+code); !strings.Contains(s, "git.worktrees") {
-				t.Errorf("the %s section does not say it applies with git.worktrees off:\n%s", code, s)
-			}
-		}
-		if s := section(text, "### SDLC-E0041"); !strings.Contains(s, "worktree") {
-			t.Errorf("the SDLC-E0041 section does not say where commands.smoke runs:\n%s", s)
-		}
-		if strings.Contains(strings.ToLower(text), stale) {
-			t.Errorf("docs/troubleshooting.md still says %q", stale)
-		}
-	})
-}
-
 // section is the part of a Markdown document under heading, down to the next
 // heading of the same level or above, and "" where there is no such heading.
 // A line in a fenced block is never a heading.

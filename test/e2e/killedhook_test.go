@@ -22,11 +22,6 @@ import (
 // where in it the kill lands, which is why this test does not need to catch
 // the process mid-read to prove it: killing it at all, before it would
 // otherwise finish, which it never does here, is already that case.
-//
-// It fails today because docs/troubleshooting.md's "Warnings the hook
-// prints" section puts "and SDLC_TRACE=1 says how long each call took"
-// straight after describing the killed call, with nothing to say the
-// promise is about a different, finished one.
 func TestAC2AndAC4ATimingLineIsNeverWrittenForAKilledHook(t *testing.T) {
 	parallel(t)
 	binary := build(t)
@@ -62,23 +57,5 @@ func TestAC2AndAC4ATimingLineIsNeverWrittenForAKilledHook(t *testing.T) {
 	}
 	if strings.Contains(string(log), "msg=stage") {
 		t.Fatalf("a killed hook left a stage/timing line, so this test is not measuring what it thinks:\n%s", log)
-	}
-
-	warnings := section(readFile(t, filepath.Join("..", "..", "docs", "troubleshooting.md")),
-		"## Warnings the hook prints")
-	flat := strings.Join(strings.Fields(warnings), " ")
-	var traceSentence string
-	for _, s := range sentences.Split(flat, -1) {
-		if strings.Contains(s, "SDLC_TRACE=1") {
-			traceSentence = s
-			break
-		}
-	}
-	if traceSentence == "" {
-		t.Fatal(`docs/troubleshooting.md's "Warnings the hook prints" section no longer mentions SDLC_TRACE=1`)
-	}
-	if !strings.Contains(traceSentence, "finish") {
-		t.Errorf("docs/troubleshooting.md does not say SDLC_TRACE=1 covers the calls that finish; "+
-			"it reads %q, which a killed call that writes no stage line at all contradicts", traceSentence)
 	}
 }

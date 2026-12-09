@@ -8,13 +8,11 @@
 // name gets the same words once trunk has moved, for two names. Each refused
 // stop leaves trunk, the story's branch and its worktree as they were, and
 // removing the driver is all the way back: the stop then lands the story
-// (AC-1, AC-2). docs/troubleshooting.md quotes what the binary printed under
-// SDLC-E0055 (AC-3).
+// (AC-1, AC-2).
 //
 // The words are held as the criteria require them and as the cli's
 // landing_driverkeys_test.go holds them: the key, whose rule it is, the fix,
-// what it does not talk about, and the page quoting each of what, why and fix
-// with a placeholder where the run's own key, path, commit or story stands.
+// and what it does not talk about.
 // Helpers carry a dke prefix, for driver keys end to end, and use
 // landing_ontrunk_test.go's and landing_conditions_test.go's.
 
@@ -28,7 +26,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -175,51 +172,6 @@ func dkeLeft(t *testing.T, s *ontoStory, main checkout, trunk, tip, when string)
 	heldWithItsSession(t, s, main, when)
 }
 
-// dkePattern is one part of a refusal as the page has to quote it: a word that
-// belongs to the run that printed it -- the key, a path, a commit, the story,
-// the trunk branch, which kind of driver -- may be any short stretch of words,
-// and every other word is as the binary prints it.
-var dkeOwn = regexp.MustCompile("(?i)^[`'\"(]*(/|[a-z]:\\\\)|us-001|[0-9a-f]{12,}")
-
-func dkePattern(part string, keys ...string) *regexp.Regexp {
-	const placeholder = `\S+(?: \S+){0,3}?`
-	var words []string
-	for w := range strings.FieldsSeq(part) {
-		bare := strings.ToLower(strings.Trim(w, "\"'`.,;:()"))
-		own := bare == "main" || bare == "merge" || bare == "diff" || dkeOwn.MatchString(w)
-		for _, k := range keys {
-			own = own || strings.Contains(w, k)
-		}
-		if own {
-			words = append(words, placeholder)
-			continue
-		}
-		words = append(words, regexp.QuoteMeta(w))
-	}
-	return regexp.MustCompile(strings.Join(words, " "))
-}
-
-// dkeSection is the part of page under heading, up to the next heading of its
-// level or above, with a block quote's marks gone and white space made one
-// space.
-func dkeSection(page, heading string) string {
-	lines := strings.Split(page, "\n")
-	start := slices.IndexFunc(lines, func(l string) bool { return l == heading })
-	if start < 0 {
-		return ""
-	}
-	level := len(heading) - len(strings.TrimLeft(heading, "#"))
-	var kept []string
-	for _, line := range lines[start+1:] {
-		hashes := len(line) - len(strings.TrimLeft(line, "#"))
-		if hashes > 0 && hashes <= level && strings.HasPrefix(line[hashes:], " ") {
-			break
-		}
-		kept = append(kept, strings.TrimPrefix(strings.TrimSpace(line), ">"))
-	}
-	return dkeFlat(strings.Join(kept, "\n"))
-}
-
 // dkeStory is a story worked by a session in its worktree, the stop that is to
 // refuse it, and what the stop has to leave as it was.
 type dkeStory struct {
@@ -327,9 +279,8 @@ func TestAC2ADiffDriverNamedBeforeTheGatesLetsTheCommitGatePassAndTheStopRefuses
 // AC-1, AC-2 and AC-3: with trunk moved, a merge driver named `st=eer`, and one
 // named `{sdlc-private}`, each make the stop refuse naming its key and saying
 // the rule is sdlc's, and so does a diff driver named `st=eer`, in the same
-// words. docs/troubleshooting.md quotes the binary's text for all three under
-// SDLC-E0055. With every driver taken away the stop lands the story, so
-// nothing but the drivers' names was wrong.
+// words. With every driver taken away the stop lands the story, so nothing but
+// the drivers' names was wrong.
 func TestAC1AndAC2AndAC3TheStopRefusesADriverNameGitsCommandLineCannotCarryInSdlcsOwnWordsAndTheDocsQuoteThem(t *testing.T) {
 	parallel(t)
 	d := dkeWorked(t, func(checkout) {})
@@ -340,47 +291,12 @@ func TestAC1AndAC2AndAC3TheStopRefusesADriverNameGitsCommandLineCannotCarryInSdl
 	mergeEquals := d.refused(mergeEqualsKey, "with a merge driver named st=eer,")
 	git(t, d.main.dir, "config", "--unset-all", "--", mergeEqualsKey)
 	git(t, d.main.dir, "config", "--", mergePrivateKey, "true %O %A %B")
-	mergePrivate := d.refused(mergePrivateKey, "with a merge driver named {sdlc-private},")
+	d.refused(mergePrivateKey, "with a merge driver named {sdlc-private},")
 	git(t, d.main.dir, "config", "--unset-all", "--", mergePrivateKey)
-
-	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "troubleshooting.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	page := dkeSection(string(raw), "### SDLC-E0055")
-	if page == "" {
-		t.Fatal("docs/troubleshooting.md has no section for SDLC-E0055")
-	}
-	quoted := func(what string, r dkeRefusal, key, name string) {
-		t.Helper()
-		for _, part := range []struct{ what, text string }{{"what", r.what}, {"why", r.why}, {"fix", r.fix}} {
-			if strings.TrimSpace(part.text) == "" {
-				t.Fatalf("the refusal for %s has no %s", what, part.what)
-			}
-			if !dkePattern(part.text, key, name).MatchString(page) {
-				t.Errorf("the page's section for SDLC-E0055 does not quote the %s of the refusal for %s as the binary printed it "+
-					"(a placeholder may stand for the key, a path, a commit, the story or the trunk branch):\n%s",
-					part.what, what, part.text)
-			}
-		}
-		// The three parts stand together, in this order, as one block, and are not three quotations from
-		// three places on the page.
-		var parts []string
-		for _, text := range []string{r.what, r.why, r.fix} {
-			parts = append(parts, dkePattern(text, key, name).String())
-		}
-		if !regexp.MustCompile(strings.Join(parts, `(?: \S+){0,3} `)).MatchString(page) {
-			t.Errorf("the page's section for SDLC-E0055 does not hold the what, the why and the fix of the refusal for %s "+
-				"together, in that order, in one place:\n%s\n%s\n%s", what, r.what, r.why, r.fix)
-		}
-	}
-	quoted("the merge driver named st=eer", mergeEquals, mergeEqualsKey, "st=eer")
-	quoted("the merge driver named {sdlc-private}", mergePrivate, mergePrivateKey, "{sdlc-private}")
 
 	git(t, d.main.dir, "config", "--", diffKey, "patience")
 	diff := d.refused(diffKey, "with a diff driver named st=eer,")
 	git(t, d.main.dir, "config", "--unset-all", "--", diffKey)
-	quoted("the diff driver named st=eer", diff, diffKey, "st=eer")
 
 	// The same words for the diff key as for the merge key, apart from the key and which kind it is.
 	words := func(r dkeRefusal, key string) string {

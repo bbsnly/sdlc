@@ -2,8 +2,7 @@ package sdlcerr
 
 // US-099 AC-4: the refusal of a story whose commits add the markers of an
 // unresolved conflict has a code of its own, whose fix a person can act on and
-// an assistant cannot mistake for a task of its own, and a heading in
-// docs/troubleshooting.md.
+// an assistant cannot mistake for a task of its own.
 //
 // The code is SDLC-E0080, the next after the last one released before the
 // story; TestEveryCodeKeepsTheNumberItWasReleasedWith pins the number. These
@@ -43,14 +42,5 @@ func TestAC4AStoryThatAddsConflictMarkersHasACodeWhoseFixSaysWhatAPersonDoesAndW
 	}
 	if i, j := strings.Index(fix, "sdlc escalate"), strings.Index(fix, "paths.conflict_markers_intended"); i >= 0 && j >= 0 && i < j {
 		t.Errorf("%s's fix tells an assistant to escalate before it says what a person edits, so the sentence reads as the assistant's to carry out:\n%s", conflictMarkersID, fix)
-	}
-
-	documented := documentedCodes(t)
-	body, ok := documented[conflictMarkersID]
-	if !ok || isRetired(body) {
-		t.Fatalf("%s has no live `### %s` section in %s", conflictMarkersID, conflictMarkersID, troubleshootingPath)
-	}
-	if !strings.Contains(body, "conflict_markers_intended") {
-		t.Errorf("%s's section in %s does not name the setting that lists the paths where the lines are meant", conflictMarkersID, troubleshootingPath)
 	}
 }

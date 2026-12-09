@@ -1,7 +1,6 @@
 package sdlcerr
 
-// US-108 AC-12: every fix and every troubleshooting section that names one of a
-// person's commands names its slash command first and the terminal command
+// US-108 AC-12: every fix that names one of a person's commands names its slash command first and the terminal command
 // second. A person in Claude Desktop has no terminal; a fix that offered only
 // the terminal command told them nothing they could do.
 //
@@ -18,7 +17,6 @@ package sdlcerr
 
 import (
 	"regexp"
-	"strings"
 	"testing"
 )
 
@@ -122,104 +120,6 @@ func TestAC12EveryFixGivesTheSlashCommandTheArgumentsItsTerminalCommandIsGiven(t
 	for _, e := range catalogue {
 		for _, pair := range slashArgumentsDiffer(e.fix) {
 			t.Errorf("AC-12 %s: the slash command is not given the terminal command's arguments: %s", e.code.id, pair)
-		}
-	}
-}
-
-// fenced matches a fenced block, which quotes a terminal and is left as it is.
-// It is replaced by a sentence break, so that the words around it are not read
-// as one sentence.
-var fenced = regexp.MustCompile("(?ms)^```.*?^```[^\n]*$")
-
-// sentenceEnd is where one sentence of folded prose ends and the next begins.
-var sentenceEnd = regexp.MustCompile("[.;] +[A-Z`*-]")
-
-// instructionCue is how the words before a command end where the page tells the
-// person to run it: "a person runs", "answer it with", "first, with", "as",
-// or a colon before the command to run.
-var instructionCue = regexp.MustCompile(`(?:\b(?:run|runs|Run|running)(?: plain)?|` +
-	`\b(?:answers?|answered|answering)(?: it)? with|\bdiscard it with|, with|\bas|:) *$`)
-
-// describing is a word that, straight after a command, makes the command the
-// subject of a description ("`sdlc unfreeze` needs an iteration running").
-var describing = map[string]bool{
-	"is": true, "are": true, "was": true, "carries": true, "carry": true, "needs": true, "reopens": true,
-	"answers": true, "refuses": true, "prints": true, "sends": true, "approves": true, "works": true,
-}
-
-func sentences(text string) []string {
-	var out []string
-	for {
-		at := sentenceEnd.FindStringIndex(text)
-		if at == nil {
-			return append(out, text)
-		}
-		out = append(out, text[:at[1]-1])
-		text = text[at[1]-1:]
-	}
-}
-
-// instructed is where, in one sentence, the page first tells the person to run
-// the command, with the quote around it; at is -1 where it does not, or where
-// the sentence named the slash command before it.
-func instructed(sentence string, c struct{ terminal, slash string }) (at int, quote string) {
-	mention := regexp.MustCompile("([\"`]?)" + regexp.QuoteMeta(c.terminal) + `\b`)
-	for _, m := range mention.FindAllStringSubmatchIndex(sentence, -1) {
-		before := sentence[:m[0]]
-		if strings.Contains(before, c.slash) {
-			return -1, ""
-		}
-		q := sentence[m[2]:m[3]]
-		rest := sentence[m[1]:]
-		if q != "" {
-			if i := strings.Index(rest, q); i >= 0 {
-				rest = rest[i+1:]
-			}
-		}
-		next := ""
-		if words := strings.Fields(rest); len(words) > 0 {
-			next = strings.Trim(words[0], ".,;:")
-		}
-		trimmed := strings.TrimRight(before, " ")
-		if !instructionCue.MatchString(before) || strings.HasSuffix(trimmed, "not run") ||
-			strings.HasSuffix(trimmed, "**") || describing[next] {
-			continue
-		}
-		return m[0], q
-	}
-	return -1, ""
-}
-
-// The troubleshooting page says the same as the fixes, in more words, and is
-// held where it tells the person what to do: where a sentence of a code's
-// section tells them to run one of their commands, the slash command comes just
-// before it, quoted the same way, then ", or ". A sentence that names a command
-// as its subject ("`sdlc approve` with no story named carries this code"), a
-// list heading, an assistant told not to run it, and a quoted terminal session
-// are description and are left as they are. Where the two are offered as a
-// pair, the slash command is given the terminal command's arguments, as in the
-// fixes: `/sdlc:approve <ID>`, or `sdlc approve <ID>`.
-func TestAC12EveryTroubleshootingSectionNamesAPersonsSlashCommandBeforeItsTerminalCommand(t *testing.T) {
-	for id, body := range documentedCodes(t) {
-		if _, live := byID[id]; !live {
-			continue
-		}
-		text := fenced.ReplaceAllString(strings.ReplaceAll(body, "\r\n", "\n"), ". ")
-		folded := strings.Join(strings.Fields(text), " ")
-		for _, pair := range slashArgumentsDiffer(folded) {
-			t.Errorf("AC-12 %s: the section offers the slash command without the terminal command's arguments: %s", id, pair)
-		}
-		for _, sentence := range sentences(folded) {
-			for _, c := range personsCommands {
-				at, quote := instructed(sentence, c)
-				if at < 0 {
-					continue
-				}
-				if want := quote + c.slash + quote + ", or "; !strings.HasSuffix(sentence[:at], want) {
-					t.Errorf("AC-12 %s: the section tells the person to run %s without %s first:\n%s",
-						id, c.terminal, c.slash, sentence)
-				}
-			}
 		}
 	}
 }

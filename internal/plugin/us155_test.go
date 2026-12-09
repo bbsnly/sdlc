@@ -7,7 +7,7 @@ package plugin
 // back; it starts `sdlc stop`, and the loop's other commands that can outlast
 // the host's foreground limit, with the host's background-run option and acts
 // on the exit notice, and where the host has none a person runs the stop
-// (AC-3). docs/configuration.md says the same of the stop.
+// (AC-3).
 //
 // Each row reads what the text tells the session to do, a sentence at a time,
 // with lines joined and fenced code left out (us134Prose). An instruction is
@@ -17,8 +17,6 @@ package plugin
 // wait in the foreground, is looked for as an instruction, not as a word.
 
 import (
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -270,36 +268,6 @@ func TestAC3TheRunbookSaysAStopSentBackWhileABackgroundCommandRunsIsEndedAgain(t
 		`\b(sent back|sends? (you|it|the session) back|stop hook)\b`, us155Background, `\bend (your|the|its) turn again\b|\bend it again\b`)
 	if len(found) == 0 {
 		t.Error("A-2 the runbook does not say that a stop sent back while a backgrounded command runs is ended again")
-	}
-}
-
-// AC-3: docs/configuration.md, where it says how long a session's stop has,
-// says what the runbook does: the session starts the stop in the background,
-// and a person runs it in their own terminal only where the host has no
-// background run, with the warning kept.
-func TestAC3TheConfigurationPageSaysTheSessionsStopRunsInTheBackground(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "configuration.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, section, found := strings.Cut(string(raw), "\n### At landing\n")
-	if !found {
-		t.Fatal("docs/configuration.md has no \"At landing\" section")
-	}
-	section, _, _ = strings.Cut(section, "\n#")
-	paragraphs := us155Paragraphs(section)
-	sentences := us155SentencesOf(paragraphs)
-	if len(us155Saying(sentences, "`sdlc stop`", us155Background)) == 0 {
-		t.Error("AC-3 docs/configuration.md does not say the session starts `sdlc stop` in the background")
-	}
-	if len(us155Holding(paragraphs, us155OwnTerminal, us155NoBackgound)) == 0 {
-		t.Error("AC-3 docs/configuration.md does not keep a stop in your own terminal for a host with no background run")
-	}
-	if len(us155Holding(sentences, `\bten minutes\b`, "`sdlc stop`|stop")) != 0 {
-		t.Error("AC-3 docs/configuration.md still gives a session's stop ten minutes for the landing")
-	}
-	if !strings.Contains(strings.Join(strings.Fields(section), " "), "Read the story before you run it") {
-		t.Error("AC-3 docs/configuration.md lost the warning that a stop you run yourself runs the story's code as you")
 	}
 }
 

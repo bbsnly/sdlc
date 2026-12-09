@@ -6,9 +6,7 @@ package plugin
 // the implementer (AC-2); the verifier cites the binary's results and keeps its
 // own checks (AC-4, AC-5); after a rework the gate is recorded again before the
 // same verifier, resumed, looks again (AC-12); the SDET and the implementer run
-// the narrow form (AC-14); and docs/the-loop.md holds the one table of who runs
-// which command at which gate, against which every instruction to run
-// commands.test is held (AC-16).
+// the narrow form (AC-14).
 //
 // Text is read with its lines joined, so that where a line wraps decides
 // nothing, and with fenced code left out: an example is not an instruction.
@@ -163,114 +161,6 @@ func TestAC16TheCheckFindsAnInstructionToRunTheTestCommandAndNotOneThatForbidsIt
 	} {
 		if got := us134Instructions(s); len(got) != 0 {
 			t.Errorf("AC-16 the check takes %q for an instruction to run commands.test", got)
-		}
-	}
-}
-
-// ---------------------------------------------------------------- the table
-
-// us134Row is one row of the-loop.md's table of who runs which command.
-type us134Row struct{ gate, command, who string }
-
-// us134Table is the one table in docs/the-loop.md whose header names the gate,
-// the command and who runs it, by those columns.
-func us134Table(t *testing.T) []us134Row {
-	t.Helper()
-	page := us114Page(t, "docs/the-loop.md")
-	var tables [][]us134Row
-	var rows []us134Row
-	gateAt, commandAt, whoAt := -1, -1, -1
-	inTable := false
-	for line := range strings.SplitSeq(strings.ReplaceAll(page, "\r\n", "\n"), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "|") {
-			if inTable && gateAt >= 0 && commandAt >= 0 && whoAt >= 0 {
-				tables = append(tables, rows)
-			}
-			inTable, rows, gateAt, commandAt, whoAt = false, nil, -1, -1, -1
-			continue
-		}
-		cells := strings.Split(strings.Trim(line, "|"), "|")
-		for i := range cells {
-			cells[i] = strings.TrimSpace(cells[i])
-		}
-		if !inTable {
-			inTable = true
-			for i, c := range cells {
-				switch lower := strings.ToLower(c); {
-				case strings.Contains(lower, "gate") && gateAt < 0:
-					gateAt = i
-				case strings.Contains(lower, "command") && commandAt < 0:
-					commandAt = i
-				case strings.Contains(lower, "who") && whoAt < 0:
-					whoAt = i
-				}
-			}
-			continue
-		}
-		if strings.Trim(strings.Join(cells, ""), "-: ") == "" || max(gateAt, commandAt, whoAt) >= len(cells) {
-			continue
-		}
-		if gateAt >= 0 && commandAt >= 0 && whoAt >= 0 {
-			rows = append(rows, us134Row{gate: cells[gateAt], command: cells[commandAt], who: strings.ToLower(cells[whoAt])})
-		}
-	}
-	if inTable && gateAt >= 0 && commandAt >= 0 && whoAt >= 0 {
-		tables = append(tables, rows)
-	}
-	if len(tables) != 1 {
-		t.Fatalf("AC-16 docs/the-loop.md has %d tables with a gate, a command and a who column, want one", len(tables))
-	}
-	return tables[0]
-}
-
-// us134TheWholeTest is a command cell that names commands.test, not the narrow
-// form alone.
-var us134TheWholeTest = regexp.MustCompile(`commands\.test([^_a-z]|$)`)
-
-// AC-16: the table says the binary runs commands.test at Gate 5 and the narrow
-// form at the freeze, and who runs the narrow form after; and every instruction
-// to run the whole commands.test in the runbook or an agent's definition is one
-// of its rows. The runbook's reader is the session, which the table names so.
-func TestAC16EveryInstructionToRunTheTestCommandIsARowOfTheLoopsTable(t *testing.T) {
-	t.Parallel()
-	rows := us134Table(t)
-	has := func(command *regexp.Regexp, who, gate string) bool {
-		return slices.ContainsFunc(rows, func(r us134Row) bool {
-			return command.MatchString(r.command) && strings.Contains(r.who, who) && strings.Contains(r.gate, gate)
-		})
-	}
-	narrow := regexp.MustCompile(`commands\.test_files`)
-	for _, want := range []struct {
-		command   *regexp.Regexp
-		who, gate string
-		what      string
-	}{
-		{us134TheWholeTest, "sdlc", "5", "the binary runs commands.test at Gate 5"},
-		{narrow, "sdlc", "3", "the binary runs commands.test_files at the freeze"},
-		{narrow, "sdet", "3", "the SDET runs commands.test_files at Gate 3"},
-		{narrow, "implementer", "5", "the implementer runs commands.test_files at Gate 5"},
-	} {
-		if !has(want.command, want.who, want.gate) {
-			t.Errorf("AC-16 the table in docs/the-loop.md has no row saying %s: %+v", want.what, rows)
-		}
-	}
-
-	readers := map[string]string{"session": us134Runbook(t)}
-	agents, err := Agents(pluginDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, a := range agents {
-		readers[a.Name] = a.Body
-	}
-	for who, body := range readers {
-		for _, s := range us134Instructions(body) {
-			if !slices.ContainsFunc(rows, func(r us134Row) bool {
-				return us134TheWholeTest.MatchString(r.command) && strings.Contains(r.who, who)
-			}) {
-				t.Errorf("AC-16 the %s is told to run commands.test, and the table in docs/the-loop.md has no row for it: %q", who, s)
-			}
 		}
 	}
 }

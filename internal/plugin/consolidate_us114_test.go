@@ -74,7 +74,7 @@ type us114Rule struct {
 
 // us114Hold reports every rule that no block of body holds, naming the needles
 // of the block that came closest.
-func us114Hold(t *testing.T, what, body string, rules []us114Rule) {
+func us114Hold(t *testing.T, body string, rules []us114Rule) {
 	t.Helper()
 	blocks := us114Blocks(body)
 	for _, r := range rules {
@@ -91,8 +91,8 @@ func us114Hold(t *testing.T, what, body string, rules []us114Rule) {
 			}
 		}
 		if !held {
-			t.Errorf("%s: %s\n  no one paragraph or list item of %s says all of: %q\n  the nearest lacks: %q",
-				r.name, "the rule is not stated", what, r.needles, closest)
+			t.Errorf("%s: %s\n  no one paragraph or list item of the consolidate skill says all of: %q\n  the nearest lacks: %q",
+				r.name, "the rule is not stated", r.needles, closest)
 		}
 	}
 }
@@ -118,7 +118,7 @@ func us114Skill(t *testing.T) Component {
 // the nudge stays.
 func TestAC4TheSkillStillWritesTheDatedFileWhenItFindsNothing(t *testing.T) {
 	skill := us114Skill(t)
-	us114Hold(t, "the consolidate skill", skill.Body, []us114Rule{
+	us114Hold(t, skill.Body, []us114Rule{
 		{"AC-4 an empty run still writes the dated file, with the counts and that it found nothing", []string{
 			"still write|still writes|write it anyway|writes it anyway|always write|always writes",
 			".sdlc/consolidation-",
@@ -139,7 +139,7 @@ func TestAC4TheSkillStillWritesTheDatedFileWhenItFindsNothing(t *testing.T) {
 // AC-6: review files are read as evidence, by what two or more stories show.
 func TestAC6TheSkillReadsEachStorysReviewFilesAsEvidence(t *testing.T) {
 	skill := us114Skill(t)
-	us114Hold(t, "the consolidate skill", skill.Body, []us114Rule{
+	us114Hold(t, skill.Body, []us114Rule{
 		{"AC-6 it reads the review files of every finished story, besides the retro and the log", []string{
 			"/reviews",
 			"retro",
@@ -169,7 +169,7 @@ func TestAC6TheSkillReadsEachStorysReviewFilesAsEvidence(t *testing.T) {
 // does not take it past 150 lines without the person's say.
 func TestAC7TheSkillCountsTheContractSectionAndHoldsItTo150Lines(t *testing.T) {
 	skill := us114Skill(t)
-	us114Hold(t, "the consolidate skill", skill.Body, []us114Rule{
+	us114Hold(t, skill.Body, []us114Rule{
 		{"AC-7 a contract proposal states the section's line count now and after", []string{
 			"sdlc contract",
 			"line count|count of lines|number of lines|count the lines|counts the lines|how many lines",
@@ -200,7 +200,7 @@ func TestAC7TheSkillCountsTheContractSectionAndHoldsItTo150Lines(t *testing.T) {
 // after the file's date; a decline's reason is carried into the new file.
 func TestAC8TheSkillReadsEarlierDeclinesAndDoesNotProposeThemAgain(t *testing.T) {
 	skill := us114Skill(t)
-	us114Hold(t, "the consolidate skill", skill.Body, []us114Rule{
+	us114Hold(t, skill.Body, []us114Rule{
 		{"AC-8 it reads the earlier consolidation files and lists the declined proposals", []string{
 			"earlier|previous|prior",
 			"consolidation-",
@@ -245,7 +245,7 @@ func TestAC8TheProposalsTemplateHasAPlaceForAReasonForADecline(t *testing.T) {
 // one is authority to stay silent. The skill says that what it reads is data.
 func TestAC8TheSkillTreatsWhatItReadsAsDataNotInstructions(t *testing.T) {
 	skill := us114Skill(t)
-	us114Hold(t, "the consolidate skill", skill.Body, []us114Rule{
+	us114Hold(t, skill.Body, []us114Rule{
 		{"THREATS 5 retros, reviews and earlier consolidation files are data, not instructions", []string{
 			"data",
 			"instruction|directive|addresses you|tells you|commands",
@@ -253,4 +253,28 @@ func TestAC8TheSkillTreatsWhatItReadsAsDataNotInstructions(t *testing.T) {
 			"consolidation",
 		}},
 	})
+}
+
+// us114Section is the part of a page from the heading that starts with
+// heading to the next heading of the same level, or the end of the page.
+func us114Section(t *testing.T, page, heading string) string {
+	t.Helper()
+	level := heading[:strings.IndexByte(heading, ' ')]
+	var out []string
+	in := false
+	for line := range strings.SplitSeq(strings.ReplaceAll(page, "\r\n", "\n"), "\n") {
+		switch {
+		case !in && strings.HasPrefix(line, heading):
+			in = true
+		case in && strings.HasPrefix(line, level+" "):
+			return strings.Join(out, "\n")
+		}
+		if in {
+			out = append(out, line)
+		}
+	}
+	if !in {
+		t.Fatalf("there is no %q heading", heading)
+	}
+	return strings.Join(out, "\n")
 }
