@@ -15,13 +15,13 @@ package gitx
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/bbsnly/sdlc/internal/sdlcerr"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // fgHash is a well-formed full commit hash for the calls that take one. Git is
@@ -43,7 +43,7 @@ func fgFakeGit(t *testing.T, script string) {
 		t.Skip("a shell script on PATH is not a command here")
 	}
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+	if err := testenv.WriteExecutable(filepath.Join(dir, "git"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)

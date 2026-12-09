@@ -30,6 +30,7 @@ import (
 	"github.com/bbsnly/sdlc/internal/gitx"
 	"github.com/bbsnly/sdlc/internal/model"
 	"github.com/bbsnly/sdlc/internal/sdlcerr"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 const (
@@ -76,7 +77,7 @@ func suBacklogWith(t *testing.T, main, path string, done ...string) {
 func suHook(t *testing.T, main, name, body string) {
 	t.Helper()
 	hooks := t.TempDir()
-	if err := os.WriteFile(filepath.Join(hooks, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+	if err := testenv.WriteExecutable(filepath.Join(hooks, name), []byte("#!/bin/sh\n"+body+"\n")); err != nil {
 		t.Fatal(err)
 	}
 	swGit(t, main, "config", "core.hooksPath", filepath.ToSlash(hooks))
@@ -571,8 +572,7 @@ func suFakeGit(t *testing.T, version string) {
 		t.Skip("a shell script on PATH is not a command here")
 	}
 	dir := t.TempDir()
-	writeFile(t, dir, "git", "#!/bin/sh\necho 'git version "+version+"'\n")
-	if err := os.Chmod(filepath.Join(dir, "git"), 0o755); err != nil {
+	if err := testenv.WriteExecutable(filepath.Join(dir, "git"), []byte("#!/bin/sh\necho 'git version "+version+"'\n")); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)

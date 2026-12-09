@@ -38,6 +38,7 @@ import (
 	"testing"
 
 	"github.com/bbsnly/sdlc/internal/model"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // dkKind is one of the two kinds of driver the stop holds to the rule: the key
@@ -588,7 +589,7 @@ func TestAC1AndAC2TheRefusalComesBeforeGitRebasesAndBeforeAnythingIsMeasured(t *
 		d.mark = filepath.Join(bin, "ran")
 		script := filepath.Join(bin, "driver")
 		body := "#!/bin/sh\necho ran > " + suSh(d.mark) + "\nprintf 'package billing\\n' > \"$2\"\nexit 0\n"
-		if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+		if err := testenv.WriteExecutable(script, []byte(body)); err != nil {
 			t.Fatal(err)
 		}
 		key = kind.key(name)

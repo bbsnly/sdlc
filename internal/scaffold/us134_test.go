@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/bbsnly/sdlc/internal/shellpolicy"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // us134Shells is bash and zsh where each is installed, a subtest each.
@@ -69,7 +70,7 @@ func us134Bin(t *testing.T, programs ...string) (bin, log string) {
 	t.Helper()
 	bin = t.TempDir()
 	for _, p := range programs {
-		if err := os.WriteFile(filepath.Join(bin, p), []byte(us134StandIn), 0o755); err != nil {
+		if err := testenv.WriteExecutable(filepath.Join(bin, p), []byte(us134StandIn)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -354,7 +355,7 @@ func TestAC10PythonsTestAndCoverageCommandsShareOneRunThroughTheRunDirectory(t *
 	}
 	bin := t.TempDir()
 	for name, body := range map[string]string{"pytest": us134Pytest, "coverage": us134Coverage, "python": us134Coverage, "python3": us134Coverage} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
+		if err := testenv.WriteExecutable(filepath.Join(bin, name), []byte(body)); err != nil {
 			t.Fatal(err)
 		}
 	}

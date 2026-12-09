@@ -22,6 +22,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // shipped is what .goreleaser.yml publishes: linux and windows on amd64 and
@@ -200,7 +202,7 @@ case "$1" in
 esac
 `, system, machine)
 	path := filepath.Join(dir, "uname")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	if err := testenv.WriteExecutable(path, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	sysctlShim(t, dir, "0")
@@ -219,7 +221,7 @@ case "$*" in
   *) echo "sysctl shim: unexpected argument $*" >&2; exit 1 ;;
 esac
 `, answer)
-	if err := os.WriteFile(filepath.Join(dir, "sysctl"), []byte(script), 0o755); err != nil {
+	if err := testenv.WriteExecutable(filepath.Join(dir, "sysctl"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 }

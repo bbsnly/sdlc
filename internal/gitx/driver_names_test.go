@@ -23,6 +23,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // dnLoggingGit puts a git first on PATH that appends each call's arguments, one
@@ -40,7 +42,7 @@ func dnLoggingGit(t *testing.T) string {
 	dir := lgTempDir(t)
 	log := filepath.Join(dir, "calls")
 	script := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '" + filepath.ToSlash(log) + "'\nexec '" + filepath.ToSlash(gitPath) + "' \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+	if err := testenv.WriteExecutable(filepath.Join(dir, "git"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(log, nil, 0o600); err != nil {

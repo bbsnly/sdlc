@@ -24,6 +24,7 @@ import (
 	"testing"
 
 	"github.com/bbsnly/sdlc/internal/sdlcerr"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // wuHook makes body the repository's post-checkout hook, which git runs in the
@@ -31,7 +32,7 @@ import (
 func wuHook(t *testing.T, root, body string) {
 	t.Helper()
 	hooks := t.TempDir()
-	if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+	if err := testenv.WriteExecutable(filepath.Join(hooks, "post-checkout"), []byte("#!/bin/sh\n"+body+"\n")); err != nil {
 		t.Fatal(err)
 	}
 	run(t, root, "config", "core.hooksPath", filepath.ToSlash(hooks))
@@ -95,7 +96,7 @@ func wuFakeGit(t *testing.T, out string) {
 	}
 	dir := t.TempDir()
 	script := "#!/bin/sh\nprintf '%s\\n' " + strconv.Quote(out) + "\n"
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+	if err := testenv.WriteExecutable(filepath.Join(dir, "git"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)

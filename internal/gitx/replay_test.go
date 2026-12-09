@@ -35,6 +35,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // rpRepo is lgRepo with two more files, one whose name has a space and one
@@ -140,7 +142,7 @@ func rpScript(t *testing.T, dir, marks, name, body string) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
 	text := "#!/bin/sh\necho ran > '" + filepath.ToSlash(filepath.Join(marks, name)) + "'\n" + body + "\n"
-	if err := os.WriteFile(path, []byte(text), 0o755); err != nil {
+	if err := testenv.WriteExecutable(path, []byte(text)); err != nil {
 		t.Fatal(err)
 	}
 	return filepath.ToSlash(path)

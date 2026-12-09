@@ -41,6 +41,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // luSet is whether a result says yes: true, a name that is not empty, a list
@@ -273,12 +275,12 @@ func TestSealedCallsTakeNoConfigurationOrProgramFromTheEnvironment(t *testing.T)
 	hooks, marks := lgTempDir(t), lgTempDir(t)
 	for _, name := range []string{"post-checkout", "post-index-change", "reference-transaction"} {
 		body := "#!/bin/sh\necho ran > '" + filepath.ToSlash(filepath.Join(marks, name)) + "'\n"
-		if err := os.WriteFile(filepath.Join(hooks, name), []byte(body), 0o755); err != nil {
+		if err := testenv.WriteExecutable(filepath.Join(hooks, name), []byte(body)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	differ := filepath.Join(hooks, "differ")
-	if err := os.WriteFile(differ, []byte("#!/bin/sh\necho ran > '"+filepath.ToSlash(filepath.Join(marks, "differ"))+"'\n"), 0o755); err != nil {
+	if err := testenv.WriteExecutable(differ, []byte("#!/bin/sh\necho ran > '"+filepath.ToSlash(filepath.Join(marks, "differ"))+"'\n")); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_COUNT", "2")

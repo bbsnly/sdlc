@@ -28,6 +28,7 @@ import (
 	"github.com/bbsnly/sdlc/internal/model"
 	"github.com/bbsnly/sdlc/internal/shellx"
 	"github.com/bbsnly/sdlc/internal/store"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 const (
@@ -1987,8 +1988,7 @@ func TestAC2Decision11AOneWordCommandIsLeftAloneInWhatTheCheckPrinted(t *testing
 			t.Skip("the check is a script run by its mode, which Windows does not have")
 		}
 		root := frozenStory(t)
-		writeFile(t, root, "fclint", "#!/bin/sh\necho 'lint/./fclint.go is not formatted'\nexit 1\n")
-		if err := os.Chmod(filepath.Join(root, "fclint"), 0o755); err != nil {
+		if err := testenv.WriteExecutable(filepath.Join(root, "fclint"), []byte("#!/bin/sh\necho 'lint/./fclint.go is not formatted'\nexit 1\n")); err != nil {
 			t.Fatal(err)
 		}
 		fcSet(t, root, "./fclint")

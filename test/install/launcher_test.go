@@ -43,6 +43,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // versionedOnce is a build of sdlc that says it is the plugin's version, as a
@@ -198,7 +200,9 @@ func pinsFor(ver, sum string) string {
 func installedPlugin(t *testing.T, home, pins string) string {
 	t.Helper()
 	root := filepath.Join(home, ".claude", "plugins", "cache", "sdlc", "sdlc", version)
-	if err := os.CopyFS(root, os.DirFS(filepath.Join(repoRoot(t), "plugin"))); err != nil {
+	// The launchers in the copy are run.
+	source := os.DirFS(filepath.Join(repoRoot(t), "plugin"))
+	if err := testenv.WithoutForks(func() error { return os.CopyFS(root, source) }); err != nil {
 		t.Fatal(err)
 	}
 	// A binary built into the checkout is not one the plugin browser installs.

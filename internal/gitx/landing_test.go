@@ -43,6 +43,7 @@ import (
 	"testing"
 
 	"github.com/bbsnly/sdlc/internal/sdlcerr"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // lgLines is a Go file of thirty numbered lines, far enough apart that a change
@@ -419,7 +420,7 @@ func TestT6FastForwardRunsNoHookOfTheRepository(t *testing.T) {
 	hooks, marks := lgTempDir(t), lgTempDir(t)
 	for _, name := range []string{"post-merge", "post-checkout", "post-rewrite", "reference-transaction", "pre-push"} {
 		body := "#!/bin/sh\necho ran > '" + filepath.ToSlash(filepath.Join(marks, name)) + "'\n"
-		if err := os.WriteFile(filepath.Join(hooks, name), []byte(body), 0o755); err != nil {
+		if err := testenv.WriteExecutable(filepath.Join(hooks, name), []byte(body)); err != nil {
 			t.Fatal(err)
 		}
 	}

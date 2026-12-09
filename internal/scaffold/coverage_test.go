@@ -24,6 +24,7 @@ import (
 
 	"github.com/bbsnly/sdlc/internal/config"
 	"github.com/bbsnly/sdlc/internal/shellpolicy"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // coverageStacks is every stack init detects, with a file that makes it
@@ -425,7 +426,7 @@ func TestAC2AndAC4ThePythonCoverageCommandKeepsItsDataFileOutOfTheProject(t *tes
 	root, command := pythonProject(t, nil)
 	bin := t.TempDir()
 	for name, body := range map[string]string{"pytest": fakePytest, "coverage": fakeCoverage, "python": fakeCoverage, "python3": fakeCoverage} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
+		if err := testenv.WriteExecutable(filepath.Join(bin, name), []byte(body)); err != nil {
 			t.Fatal(err)
 		}
 	}

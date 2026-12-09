@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // inGit runs git in the project gitProject made.
@@ -346,8 +348,7 @@ func TestAC2AnIsolatedPathHoldsAGitThatRunsWhereGitIsALauncher(t *testing.T) {
 	// Only the shell's own expansion: the PATH it runs with may hold nothing.
 	launcher := "#!/bin/sh\nexec \"${0%/*}/../mingw64/bin/git\" \"$@\"\n"
 	for _, dir := range []string{"cmd", "bin"} {
-		writeFile(t, install, dir+"/git", launcher)
-		if err := os.Chmod(filepath.Join(install, dir, "git"), 0o755); err != nil {
+		if err := testenv.WriteExecutable(filepath.Join(install, dir, "git"), []byte(launcher)); err != nil {
 			t.Fatal(err)
 		}
 	}

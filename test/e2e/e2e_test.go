@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // claudeSession is the Claude Code session the tests start and work their
@@ -71,7 +73,7 @@ func builtOnce(t *testing.T, name, pkg, failure string) string {
 		t.Fatal(prog.err)
 	}
 	if _, err := os.Stat(out); err != nil {
-		if err := os.WriteFile(out, prog.bytes, 0o755); err != nil {
+		if err := testenv.WriteExecutable(out, prog.bytes); err != nil {
 			t.Fatal(err)
 		}
 	}

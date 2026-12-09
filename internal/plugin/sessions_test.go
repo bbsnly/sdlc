@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bbsnly/sdlc/internal/model"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // me is the Claude Code session the calls in these tests come from.
@@ -577,7 +578,7 @@ func copyFile(t *testing.T, from, to string) {
 	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(to, raw, 0o755); err != nil {
+	if err := testenv.WriteExecutable(to, raw); err != nil {
 		t.Fatal(err)
 	}
 }

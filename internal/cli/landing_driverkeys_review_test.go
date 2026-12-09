@@ -29,6 +29,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // drLocale is a locale a test runs in. value is empty where the machine has none
@@ -116,7 +118,7 @@ func drMergeDriver(t *testing.T, main, name string) string {
 	bin := wtTempDir(t)
 	mark, script := filepath.Join(bin, "ran"), filepath.Join(bin, "driver")
 	body := "#!/bin/sh\necho ran > " + suSh(mark) + "\nprintf 'package billing\\n' > \"$2\"\nexit 0\n"
-	if err := os.WriteFile(script, []byte(body), 0o755); err != nil {
+	if err := testenv.WriteExecutable(script, []byte(body)); err != nil {
 		t.Fatal(err)
 	}
 	drAppendConfig(t, main, "[merge \""+name+"\"]\n\tdriver = "+suSh(script)+" %O %A %B\n")

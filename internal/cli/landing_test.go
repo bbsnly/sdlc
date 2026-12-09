@@ -39,6 +39,7 @@ import (
 	"github.com/bbsnly/sdlc/internal/config"
 	"github.com/bbsnly/sdlc/internal/model"
 	"github.com/bbsnly/sdlc/internal/store"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 const (
@@ -1368,7 +1369,7 @@ func TestT6NoHookOfTheRepositoryRunsWhenAStoryLands(t *testing.T) {
 	hooks, marks := wtTempDir(t), wtTempDir(t)
 	for _, name := range []string{"post-merge", "post-checkout", "post-rewrite", "reference-transaction", "pre-push", "pre-commit"} {
 		body := "#!/bin/sh\necho ran > " + suSh(filepath.Join(marks, name)) + "\n"
-		if err := os.WriteFile(filepath.Join(hooks, name), []byte(body), 0o755); err != nil {
+		if err := testenv.WriteExecutable(filepath.Join(hooks, name), []byte(body)); err != nil {
 			t.Fatal(err)
 		}
 	}

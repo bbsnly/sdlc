@@ -19,6 +19,7 @@ import (
 	"github.com/bbsnly/sdlc/internal/model"
 	"github.com/bbsnly/sdlc/internal/policy"
 	"github.com/bbsnly/sdlc/internal/shellpolicy"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 const (
@@ -640,13 +641,13 @@ func TestTheHookCommandSurvivesASpaceInThePluginRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "bin", "sdlc-hook"), script, 0o755); err != nil {
+	if err := testenv.WriteExecutable(filepath.Join(root, "bin", "sdlc-hook"), script); err != nil {
 		t.Fatal(err)
 	}
 	// The binary the launcher finds beside it says what it was handed, so the
 	// event is seen to arrive and not only the launcher to start.
 	stand := "#!/bin/sh\nprintf 'handed: %s\\n' \"$*\"\n"
-	if err := os.WriteFile(filepath.Join(root, "bin", "sdlc"), []byte(stand), 0o755); err != nil {
+	if err := testenv.WriteExecutable(filepath.Join(root, "bin", "sdlc"), []byte(stand)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -950,7 +951,7 @@ func TestTheLauncherFindsTheBinaryWhereTheInstallersPutIt(t *testing.T) {
 		}
 		at := filepath.Join(dir, name)
 		body := "#!/bin/sh\nprintf '" + which + ": %s\\n' \"$*\"\n"
-		if err := os.WriteFile(at, []byte(body), 0o755); err != nil {
+		if err := testenv.WriteExecutable(at, []byte(body)); err != nil {
 			t.Fatal(err)
 		}
 		return at

@@ -38,6 +38,7 @@ import (
 	"testing"
 
 	"github.com/bbsnly/sdlc/internal/model"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // u129Call is one process the walk started: the binary, or the launcher that
@@ -126,7 +127,7 @@ func u129NewWalk(t *testing.T) *u129Walk {
 		"for a in \"$@\"; do rec=\"$rec$us$a\"; done\n" +
 		"printf '%s\\036' \"$rec\" >> " + u129Quote(log) + "\n" +
 		"exec " + u129Quote(gitPath) + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
+	if err := testenv.WriteExecutable(filepath.Join(dir, "git"), []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	// PATH holds the counting git and the four programs it runs, and the sh
@@ -153,7 +154,7 @@ func u129NewWalk(t *testing.T) *u129Walk {
 	shell := "#!/bin/sh\n" +
 		"printf '%s\\037%s\\037" + u129RunMark + "\\036' \"$$\" \"$PPID\" >> " + u129Quote(log) + "\n" +
 		"exec " + u129Quote(realSh) + " \"$@\"\n"
-	if err := os.WriteFile(filepath.Join(tools, "sh"), []byte(shell), 0o755); err != nil {
+	if err := testenv.WriteExecutable(filepath.Join(tools, "sh"), []byte(shell)); err != nil {
 		t.Fatal(err)
 	}
 	env := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "PATH=") })

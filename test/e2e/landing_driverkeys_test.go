@@ -32,6 +32,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 // dkeRefusal is a refusal as the binary printed it at the end of its output.
@@ -455,8 +457,7 @@ func TestAC1AMergeDriverNamedWithBytesThatAreNotUTF8NeverRunsInTheStopWhateverTh
 			d := dkeWorked(t, func(checkout) {})
 			mark := filepath.Join(t.TempDir(), "driver-ran")
 			script := filepath.Join(t.TempDir(), "driver.sh")
-			writeFile(t, script, "#!/bin/sh\n: > '"+mark+"'\ncat \"$3\" > \"$2\"\nexit 0\n")
-			if err := os.Chmod(script, 0o755); err != nil {
+			if err := testenv.WriteExecutable(script, []byte("#!/bin/sh\n: > '"+mark+"'\ncat \"$3\" > \"$2\"\nexit 0\n")); err != nil {
 				t.Fatal(err)
 			}
 			dkeAppendConfig(t, d.main.dir, "[merge \""+tc.name+"\"]\n\tdriver = '"+script+"' %O %A %B\n")

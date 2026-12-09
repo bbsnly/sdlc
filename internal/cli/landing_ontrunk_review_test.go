@@ -24,6 +24,7 @@ import (
 
 	"github.com/bbsnly/sdlc/internal/model"
 	"github.com/bbsnly/sdlc/internal/store"
+	"github.com/bbsnly/sdlc/internal/testenv"
 )
 
 const otTaxBase = "package internal\n"
@@ -580,7 +581,7 @@ func TestAC9AMergeDriverTheRepositoryConfiguresDoesNotDecideWhatTheStopLands(t *
 			mark, driver := filepath.Join(bin, "ran"), filepath.Join(bin, "driver")
 			steered := strings.Replace(otLedger, "// two\n", "// two\n"+storys, 1)
 			script := "#!/bin/sh\necho ran > " + suSh(mark) + "\nprintf '%s' " + suSh(steered) + " > \"$2\"\nexit 0\n"
-			if err := os.WriteFile(driver, []byte(script), 0o755); err != nil {
+			if err := testenv.WriteExecutable(driver, []byte(script)); err != nil {
 				t.Fatal(err)
 			}
 			swGit(t, main, "config", "merge.steer.driver", suSh(driver)+" %O %A %B")
