@@ -35,7 +35,10 @@
     "test that does not lint or build is corrected before the freeze, not after it.",
     "test_files is the freeze's narrow run: only the packages that hold the files in",
     "SDLC_TEST_FILES, and the npm tests when a .test.js file is among them, so a",
-    "freeze no longer runs the whole twenty-minute suite to see the new tests fail."
+    "freeze no longer runs the whole twenty-minute suite to see the new tests fail.",
+    "run is the verifier's real run at Gate 6: it builds sdlc into a temporary directory",
+    "and does what a person does in their first minutes with it, in a throwaway repository,",
+    "so a story that breaks init or doctor is caught even where its tests pass."
   ],
   "commands": {
     "smoke":     "test -z \"$(go list ./...)\" || go vet ./...",
@@ -49,7 +52,8 @@
     "coverage":  "test -f .scratch/cover.out && test -z \"$(find cmd internal test -name '*.go' -newer .scratch/cover.out | head -n 1)\" || { echo 'no coverage profile for this tree: run commands.test first, which writes it' >&2; exit 1; }; go tool cover -func=.scratch/cover.out | tail -1 | grep -Eo '[0-9]+\\.[0-9]+'",
     "mutation":  "",
     "freeze_check": "./task lint && go test -count=1 -run '^$' ./... >/dev/null",
-    "test_files": "if [ -n \"${SDLC_TEST_FILES-}\" ]; then r=0; p=$(grep -v '\\.test\\.js$' \"$SDLC_TEST_FILES\" | sed -e 's#^#./#' -e 's#/testdata/.*#/x#' -e 's#/[^/]*$##' | sort -u); if [ -n \"$p\" ]; then printf '%s\\n' \"$p\" | tr '\\n' '\\0' | xargs -0 go test -timeout 25m -count=1 || r=1; fi; if grep -q '\\.test\\.js$' \"$SDLC_TEST_FILES\"; then ./task npm-test || r=1; fi; exit $r; else go test ./... -count=1; fi"
+    "test_files": "if [ -n \"${SDLC_TEST_FILES-}\" ]; then r=0; p=$(grep -v '\\.test\\.js$' \"$SDLC_TEST_FILES\" | sed -e 's#^#./#' -e 's#/testdata/.*#/x#' -e 's#/[^/]*$##' | sort -u); if [ -n \"$p\" ]; then printf '%s\\n' \"$p\" | tr '\\n' '\\0' | xargs -0 go test -timeout 25m -count=1 || r=1; fi; if grep -q '\\.test\\.js$' \"$SDLC_TEST_FILES\"; then ./task npm-test || r=1; fi; exit $r; else go test ./... -count=1; fi",
+    "run":       "d=$(mktemp -d) && go build -o \"$d/sdlc\" ./cmd/sdlc && mkdir \"$d/p\" && cd \"$d/p\" && git init -q && printf 'module p\\n\\ngo 1.27\\n' > go.mod && \"$d/sdlc\" init >/dev/null && \"$d/sdlc\" doctor; s=$?; cd /; rm -rf \"$d\"; exit $s"
   },
 
   "thresholds": {
@@ -60,7 +64,8 @@
   "paths": {
     "tests": {
       "dirs": ["testdata/", "test/"],
-      "file_globs": ["*_test.go", "*.test.js"]
+      "file_globs": ["*_test.go", "*.test.js"],
+      "name_pattern": "(?m)^func (Test\\w*)\\("
     },
     "src": ["cmd/", "internal/", "plugin/", "npm/", "install.sh", "install.ps1"]
   },
