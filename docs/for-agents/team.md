@@ -222,9 +222,13 @@ trace` shows how many ran. An advisory review at maturity below `production`: se
 
 The hook refuses each:
 
-- write outside the repository, or into `.git`, the loop's own settings and state, or
-  instruction files (`CLAUDE.md`, `AGENTS.md`, the `.claude` and `.agents` directories, in the
-  project or the home directory);
+- write outside the repository, or into `.git` (except in its own
+  [sandbox](loop.md#sandboxes)), the loop's own settings and state, or instruction files
+  (`CLAUDE.md`, `AGENTS.md`, the `.claude` and `.agents` directories, in the project or the home
+  directory);
+- run `git init`, `git clone`, `git worktree add` or another spelling
+  [`repository-of-its-own`](enforcement.md#repository-of-its-own) lists: a subagent runs
+  `sdlc sandbox --agent <name>` and works there;
 - write a gate's document as a loose file (store through `sdlc`);
 - edit a frozen test;
 - commit before the gates passed;

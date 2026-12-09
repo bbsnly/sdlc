@@ -94,12 +94,26 @@ func runRelease(cmd *cobra.Command, id, reason string) error {
 	if err := s.SaveRecord(record); err != nil {
 		return err
 	}
+	// Outside the project's lock, since each sandbox is removed under its own.
+	unlock()
+	releaseSandboxes(cmd, s, id)
 
 	if wantJSON(cmd) {
 		return emitJSON(cmd.OutOrStdout(), releasePayload{OK: true, Story: id, Checkout: h.Checkout})
 	}
 	sayReleased(cmd.OutOrStdout(), s, record, id, h)
 	return nil
+}
+
+// releaseSandboxes removes a released story's sandboxes, and keeps its
+// worktree, which is somebody's work (D-17). Not where a claim holds the
+// story again by then.
+func releaseSandboxes(cmd *cobra.Command, s *store.Store, id string) {
+	co, err := s.Checkout()
+	again, unread := s.Holders()
+	if _, held := again[id]; err == nil && unread == nil && !held {
+		removeSandboxes(cmd.Context(), co.Common, id, envOf(cmd).lockClock)
+	}
 }
 
 // sayReleased says what a release did and did not move.

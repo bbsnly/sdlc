@@ -1,0 +1,6 @@
+story      start                     end                       wall         agents       waiting on a person  design review to end  tokens         largest context  test time    refusals     diff files   diff lines   first pass
+T-1        2026-10-01T10:00:00.000Z  in progress               4h00m        58m          2h00m                not yet               5338037        500              5h28m        1204         1            194          not yet
+           escalations: spec_unclear 1; decisions: 0; re-staffings: none; unfreezes: 0; review rounds: tests_frozen 2; a gate failed after the commit gate: no
+           reviewers: verifier at tests_frozen approved in 2 rounds (round 1: none; round 2: none)
+median                                                         not recorded not recorded not recorded         not recorded          not recorded   not recorded     not recorded not recorded not recorded not recorded
+a story still in progress is left out of the medians; not recorded is a figure its story did not record

@@ -59,6 +59,9 @@ type statusPayload struct {
 	// Held is every story a checkout of the repository holds, where the
 	// repository has more than one checkout.
 	Held []heldStory `json:"held,omitempty"`
+	// Sandboxes are the active story's sandboxes, one for each agent that
+	// asked for one with `sdlc sandbox` (US-127 AC-2).
+	Sandboxes []sandboxInfo `json:"sandboxes,omitempty"`
 	// Landing is whoever holds the landing lock, and WaitingToLand every stop
 	// or remap waiting for it, read alike from every checkout of the
 	// repository. Neither is a story handed to a person, which is Waiting.
@@ -317,6 +320,9 @@ func (v *statusView) readActive(cmd *cobra.Command, p *config.Project) error {
 		payload.Session = id
 	}
 	payload.PreCommitPause = describePause(cmd.Context(), s, active, record)
+	if co, err := s.Checkout(); err == nil {
+		payload.Sandboxes = sandboxesOf(co.Common, active)
+	}
 	v.readCommands(cmd, p.Config)
 	return nil
 }
@@ -492,6 +498,12 @@ func (v *statusView) printActive(w io.Writer, finished bool, notHere, notHereNex
 		fmt.Fprintf(w, "\n  next   %s\n", payload.NextGate)
 	}
 	printPause(w, payload.PreCommitPause)
+	if len(payload.Sandboxes) > 0 {
+		fmt.Fprintln(w)
+		for _, sb := range payload.Sandboxes {
+			fmt.Fprintf(w, "  sandbox  %s  %s\n", sb.Agent, sb.Path)
+		}
+	}
 	if payload.NextGate != "" {
 		gate := model.Gate(payload.NextGate)
 		names, counts := failuresSince(record, gate)

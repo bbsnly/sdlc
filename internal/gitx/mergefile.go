@@ -119,5 +119,5 @@ func TreeLinesFingerprint(ctx context.Context, root, base, tip string, leaveOut 
 // review of it can later be diffed against what the work has become. The id is
 // the one TreeHash gives for the same tree.
 func WriteTree(ctx context.Context, root string, overrides ...Override) (string, error) {
-	return treeHash(ctx, root, true, overrides)
+	return treeHash(ctx, root, true, false, withoutLoop, overrides)
 }

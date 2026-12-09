@@ -1,0 +1,52 @@
+T-1  Story T-1
+57 lines of the trace were skipped: they could not be read, or were written by a newer sdlc
+3 subagent runs ended and left no measurement: their tokens were not recorded
+
+time, by the gate the story was working towards:
+  gate             wall         agents       waiting on a person  between iterations  no agent and no person accounts for
+  dor              10m          0s           0s                   0s                  10m
+  analysis         35m          28m          0s                   0s                  7m
+  tests_frozen     3h15m        30m          2h00m                10m                 35m
+  in all           4h00m        58m          2h00m                10m                 52m
+  unfinished: sdlc:verifier a4, started 2026-10-01T13:40:00.000Z and never ended, so it is left out
+
+by kind of agent:
+  Explore: 118 runs, 19h40m, 472 responses, the largest context 500 tokens, read from the cache 59%
+    tokens: m-opus 12503 in, 35400 read from the cache, 11800 written to it, 5900 out
+    tools: Bash 355; Read 354
+    asked for: opus at high; ran on m-opus at high
+    handed back: 0 done, 118 blocked
+  sdlc:implementer: 118 runs, 19h40m, 472 responses, the largest context 500 tokens, read from the cache 59%
+    tokens: m-opus 12507 in, 35400 read from the cache, 11800 written to it, 5900 out
+    tools: Bash 353; Read 354
+    asked for: opus at high; ran on m-opus at high
+    handed back: 118 done, 0 blocked
+  sdlc:sdet: 117 runs, 19h30m, 468 responses, the largest context 500 tokens, read from the cache 59%
+    tokens: m-opus 12402 in, 35100 read from the cache, 11700 written to it, 5850 out
+    tools: Bash 356; Read 351
+    asked for: opus at high; ran on m-opus at high
+    handed back: 117 done, 0 blocked
+  sdlc:verifier: 118 runs, 19h40m, 472 responses, the largest context 500 tokens, read from the cache 59%
+    tokens: m-opus 12511 in, 35400 read from the cache, 11800 written to it, 5900 out
+    tools: Bash 351; Read 354
+    asked for: opus at high; ran on m-opus at high
+    handed back: 0 done, 118 blocked
+
+the main conversation, by gate:
+  tests_frozen: m-main 5026324 in, 0 read from the cache, 0 written to it, 49840 out
+shell commands, by class:
+  git: 6645, 2m46s in all, the longest 0.04s
+  test: 13292, 5h28m in all, the longest 1.976s
+test runs: 13292, 5h28m in all, 13292 passed, 0 failed
+refusals, by rule, agent and code:
+  loop-state-through-the-tool, sdlc:implementer: 1204
+the change at the commit gate: 1 files, 147 lines added and 47 removed; of them the frozen tests 1 files, 10 added and 0 removed
+
+reviews, by gate:
+  tests_frozen: 2 rounds, 1 block
+important findings, by reviewer and round:
+  verifier at tests_frozen approved in 2 rounds (round 1: none; round 2: none)
+
+  maturity  production
+  frozen test rows  not recorded  (test files new or changed at the first freeze)
+  findings declined for maturity  0

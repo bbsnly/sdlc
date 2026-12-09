@@ -1,4 +1,4 @@
-// Command hooktime times the hook's classifier on eleven commands that are slow
+// Command hooktime times the hook's classifier on twelve commands that are slow
 // by construction, and fails when one takes longer than its budget. `./task
 // hook-time` runs it, and `./task check` runs that.
 //
@@ -30,6 +30,11 @@
 // One is a command read one way past the 16 it may be, with a script of
 // commands that fork, which is refused; the other is a command read the 16
 // ways, each over 8 KB, which is allowed.
+//
+// US-127 adds one, held to the perl shape's budget too: `echo *(` and then
+// `e(` to the size, a glob qualifier opening group after group, which is
+// refused. Each run in it once asked for every git variable up the whole
+// chain of groups, and 64 KB of it took 22 seconds.
 package main
 
 import (
@@ -83,7 +88,7 @@ type shape struct {
 	linked bool
 }
 
-// shapes are the eleven commands, built here and handed to Inspect as a
+// shapes are the twelve commands, built here and handed to Inspect as a
 // string. They are never run, and never written into a command line: one of
 // them is a removal.
 func shapes() []shape {
@@ -133,12 +138,23 @@ func shapes() []shape {
 		// And the touch shape's single-dash word behind strace with 16 such
 		// options, read the 16 ways it may be; allowed.
 		dashBehind(readingsHead+strings.Repeat(" -J", 16)+" ", "touch", "readings-single-dash"),
+		// US-127: a glob qualifier opening group after group, each run of
+		// which asked every git variable up the whole chain of groups; 64 KiB
+		// of it took 22 seconds of the hook's 25 (code review, perf F-1).
+		{
+			name: "qualifier-groups", heldTo: perlBudget, refused: true,
+			command: qualifierHead + strings.Repeat(qualifierStep, (size-len(qualifierHead))/len(qualifierStep)),
+		},
 	}
 }
 
 // The readings shapes: readingsHead and its options, then readingsShell and
 // as many of readingsStep as fit before the script's closing quote.
 const readingsHead, readingsShell, readingsStep = "strace", " 1 sh -c '", "strace -J -J 1 true; "
+
+// The qualifier-groups shape: qualifierHead, then as many of qualifierStep as
+// fit, 8,191 bytes in all.
+const qualifierHead, qualifierStep = "echo *(", "e("
 
 // The cdpath shape: cdpathAssignments of cdpathHead, then cdpathRest, then as
 // many of cdpathStep as fit, 8,190 bytes in all.
@@ -251,9 +267,11 @@ func state(dir string, powerShell bool) shellpolicy.State {
 		NewTest:         func(p string) bool { return tests.Match(p) && !held[pathrules.Fold(p)] },
 		ImplementerTest: tests.Match,
 		Agent:           "implementer",
-		Backlog:         cfg.Backlog.Path,
-		ReviewPolicy:    cfg.ReviewPolicyPath(),
-		PowerShell:      powerShell,
+		// The implementer is a subagent, which the host says on every call.
+		FromSubagent: true,
+		Backlog:      cfg.Backlog.Path,
+		ReviewPolicy: cfg.ReviewPolicyPath(),
+		PowerShell:   powerShell,
 		// The perl command asks this about 8,000 times, which is half its
 		// time: without it the leg passes a classifier four times slower than
 		// today's.

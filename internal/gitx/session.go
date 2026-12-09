@@ -101,7 +101,7 @@ func startSession(ctx context.Context, common string) *session {
 		return nil
 	}
 	cmd := exec.CommandContext(ctx, "git", "--no-replace-objects",
-		"-c", "core.fsmonitor=", "-c", "core.commitGraph=false",
+		"-c", noFsmonitor, "-c", "core.commitGraph=false",
 		"--git-dir="+common, "cat-file", "--batch-command")
 	cmd.Dir = common
 	cmd.Env = sealedEnviron(private)

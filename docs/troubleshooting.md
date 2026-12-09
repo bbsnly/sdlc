@@ -3,6 +3,7 @@
 - [Reading a refusal](#reading-a-refusal)
 - [Where to run a command](#where-to-run-a-command)
 - [Warnings the hook prints](#warnings-the-hook-prints)
+- [Your machine runs hot or fills its memory](#your-machine-runs-hot-or-fills-its-memory)
 - [Setting up](#setting-up)
 - [The backlog and stories](#the-backlog-and-stories)
 - [Starting a story](#starting-a-story)
@@ -13,6 +14,7 @@
 - [Staffing](#staffing)
 - [Landing a story](#landing-a-story)
 - [The hook's path checks](#the-hooks-path-checks)
+- [Agents' sandboxes](#agents-sandboxes)
 - [Retired codes](#retired-codes)
 
 `sdlc` has stopped and told you why. Don't worry: it stops when a rule you rely
@@ -119,6 +121,32 @@ the call and read the `hook decision` line.
 The trace is missing or short. Restart Claude Code after a plugin update, type
 `/sdlc:next <ID>` in the session that should work the story, and check that
 Claude Code is 2.1.309 or later.
+
+### `... is not treated as your sandbox`
+
+An agent's [sandbox](the-loop.md#agents-sandboxes) has a git configuration
+that could send git into another checkout: its `.git/config` or
+`.git/config.worktree` sets a worktree, includes another file, turns on
+`worktreeConfig`, or is over 1 MiB. Until it is made again, its writes are
+judged as writes to your repository's git directory. The agent runs
+`sdlc sandbox --agent <name>` again from the story's worktree.
+
+## Your machine runs hot or fills its memory
+
+Where git's configuration turns `core.fsmonitor` on, git starts a
+`git fsmonitor--daemon` for each repository it works in, and the daemon keeps
+running. `sdlc` and its sandboxes run git with fsmonitor off, but git run in a
+story's worktree can still start one. Once a story has landed and its worktree
+is gone, `sdlc` leaves nothing of it running. List and stop the daemons:
+
+```console
+$ ps -ax | grep fsmonitor--daemon
+$ git -C '<directory>' fsmonitor--daemon stop
+```
+
+`commands.test`, `commands.coverage` and the build also run in full for every
+gate that runs them, so several sessions at once multiply their cost. On a
+small machine, work fewer stories at once.
 
 ## Setting up
 
@@ -294,6 +322,9 @@ You named a story in a checkout that does not hold it. The `why` line names the
 one that does. Run the command there. To move the story here instead, see
 [Stopping and resuming a
 story](guides/stopping-and-resuming-a-story.md#moving-a-story-to-another-checkout).
+If the message says this directory is a sandbox, run the command from the
+checkout that holds the story, not from an agent's
+[sandbox](the-loop.md#agents-sandboxes).
 
 ### SDLC-E0051
 
@@ -699,6 +730,16 @@ command. Split it into several, or name each place directly.
 
 A path in the command is longer than the system looks up in one go. Shorten it by
 moving or renaming directories on the way to it.
+
+## Agents' sandboxes
+
+### SDLC-E0101
+
+An agent tried to make a repository of its own, with `git init`, `git clone`,
+`git worktree add`, a submodule that clones or one of git's importers. Nothing
+ran. The agent runs `sdlc sandbox --agent <name>` from the story's worktree,
+with the name its brief gives it, and works in the directory it prints. See
+[Agents' sandboxes](the-loop.md#agents-sandboxes).
 
 ## Retired codes
 

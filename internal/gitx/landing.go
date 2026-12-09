@@ -172,6 +172,14 @@ func sealed(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	return sealedCall(ctx, dir, nil, nil, nil, args...)
 }
 
+// Sealed is sealed for internal/cli/sandbox.go, which makes, resets and
+// removes a story's sandboxes: the sequence lives where its frozen rows reach
+// it (US-127, D-18), and every git process it starts still runs here, with
+// the hooks, fsmonitor and maintenance off.
+func Sealed(ctx context.Context, dir string, args ...string) ([]byte, error) {
+	return sealed(ctx, dir, args...)
+}
+
 // sealedCall is sealed with more settings handed to git as -c, something on
 // its standard input, and its standard output sent to stdout where that is
 // not nil.
@@ -193,7 +201,7 @@ func runSealed(ctx context.Context, dir string, settings []string, stdin []byte,
 
 	full := []string{"--no-replace-objects",
 		"-c", "core.hooksPath=" + filepath.ToSlash(filepath.Join(private, "hooks")),
-		"-c", "core.fsmonitor=",
+		"-c", noFsmonitor,
 		"-c", "core.commitGraph=false",
 		"-c", "gc.auto=0",
 		"-c", "maintenance.auto=false",

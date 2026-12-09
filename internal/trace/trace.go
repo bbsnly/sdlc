@@ -81,9 +81,9 @@ const (
 	version = 1
 	// maxLine is the longest line, its newline included.
 	maxLine = 4096
-	// limit is the size the trace stops at. A story that ran long enough to
+	// Limit is the size the trace stops at. A story that ran long enough to
 	// fill it has its last record say so, and nothing is written after that.
-	limit = 4 << 20
+	Limit = 4 << 20
 	// startBuffer is what the reader allocates per trace until a line needs
 	// more, so that "sdlc trace --all" does not take 4 MiB for every story.
 	startBuffer = 64 << 10
@@ -132,7 +132,8 @@ var afterLstat func(path string)
 var kinds = [...]string{KindAgentRun, KindTurn, "refusal", "shell", "diff", "notification", "api_error",
 	"compaction", "handback", KindTruncated}
 
-func knownKind(kind string) bool {
+// KnownKind reports whether kind is one the writer writes and the reader reads.
+func KnownKind(kind string) bool {
 	for _, k := range kinds {
 		if kind == k {
 			return true
@@ -213,7 +214,7 @@ func Stamp(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:05.000Z
 // line is r as one line of the trace, stamped, or why it is not one.
 func line(r Record, now time.Time) ([]byte, error) {
 	kind, _ := r[keyKind].(string)
-	if !knownKind(kind) {
+	if !KnownKind(kind) {
 		return nil, ErrKey
 	}
 	for key := range r {
@@ -259,7 +260,7 @@ func Append(storyDir string, r Record) error {
 	// r's place, where the trace does not end in one already, and nothing is
 	// ever written after it.
 	var full error
-	if size := fi.Size(); size >= limit-maxLine {
+	if size := fi.Size(); size >= Limit-maxLine {
 		if endsTruncated(f, size) {
 			return ErrFull
 		}
@@ -364,81 +365,108 @@ func Read(storyDir string) (Reading, error) { return read(storyDir, "") }
 // (US-129, AC-8). Skipped, Truncated and TruncatedAt are what Read would say.
 func ReadKind(storyDir, kind string) (Reading, error) { return read(storyDir, kind) }
 
-func read(storyDir, only string) (Reading, error) {
+// Open opens the trace of the story whose directory is storyDir for a reader
+// of its own, with the checks Read makes, and is the file with its size. The
+// caller reads no further than Limit, and closes it.
+func Open(storyDir string) (*os.File, int64, error) {
 	if err := inCheckout(storyDir); err != nil {
-		return Reading{}, err
+		return nil, 0, err
 	}
 	path := filepath.Join(storyDir, model.TraceFile)
 	fi, err := os.Lstat(path)
 	if err == nil && !fi.Mode().IsRegular() {
-		return Reading{}, ErrNotOurs
+		return nil, 0, ErrNotOurs
 	}
 	var f *os.File
 	if err == nil {
 		f, err = os.OpenFile(path, os.O_RDONLY|fsx.OpenFlags, 0)
 	}
 	if err != nil {
-		return Reading{}, plain("the trace could not be read", err)
+		return nil, 0, plain("the trace could not be read", err)
 	}
-	defer func() { _ = f.Close() }()
 	if fi, err = f.Stat(); err != nil || !fi.Mode().IsRegular() {
-		return Reading{}, ErrNotOurs
+		_ = f.Close()
+		return nil, 0, ErrNotOurs
 	}
-	r, err := scan(io.LimitReader(f, limit), only)
+	return f, fi.Size(), nil
+}
+
+func read(storyDir, only string) (Reading, error) {
+	var records []Record
+	r, err := walk(storyDir, only, func(line []byte) {
+		// walk gives only a line the map takes: KindOf found it an object
+		// with nothing the map could refuse, or lineKind decoded it.
+		var rec Record
+		_ = json.Unmarshal(line, &rec)
+		records = append(records, rec)
+	})
 	if err != nil {
-		return Reading{}, plain("the trace could not be read", err)
+		return Reading{}, err
 	}
-	r.Truncated = r.Truncated || fi.Size() > limit
+	r.Records = records
 	return r, nil
 }
 
-// scan reads the records in what is left of the first 4 MiB. A line that is
-// not an object, or whose kind is not known, is skipped and counted, and so is
-// a line the limit cut. With only set, a record of another kind is passed over
-// after its kind is read, and nothing else of it is decoded, where the line is
-// one kindOf is sure of; any other line is decoded whole, as Read decodes it.
-func scan(in io.Reader, only string) (Reading, error) {
+// Each reads the trace of the story whose directory is storyDir as Read
+// reads it, and gives fn the line of each record Read would keep, in order,
+// keeping none: `sdlc trace` held every record of a 4 MiB trace as a map, 77
+// MB (US-127 AC-8). The Reading it returns has no Records. The line is fn's
+// only for the call.
+func Each(storyDir string, fn func(line []byte)) (Reading, error) {
+	return walk(storyDir, "", fn)
+}
+
+// walk reads the records in the first 4 MiB of the trace, and gives fn the
+// line of each one of kind only, or of any kind where only is "". A line that
+// is not an object, or whose kind is not known, is skipped and counted, and so
+// is a line the limit cut. A line's kind is read without decoding it where
+// KindOf is sure of it; any other line is decoded whole, as the map reads it.
+func walk(storyDir, only string, fn func(line []byte)) (Reading, error) {
+	f, size, err := Open(storyDir)
+	if err != nil {
+		return Reading{}, err
+	}
+	defer func() { _ = f.Close() }()
 	var r Reading
-	sc := bufio.NewScanner(in)
-	sc.Buffer(make([]byte, 0, startBuffer), limit+1)
+	sc := bufio.NewScanner(io.LimitReader(f, Limit))
+	sc.Buffer(make([]byte, 0, startBuffer), Limit+1)
 	for sc.Scan() {
-		if only != "" {
-			kind, at, object, sure := kindOf(sc.Bytes())
-			switch {
-			case !sure:
-			case !object || !knownKind(kind):
-				r.Skipped++
-				continue
-			case kind == KindTruncated:
-				r.Truncated, r.TruncatedAt = true, at
-				return r, nil
-			case kind != only:
-				continue
-			}
-		}
-		var rec Record
-		if json.Unmarshal(sc.Bytes(), &rec) != nil {
-			r.Skipped++
-			continue
-		}
-		kind, _ := rec[keyKind].(string)
+		kind, at, object, sure := lineKind(sc.Bytes())
 		switch {
-		case !knownKind(kind):
+		case !sure, !object, !KnownKind(kind):
 			r.Skipped++
 		case kind == KindTruncated:
 			// Two appenders at the limit can each see room; the lines after the
 			// first truncated record are never read, whatever the race left.
-			r.Truncated = true
-			r.TruncatedAt, _ = rec[keyAt].(string)
+			r.Truncated, r.TruncatedAt = true, at
 			return r, nil
 		case only == "" || kind == only:
-			r.Records = append(r.Records, rec)
+			fn(sc.Bytes())
 		}
 	}
-	return r, sc.Err()
+	if err := sc.Err(); err != nil {
+		return Reading{}, plain("the trace could not be read", err)
+	}
+	r.Truncated = r.Truncated || size > Limit
+	return r, nil
 }
 
-// kindOf is a line's kind and, for a truncated record, when it was written,
+// lineKind is KindOf, with a line it is not sure of decoded whole: sure is
+// then false only where the map would not take the line either.
+func lineKind(line []byte) (kind, at string, object, sure bool) {
+	if kind, at, object, sure = KindOf(line); sure {
+		return kind, at, object, true
+	}
+	var rec Record
+	if json.Unmarshal(line, &rec) != nil {
+		return "", "", false, false
+	}
+	kind, _ = rec[keyKind].(string)
+	at, _ = rec[keyAt].(string)
+	return kind, at, true, true
+}
+
+// KindOf is a line's kind and, for a truncated record, when it was written,
 // read as the map Read decodes the line into reads them, with nothing of the
 // line decoded: object is false where the map would not take the line (not
 // JSON, or not an object; null reads as an empty map), and a kind or an at
@@ -449,7 +477,7 @@ func scan(in io.Reader, only string) (Reading, error) {
 // reading cannot be certain of the map's: a key with an escape in it, a
 // number with an exponent or over three hundred digits, which json.Unmarshal
 // may refuse as out of range; the caller then decodes the line whole.
-func kindOf(line []byte) (kind, at string, object, sure bool) {
+func KindOf(line []byte) (kind, at string, object, sure bool) {
 	if !json.Valid(line) {
 		return "", "", false, true
 	}

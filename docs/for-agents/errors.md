@@ -75,7 +75,9 @@ Hook messages that are not codes: see [Hook messages](#hook-messages) at the end
   - another story is landing (`sdlc status` names it): rerun `sdlc stop` after;
     if it hangs, Ctrl+C in its terminal, and the session reruns the stop up to
     three times, then hands over;
-  - another `sdlc stop` lands this story: wait; rerun if not landed.
+  - another `sdlc stop` lands this story: wait; rerun if not landed;
+  - `sdlc sandbox` could not make the sandbox's directory, or a directory on
+    the way to it is a link: the message names it.
 - **Fix:** per cause above. If the reason says the gate failure or block "was
   not recorded" because the story could not be handed over: put right what it
   names and rerun the same command (failure counted once). If it says the story
@@ -130,6 +132,10 @@ Hook messages that are not codes: see [Hook messages](#hook-messages) at the end
   answer, `/sdlc:next <ID>`, then unfreeze. `sdlc cost add --story <ID>`
   records a cost for a story not under way. (**Who:** agent; answers are the
   person's)
+- **`sdlc sandbox`:** refused where this checkout holds no story, or does not
+  hold the one being worked (`this checkout does not hold "<ID>"`). Run it from
+  the worktree of the story being worked; an agent with no such worktree hands
+  back blocked with this refusal. (**Who:** agent)
 
 ### SDLC-E0012
 
@@ -373,7 +379,11 @@ Hook messages that are not codes: see [Hook messages](#hook-messages) at the end
   one leaving the repository, `pre-existing` mark misspelt (`Pre-existing`,
   `pre_existing`, Unicode dash, minus, combining accent, punctuation after it
   other than a colon) or given twice (reword text that merely starts with
-  `pre-existing`); any command: unknown command or flag, wrong argument count.
+  `pre-existing`); `sandbox` no `--agent`, an agent name that could not be a
+  story id or is a Windows device name (`con`, `prn`, `aux`, `nul`, `com1` to
+  `com9`, `lpt1` to `lpt9`, any case, with or without an extension), `--at`
+  neither `base` nor `now`, or `--at base` for a story whose record names no
+  base; any command: unknown command or flag, wrong argument count.
 - **Fix:** `sdlc <command> --help`. `unknown flag: --important` means an `sdlc`
   older than the plugin: update (`sdlc version`). An `sdlc` older than the
   `pre-existing` mark does not refuse it: it records the mark in the text (or
@@ -586,6 +596,14 @@ Hook messages that are not codes: see [Hook messages](#hook-messages) at the end
   leaves behind what the other checkout has not committed. Agent: stop, tell
   the person which checkout holds it, run neither `start` nor `release`.
   (**Who:** person)
+- **In a sandbox:** `this directory is a sandbox of "<ID>", not a checkout; it
+  holds no story`. Every command that reads or changes the loop's state
+  (`status` and `doctor` included; `version` excepted) is refused inside an
+  agent's sandbox (`.git/sdlc/sandboxes/<ID>/<agent>`), before any reading:
+  the sandbox holds a copy of the project and none of its state. Fix: run it
+  from the checkout the `fix` names (`cd -- <checkout>`: the claim's checkout,
+  else the story's worktree, else the main checkout); where none is named, from
+  the checkout `sdlc status` there says holds the story. (**Who:** agent)
 
 ### SDLC-E0051
 
@@ -1267,6 +1285,28 @@ Hook messages that are not codes: see [Hook messages](#hook-messages) at the end
   `### Run`); headings inside fenced blocks are ignored; ids match whole
   (`AC-1` is not found in `AC-10`). (**Who:** verifier)
 
+### SDLC-E0101
+
+- **Means:** the hook refused a subagent of the session holding a story a
+  repository of its own (rule `repository-of-its-own`): `git init`,
+  `git init-db`, `git clone`, `git worktree add`, `git submodule add`,
+  `git submodule init`, `git submodule update --init`,
+  `git submodule--helper`, `git svn clone`, `git svn init`,
+  `git svn multi-init`, `git p4 clone`, `git cvsimport`, `git archimport`,
+  git's own programs for them (`git-init`, `git-svn` and the rest),
+  `scalar clone` or `scalar register`, in any spelling the hook reads as one
+  (an alias, a folded case, a subcommand the shell has yet to expand). Nothing
+  ran. The main conversation is never refused this way.
+- **Cause:** each repository an agent made for itself, per role and round,
+  got a `git fsmonitor--daemon` of its own where git turns fsmonitor on, and
+  nothing stopped them; hundreds filled a machine's memory.
+- **Fix:** `sdlc sandbox --agent <name>` once a round, from the story's
+  worktree, with the name the brief gives (`security`, or `security-2` for a
+  second run of the role); work in the directory it prints, with git as it
+  stands there. Inside the sandbox the same commands are refused too (a
+  nested repository starts a daemon of its own); running `sdlc sandbox` again
+  resets the sandbox. (**Who:** agent)
+
 ## Hook messages
 
 Not codes. A warning starts `sdlc:`, appears only in the session working the
@@ -1286,6 +1326,7 @@ a changed frozen test is still refused with [E0025](#sdlc-e0025).
 | `.sdlc/config.json could not be read, so tests are being recognised by the default patterns` | settings unreadable; protected paths and the freeze still hold; tests named only by your `paths.tests` are not recognised | fix as [E0004](#sdlc-e0004); `sdlc doctor` (`configuration`) |
 | `every test file is being treated as frozen` | begins `.sdlc/state/tests.lock could not be read` (damaged); `... does not hold the freeze <ID>'s record says its tests are under` (missing without unfreeze); `the story's record is kept in the repository's main checkout, which could not be found`; `... could not be read, and nor could .sdlc/config.json` (every default-pattern test file treated frozen). Writes to anything test-like are refused | `sdlc doctor` (`loop state`); restore the file if kept; else a person lifts the freeze (`/sdlc:unfreeze`, `sdlc unfreeze --reason "<why>"`) and tests are refrozen. Deleting the file is not enough ([E0025](#sdlc-e0025)) |
 | `the working tree could not be measured, so this commit was not checked` | hook could not read settings or ask git in time; commit went through | nothing lost: the commit gate rechecks. `sdlc doctor`. A story awaiting approval before commit gets a refusal instead (no approval matches unmeasured work): the person commits in their own terminal; the gate then checks it against the approval |
+| `<sandbox> is not treated as your sandbox, because its git configuration sets a worktree, includes another file, turns on a per-worktree configuration or is too long to read whole ...` | the sandbox's own `.git/config` or `.git/config.worktree` sets a `worktree` key (any section), has an `[include]` or `[includeIf]` section, sets `worktreeConfig`, or is over 1 MiB; any can send git there into another checkout. Its writes and git commands are then judged as ones in the repository's git directory (refused under the rule each meets) | the agent runs `sdlc sandbox --agent <name>` again from the story's worktree, which makes the sandbox and its configuration afresh and drops what it left there |
 | (no message) nothing enforced | no Claude Code session recorded as working the story | `/sdlc:next <ID>` in the session that should work it; `sdlc status` and `sdlc doctor` say so |
 | refused under rule `not-checked-in-time` | not a warning: the hook could not finish reading a command or checking a change in time; no rule broken | retry a long command in shorter parts, or the file change as it is. Still refused: start Claude Code with `SDLC_DEBUG_FILE` set, repeat, read the `hook decision` line (with `SDLC_TRACE=1` the log gives each call's time). A deadline far below 25 seconds there means `SDLC_HOOK_DEADLINE_MS` is set where the session started. A hook killed before it learnt whether the call is checked, or just after allowing a commit, lets the call through silently |
 | a slash command "did not run" | the hook runs the person-only commands only where it can tell Claude Code ran it for an attended session; the answer names the failing variable (never its value). Not [E0079](#sdlc-e0079) | by variable, below |

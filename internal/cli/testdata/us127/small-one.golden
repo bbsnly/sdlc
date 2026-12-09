@@ -1,0 +1,48 @@
+T-1  Story T-1
+2 lines of the trace were skipped: they could not be read, or were written by a newer sdlc
+
+time, by the gate the story was working towards:
+  gate             wall         agents       waiting on a person  between iterations  no agent and no person accounts for
+  dor              10m          0s           0s                   0s                  10m
+  analysis         35m          28m          0s                   0s                  7m
+  tests_frozen     3h15m        30m          2h00m                10m                 35m
+  in all           4h00m        58m          2h00m                10m                 52m
+  unfinished: sdlc:verifier a4, started 2026-10-01T13:40:00.000Z and never ended, so it is left out
+
+by kind of agent:
+  Explore: 1 run, 20m, 1 response, the largest context 10 tokens, read from the cache 0%
+    tokens: m-haiku 10 in, 0 read from the cache, 0 written to it, 5 out
+    tools: Grep 1
+    asked for: nothing named; ran on m-haiku at no effort recorded
+    handed back: 0 done, 0 blocked
+  sdlc:researcher: 1 run, 18m, 4 responses, the largest context 400 tokens, read from the cache 60%
+    tokens: m-opus 100 in, 300 read from the cache, 100 written to it, 50 out
+    tools: Read 3
+    asked for: opus at high; ran on m-opus at high
+    handed back: 1 done, 0 blocked
+  sdlc:sdet: 1 run, 30m, 6 responses, the largest context 900 tokens, read from the cache 60%
+    tokens: m-sonnet 200 in, 600 read from the cache, 200 written to it, 100 out
+    tools: Bash 4; Write 2
+    asked for: sonnet at high; ran on m-sonnet at medium
+    handed back: 0 done, 1 blocked
+
+the main conversation, by gate:
+  analysis: m-main 1000 in, 0 read from the cache, 0 written to it, 10 out
+  tests_frozen: m-main 500 in, 0 read from the cache, 0 written to it, 5 out
+shell commands, by class:
+  git: 2, 0.04s in all, the longest 0.03s
+  test: 2, 4s in all, the longest 3s
+test runs: 2, 4s in all, 1 passed, 1 failed
+refusals, by rule, agent and code:
+  gate-record-is-written-by-the-tool, sdlc:sdet: 2
+  loop-state-through-the-tool, the main conversation, SDLC-E0081: 1
+the change at the commit gate: 5 files, 100 lines added and 20 removed; of them the frozen tests 2 files, 60 added and 0 removed
+
+reviews, by gate:
+  tests_frozen: 2 rounds, 1 block
+important findings, by reviewer and round:
+  verifier at tests_frozen approved in 2 rounds (round 1: none; round 2: none)
+
+  maturity  production
+  frozen test rows  not recorded  (test files new or changed at the first freeze)
+  findings declined for maturity  0

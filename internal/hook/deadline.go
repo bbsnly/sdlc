@@ -62,6 +62,9 @@ type clock struct {
 	// subagents is the host's reader of a Stop event's task list, nil where
 	// the host gave none, which counts every stop the guard would ask it of.
 	subagents Subagents
+	// fromSubagent is the host's reader of whether a call is a subagent's,
+	// nil where the host gave none, which makes no call one.
+	fromSubagent FromSubagent
 }
 
 // deadlineIn is the deadline in force. Only a whole number of milliseconds

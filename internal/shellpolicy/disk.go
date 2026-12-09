@@ -518,12 +518,7 @@ func extractionOf(words []string, line string, carried func(string) string) (ext
 		e, ok := tarExtraction(args)
 		return withExtractorEnvironment(e, name, line, carried), ok
 	case "unzip":
-		if into := unzipInto(args); into != nil {
-			e := extraction{into: into, format: "zip"}
-			e.archive, e.noArchive = unzipArchive(args)
-			if unzipRenames(args) {
-				e.renaming = "-j"
-			}
+		if e, ok := unzipExtraction(args); ok {
 			return withExtractorEnvironment(e, name, line, carried), true
 		}
 	case "jar":
@@ -542,7 +537,48 @@ func extractionOf(words []string, line string, carried func(string) string) (ext
 		}
 		return e, true
 	}
+	if name == "git" {
+		return checkoutIndexExtraction(args)
+	}
 	return otherExtraction(name, args)
+}
+
+// unzipExtraction is extractionOf for an unzip, false where it extracts
+// nothing.
+func unzipExtraction(args []string) (extraction, bool) {
+	into := unzipInto(args)
+	if into == nil {
+		return extraction{}, false
+	}
+	e := extraction{into: into, format: "zip"}
+	e.archive, e.noArchive = unzipArchive(args)
+	if unzipRenames(args) {
+		e.renaming = "-j"
+	}
+	return e, true
+}
+
+// gitCheckoutIndex is the extractor a `git checkout-index --prefix` is.
+const gitCheckoutIndex = "git checkout-index"
+
+// checkoutIndexExtraction reads `git checkout-index --prefix=<p>`, in any
+// start of `--prefix` git takes, as an extraction of the index into the
+// directory the prefix names, placed against git's -C directory: `--pre=pp/`
+// wrote pp/t, and a prefix with no slash writes beside it, names unknown.
+func checkoutIndexExtraction(args []string) (extraction, bool) {
+	sub, dir, rest, _ := gitCall(args)
+	if sub != "checkout-index" {
+		return extraction{}, false
+	}
+	e := extraction{program: gitCheckoutIndex, archive: "index"}
+	for _, prefix := range optionValues(rest, "", "", "--prefix") {
+		into := movedBy(dir, prefix)
+		if !strings.HasSuffix(prefix, "/") {
+			into = path.Dir(into)
+		}
+		e.into = append(e.into, into)
+	}
+	return e, len(e.into) > 0
 }
 
 // tarExtraction is extractionOf for a tar. A snapshot file (-g) is not counted
@@ -866,6 +902,10 @@ func (q pathQuestion) unextractedFinding(u unextracted) Finding {
 	case expandedArchive(e.archive):
 		why = q.quoted(e.archive) + " is expanded by the shell or " + extractor + " to a file the hook cannot see, " +
 			"so it cannot read its members"
+	case e.program == gitCheckoutIndex:
+		why = "`git checkout-index` writes every file the index holds under its prefix, and the hook does not " +
+			"read the index's names"
+		route = "give `--prefix` a directory outside the project, such as a scratch directory; or " + route
 	case e.program != "":
 		why = q.quoted(e.archive) + " is extracted by " + shown(e.program) + ", whose archives the hook cannot " +
 			"read the member names of" + q.formats()

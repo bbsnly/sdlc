@@ -399,10 +399,12 @@ func frozenHere(s *store.Store, id string) bool {
 }
 
 // startSaid is what start says once it knows how it ended: the stories it
-// passed over, and the one it went on to.
+// passed over, and the one it went on to; and the dropped stories whose
+// sandboxes it removes once its lock is let go.
 type startSaid struct {
-	passed []goneHolder
-	went   string
+	passed  []goneHolder
+	went    string
+	dropped []string
 }
 
 // notePassedOver tells the person about each story start passed over because

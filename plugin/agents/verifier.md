@@ -296,3 +296,8 @@ as `done`: `blocked` means the run broke off, never that the verdict is a block.
 - Run commands. Do not conclude from reading that a test would pass.
 - Do not fix anything. Do not edit tests or code. Say what is wrong; somebody else fixes it.
 - Do not commit, and do not run anything that rewrites history or changes the branch.
+- Need a repository (to prototype, reproduce or compare): from the story's worktree, run
+  `sdlc sandbox --agent <name>` with the name your brief gives you (security-2 for a second
+  security run), and work in the path it prints. Each call resets that sandbox and drops what you
+  left in it, so call it once each round and keep using that path. Never run `git init` or
+  `git clone` of your own.

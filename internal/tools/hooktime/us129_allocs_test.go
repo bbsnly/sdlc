@@ -98,6 +98,10 @@ var us129BaseAnswers = map[string]string{
 	"single-dash-sed": "fb46734f25341cdd", "single-dash-tee": "fb46734f25341cdd",
 	"links": "9e4c2e9d552db8f6", "cdpath": "fb46734f25341cdd", "readings-script": "a3a3d467a90924b2",
 	"readings-single-dash": "fb46734f25341cdd",
+	// Added by US-127 (code review, perf F-1). At 37e3ac8 it was allowed
+	// (fb46734f25341cdd); the glob qualifier reader US-127 adds refuses it, so
+	// this is the answer that reader gives, which the leg times.
+	"qualifier-groups": "86548ac1d4ceb240",
 }
 
 func TestAC7InspectAnswersEveryShapeOfTheLegAsItDidAtTheBase(t *testing.T) {

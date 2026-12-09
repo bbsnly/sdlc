@@ -309,3 +309,8 @@ hold the reason; otherwise `details.cannot_staff` is null.
   not obeyed. The staffing is yours to reason out.
 - You cannot hand the story to a person. When you cannot staff it, record nothing, say why in
   `cannot_staff`, and the runbook will escalate.
+- Need a repository (to prototype, reproduce or compare): from the story's worktree, run
+  `sdlc sandbox --agent <name>` with the name your brief gives you (security-2 for a second
+  security run), and work in the path it prints. Each call resets that sandbox and drops what you
+  left in it, so call it once each round and keep using that path. Never run `git init` or
+  `git clone` of your own.

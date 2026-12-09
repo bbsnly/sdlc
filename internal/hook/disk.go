@@ -51,11 +51,12 @@ type diskReader struct {
 	read     int64
 	lists    map[string]shellpolicy.Listing
 	archives map[string]shellpolicy.Listing
+	reals    map[string]string
 }
 
 func newDiskReader(project string) *diskReader {
 	return &diskReader{project: project, lists: map[string]shellpolicy.Listing{},
-		archives: map[string]shellpolicy.Listing{}}
+		archives: map[string]shellpolicy.Listing{}, reals: map[string]string{}}
 }
 
 // path is a word of the command on disk, absolute: relative words are the
@@ -81,6 +82,33 @@ func (d *diskReader) isDir(word string) bool {
 	}
 	info, err := os.Stat(p)
 	return err == nil && info.IsDir()
+}
+
+// real is an absolute path as the disk has it: each link on the way to the
+// deepest part of it that exists followed, and the rest as written, so that a
+// `..` after a link climbs from where the link leads. "" where the word names
+// no place the hook can read. Each word is asked once.
+func (d *diskReader) real(word string) string {
+	if r, ok := d.reals[word]; ok {
+		return r
+	}
+	r := ""
+	if p, ok := d.path(word); ok {
+		rest := ""
+		for {
+			if resolved, err := filepath.EvalSymlinks(p); err == nil {
+				r = filepath.ToSlash(resolved) + rest
+				break
+			}
+			i := strings.LastIndexAny(p, `/\`)
+			if i <= 0 || p[:i] == filepath.VolumeName(p) {
+				break
+			}
+			p, rest = p[:i], filepath.ToSlash(p[i:])+rest
+		}
+	}
+	d.reals[word] = r
+	return r
 }
 
 // stories reads the names in .sdlc/stories where records says the story

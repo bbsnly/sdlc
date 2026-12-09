@@ -556,6 +556,227 @@ func valuesOf(opts []option, letter, long string) []string {
 	return out
 }
 
+// gitNamedWrites are the files a git command writes by name rather than
+// through its pathspecs, read as git reads each subcommand's options, and
+// placed against git's -C directory as its other words are. A directory git
+// makes files in is read as a file made there. Read as only a pathspec
+// command's words, each of these went through: `git archive -o <loop state>`,
+// `git config --file=AGENTS.md s.k v` and `git checkout-index --prefix=<WT>/`
+// each wrote what they named.
+func gitNamedWrites(args []string) []string {
+	sub, _, rest, _ := gitCall(args)
+	opts, _ := scanOptions(rest, "", "--output")
+	written := valuesOf(opts, "", "--output")
+	switch sub {
+	case "config":
+		written = append(written, configWrites(rest)...)
+	case "merge-file":
+		w, _ := mergeFileWrites(rest)
+		written = append(written, w...)
+	case "format-patch":
+		written = append(written, madeIn(optionValues(rest, "ov", "o", "--output-directory"), "0001-x.patch")...)
+	case "bugreport", "diagnose":
+		written = append(written, madeIn(optionValues(rest, "os", "o", "--output-directory"), "git-"+sub+"-x")...)
+	case "archive", "index-pack":
+		written = append(written, outputOption(rest, "")...)
+	case "checkout-index":
+		// Every file under the prefix, whose names are the index's: the
+		// directory here, and the files as an extraction (disk.go).
+		written = append(written, optionValues(rest, "", "", "--prefix")...)
+	case "bundle":
+		if len(rest) > 0 && rest[0] == "create" {
+			if _, operands := scanOptions(rest[1:], ""); len(operands) > 0 {
+				written = append(written, operands[0])
+			}
+		}
+	case "fast-export", "fast-import":
+		opts, _ := scanOptions(rest, "", "--export-marks", "--export-pack-edges")
+		written = slices.Concat(written, valuesOf(opts, "", "--export-marks"), valuesOf(opts, "", "--export-pack-edges"))
+	case "credential-store":
+		written = append(written, optionValues(rest, "", "", "--file")...)
+	case "pack-objects":
+		// It writes base-name-<hash>.pack and its index, unless it prints.
+		if _, operands := scanOptions(rest, ""); !slices.Contains(rest, "--stdout") && len(operands) > 0 {
+			written = append(written, operands[0]+"-0.pack")
+		}
+	}
+	return written
+}
+
+// gitRedirected are the files a git command writes by name, each placed
+// against git's -C directory, judged as redirections are: read as git's
+// words, `git diff HEAD --output=invoice_test.go` was a new test where it
+// rewrote a frozen one.
+func gitRedirected(words []string) []string {
+	if !isGit(words) {
+		return nil
+	}
+	_, dir, _, _ := gitCall(words[1:])
+	written := gitNamedWrites(words[1:])
+	for i, w := range written {
+		written[i] = movedBy(dir, w)
+	}
+	return written
+}
+
+// madeIn is a file named name made in each of dirs.
+func madeIn(dirs []string, name string) []string {
+	out := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		out = append(out, path.Join(d, name))
+	}
+	return out
+}
+
+// configLong is every long option of `git config` in git 2.56.1, its
+// subcommands' included, each negatable one with its --no- form, with
+// whether it is an action that only reads, an action that writes, or no
+// action, so that an abbreviation is read as every option it could be.
+var configLong = map[string]int{
+	"--get": configRead, "--get-all": configRead, "--get-regexp": configRead, "--get-urlmatch": configRead,
+	"--get-color": configRead, "--get-colorbool": configRead, "--list": configRead,
+	"--add": configWrite, "--replace-all": configWrite, "--unset": configWrite, "--unset-all": configWrite,
+	"--rename-section": configWrite, "--remove-section": configWrite, "--edit": configWrite,
+	"--global": configNoAction, "--system": configNoAction, "--local": configNoAction,
+	"--worktree": configNoAction, "--file": configNoAction, "--blob": configNoAction, "--type": configNoAction,
+	"--bool": configNoAction, "--int": configNoAction, "--bool-or-int": configNoAction,
+	"--bool-or-str": configNoAction, "--path": configNoAction, "--expiry-date": configNoAction,
+	"--null": configNoAction, "--name-only": configNoAction, "--show-origin": configNoAction,
+	"--show-scope": configNoAction, "--show-names": configNoAction, "--includes": configNoAction,
+	"--default": configNoAction, "--comment": configNoAction, "--fixed-value": configNoAction,
+	"--value": configNoAction, "--all": configNoAction, "--regexp": configNoAction, "--url": configNoAction,
+	"--no-global": configNoAction, "--no-system": configNoAction, "--no-local": configNoAction,
+	"--no-worktree": configNoAction, "--no-file": configNoAction, "--no-blob": configNoAction,
+	"--no-type": configNoAction, "--no-null": configNoAction, "--no-name-only": configNoAction,
+	"--no-show-origin": configNoAction, "--no-show-scope": configNoAction, "--no-show-names": configNoAction,
+	"--no-includes": configNoAction, "--no-default": configNoAction, "--no-comment": configNoAction,
+	"--no-fixed-value": configNoAction, "--no-value": configNoAction, "--no-all": configNoAction,
+	"--no-regexp": configNoAction, "--no-url": configNoAction,
+}
+
+const (
+	configNoAction = iota
+	configRead
+	configWrite
+)
+
+// configWrites is the file `git config` writes where it is given one with
+// `--file` or `-f`, in any spelling git takes, and its action is not one
+// known to read. A read is `get` or `list`, a reading option, or a single key
+// and nothing else; an abbreviation reads only where every option it could
+// be reads, and an action the hook does not know writes: `--fil=abbr.txt s.k
+// v` and `--file=c.txt --ad s.k v` each wrote their file.
+func configWrites(args []string) []string {
+	opts, operands := scanOptions(args, "ft", "--file", "--blob", "--type", "--default", "--comment", "--value")
+	file := lastValue(opts, "f", "--file")
+	if file == "" {
+		return nil
+	}
+	action := configNoAction
+	note := func(kind int) { action = max(action, kind) }
+	for _, o := range opts {
+		switch {
+		case o.name == "l":
+			note(configRead)
+		case o.name == "f" || o.name == "t" || o.name == "z":
+		case len(o.name) == 1:
+			note(configWrite)
+		default:
+			note(configOption(o.name))
+		}
+	}
+	// A single key holds a dot; a single word without one is a subcommand,
+	// `edit` among them.
+	switch {
+	case action == configWrite:
+	case len(operands) > 0 && (operands[0] == "get" || operands[0] == "list"):
+		return nil
+	case action == configRead,
+		len(operands) == 0,
+		len(operands) == 1 && strings.Contains(operands[0], "."):
+		return nil
+	}
+	return []string{file}
+}
+
+// configOption is what the long option name, as written, is to `git config`:
+// the most a write of every option it could abbreviate, or a write where it
+// is none.
+func configOption(name string) int {
+	if kind, ok := configLong[name]; ok {
+		return kind
+	}
+	kind, found := configNoAction, false
+	for option, k := range configLong {
+		if abbreviates(name, option) {
+			kind, found = max(kind, k), true
+		}
+	}
+	if !found {
+		return configWrite
+	}
+	return kind
+}
+
+// mergeFileLong is every long option `git merge-file -h` lists in git 2.56.1,
+// with the `--no-` forms it lists.
+var mergeFileLong = []string{
+	"--stdout", "--no-stdout", "--object-id", "--no-object-id", "--diff3", "--no-diff3", "--zdiff3",
+	"--no-zdiff3", "--ours", "--no-ours", "--theirs", "--no-theirs", "--union", "--no-union",
+	"--diff-algorithm", "--marker-size", "--quiet", "--no-quiet",
+}
+
+// mergeFileWrites is the file `git merge-file` writes, its first operand,
+// where the last of `-p`, `--stdout` and `--no-stdout` does not have it
+// print, and the first option it does not have, which leaves the hook unable
+// to tell. git reads options after the paths too, up to `--`: `-p --no-stdout`,
+// `-Lx -Ly -Lz` and `--diff-algorithm histogram` each rewrote the first file.
+func mergeFileWrites(args []string) (written []string, unknown string) {
+	opts, operands := scanOptions(args, "L", "--diff-algorithm", "--marker-size")
+	prints := false
+	for _, o := range opts {
+		switch name := mergeFileOption(o.name); name {
+		case "":
+			if unknown == "" {
+				unknown = o.name
+				if len(o.name) == 1 {
+					unknown = "-" + o.name
+				}
+			}
+		case "p", "--stdout":
+			prints = true
+		case "--no-stdout":
+			prints = false
+		}
+	}
+	if !prints && len(operands) > 0 {
+		written = []string{operands[0]}
+	}
+	return written, unknown
+}
+
+// mergeFileOption is the option of merge-file's that name is, as git reads
+// it, or "" where it is none. An abbreviation of more than one is read as
+// the first that is not `--stdout`, so that a doubtful one writes.
+func mergeFileOption(name string) string {
+	switch {
+	case len(name) == 1:
+		if slices.Contains([]string{"p", "q", "L"}, name) {
+			return name
+		}
+		return ""
+	case slices.Contains(mergeFileLong, name):
+		return name
+	}
+	found := ""
+	for _, option := range mergeFileLong {
+		if abbreviates(name, option) && (found == "" || found == "--stdout") {
+			found = option
+		}
+	}
+	return found
+}
+
 // uniqWrites are uniq's operands after the first, which it writes, but for
 // `-`, standard output. -f, -s and -w take a value.
 func uniqWrites(args []string) []string {

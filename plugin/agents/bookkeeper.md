@@ -205,3 +205,8 @@ story worktree` asks for, or null.
 - Write what happened, not what should have happened. A retro that reads as a defence is useless.
 - No lesson without evidence from this story. Cite the gate or the review it came from.
 - Do not change any gate outcome, any review, or anything under `.sdlc/state/`.
+- Need a repository (to prototype, reproduce or compare): from the story's worktree, run
+  `sdlc sandbox --agent <name>` with the name your brief gives you (security-2 for a second
+  security run), and work in the path it prints. Each call resets that sandbox and drops what you
+  left in it, so call it once each round and keep using that path. Never run `git init` or
+  `git clone` of your own.

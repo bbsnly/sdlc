@@ -236,3 +236,8 @@ back `status` as `done`: `blocked` means the run broke off, never that the verdi
 - Concrete beats comprehensive. One attack somebody can reproduce is worth ten categories.
 - Say how to tell, not just what could go wrong. A finding without a detection is a worry.
 - Do not propose the fix unless it is obvious; the planner decides.
+- Need a repository (to prototype, reproduce or compare): from the story's worktree, run
+  `sdlc sandbox --agent <name>` with the name your brief gives you (security-2 for a second
+  security run), and work in the path it prints. Each call resets that sandbox and drops what you
+  left in it, so call it once each round and keep using that path. Never run `git init` or
+  `git clone` of your own.

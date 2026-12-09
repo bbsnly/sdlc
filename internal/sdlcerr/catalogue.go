@@ -353,6 +353,13 @@ var (
 	// tests alone, and a program that never ran for real was called done.
 	RunNotRecorded = register("SDLC-E0100",
 		`have the verifier run commands.run in the story's worktree and record under "## Run" in VERIFICATION.md the command, its exit status and what it showed for each criterion it exercised, naming the criterion by its id; the verifier stores the document with "sdlc artifact write verification", then pass the gate again`)
+
+	// SandboxRequired is a subagent's own repository refused: git init,
+	// clone, worktree add or a submodule spelling (US-127 AC-5). Each one an
+	// agent made per role and round left a git fsmonitor daemon running, and
+	// hundreds of them filled the machine's memory.
+	SandboxRequired = register("SDLC-E0101",
+		`run "sdlc sandbox --agent <your role>" once from the story's worktree and work in the directory it prints, with git as it stands there; make no repository of your own`)
 )
 
 // entry is one row of the catalogue.

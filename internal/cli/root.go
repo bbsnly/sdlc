@@ -83,6 +83,7 @@ func New(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 		newApproveCmd(),
 		newPromoteCmd(),
 		newReleaseCmd(),
+		newSandboxCmd(),
 		newCostCmd(),
 		newTraceCmd(),
 		newDoctorCmd(),
@@ -363,7 +364,14 @@ func openStore(cmd *cobra.Command) (*store.Store, *config.Project, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	return store.New(p).WithEnv(env.getenv).Reading(env.reads()), p, nil
+	s := store.New(p).WithEnv(env.getenv).Reading(env.reads())
+	// Before any reading and before the lock, which a sandbox's own would
+	// be: nothing recorded there is the story's (D-19), and a reading there
+	// said "No iteration running." of a story that was held (verifier F-5).
+	if err := refuseInSandbox(s); err != nil {
+		return nil, nil, err
+	}
+	return s, p, nil
 }
 
 // lockFresh is the lock take takes, and the git answers and the loop's files

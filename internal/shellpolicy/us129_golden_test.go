@@ -44,8 +44,15 @@ import (
 // approval refusal's reason and route (R-9), so the 127 lines of the commands
 // Inspect refuses as approval-is-a-human-decision were written again from the
 // answers before it with those two texts replaced, and nothing else; put the
-// old texts back and the old sums return. Each line is the sum
-// of one command, then the sum of its answers in us129Sessions' order.
+// old texts back and the old sums return. US-127 changes the answer of one
+// command on purpose: team_test.go:1523's failure message holds a backtick
+// substitution in a glob qualifier's place, which the fail-closed qualifier
+// reader of D-26, the implementer's recorded choice, counts as code, since
+// zsh ran code printed there, so a Bash session refuses it as
+// git-command-cannot-be-read. A person's unfreeze re-pinned that line, and
+// only that line was written again, from a prototype of the reader. Each
+// line is the sum of one command, then the sum of its answers in
+// us129Sessions' order.
 var us129Golden = filepath.Join("testdata", "us129_inspect.golden")
 
 // us129Sessions are corpusState's sessions, from Bash and from PowerShell.

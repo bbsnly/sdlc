@@ -207,6 +207,11 @@ type State struct {
 	// it: empty for the main conversation.
 	Agent string
 
+	// FromSubagent is whether the host says the call is a subagent's. Agent
+	// alone cannot say it: a main session started with an agent of the
+	// plugin carries one too (US-127, D-9).
+	FromSubagent bool
+
 	// Resolve, when set, gives the file a word of the command is on disk,
 	// repository-relative and slash-separated, or "" when it cannot say. A
 	// link to .sdlc, or on Windows a short name such as SDLC~1, names loop
@@ -315,6 +320,18 @@ type State struct {
 	// hold is the branch rule's finding for this call of Inspect, set by it.
 	hold *branchHold
 
+	// led is the first refusal of git led into the project or another
+	// checkout, which answers after the branch rule, where nothing else
+	// refused: a commit or a branch move led there keeps the rule it had,
+	// and `GIT_INDEX_FILE=<other> git add -A && git commit` is a commit in
+	// another checkout.
+	led *Finding
+
+	// gitDirs are the git directories the line gives a writing git that no
+	// rule places, noted by the program walk for the path walk, which places
+	// each word where its own command runs (gitDirAsked).
+	gitDirs *[]gitDirAsked
+
 	// whole is the command as it was written, as the plain reader read it, or
 	// nil; set by Inspect, and see plainCommand.
 	whole []plainRun
@@ -332,6 +349,10 @@ type Disk struct {
 	Entries func(dir string) Listing
 	Archive func(file string) Listing
 	IsDir   func(word string) bool
+	// Real is an absolute path with each link on the way to the deepest part
+	// of it that exists followed, slash-separated, or "" where it cannot say:
+	// what a git directory and a word naming a path in it are on disk.
+	Real func(word string) string
 	// Stories is the names in .sdlc/stories where the story records are
 	// kept, the main checkout's: which names are stories is only on disk.
 	Stories func() Listing
@@ -359,6 +380,11 @@ type Landing struct {
 	// Own is the project's own git directory, outside it, as a linked
 	// worktree's is: this checkout's, but a place no command writes by hand.
 	Own bool
+	// SandboxGit is the git directory of the held story's own sandbox for an
+	// agent (US-127, D-12): written by hand it is refused as any landing is,
+	// and git working there works in neither this repository nor another
+	// checkout, so an agent's commit, reset or checkout there goes through.
+	SandboxGit bool
 }
 
 // Finding is a refusal. An empty Rule means nothing objected.
@@ -370,7 +396,7 @@ type Finding struct {
 	// or braces.
 	Via string
 	// Code is the SDLC-E code a refusal has, where it has one: only those at
-	// a bound on links do.
+	// a bound on links do, and a subagent's repository of its own.
 	Code string
 }
 
@@ -837,7 +863,7 @@ func inspectOnce(command string, s State, reading assignments) (Finding, bool) {
 	if f, refused := checkRenamed(command, s, reading); refused {
 		return f, true
 	}
-	if f, refused := tableChanged(command, s.PowerShell, reading, read, func(value string) (Finding, bool) {
+	if f, refused := tableChanged(true, command, s.PowerShell, reading, read, func(value string) (Finding, bool) {
 		return inspectOnce(value, s, reading)
 	}); refused {
 		return f, true
@@ -885,7 +911,7 @@ func inspectWritten(command string, s State, reading assignments) (Finding, bool
 func inspectAs(asked, named string, s State, reading assignments) (Finding, bool) {
 	m := &memo{checked: map[spellingKey]bool{}, resolved: map[string]string{}, landed: map[string][]Landing{},
 		disk: &diskAnswers{}, whole: s.whole, tildes: namedDirectories(named, reading)}
-	s.hold = &branchHold{}
+	s.hold, s.led, s.gitDirs = &branchHold{}, &Finding{}, &[]gitDirAsked{}
 	s = s.bounded()
 	var f Finding
 	var ok bool
@@ -907,6 +933,9 @@ func inspectAs(asked, named string, s State, reading assignments) (Finding, bool
 	// The branch rule answers last, where nothing else refused the command.
 	if s.hold.found {
 		return s.hold.finding, true
+	}
+	if s.led.Rule != "" {
+		return *s.led, true
 	}
 	return Finding{}, false
 }
@@ -1125,10 +1154,12 @@ func (w *pathWalk) read(idx int, marked string, reading assignments) (Finding, b
 	evals := run.evals
 	w.enters(run, quoted)
 	run.cut = w.cutWords(idx, marked, reading)
+	redirects = append(redirects, w.gitWrites(segment, quoted, run, reading)...)
 	s.seen.tell(s, run.words)
 	// A find's expression is read once, here, for every rule that asks.
 	found := w.find(idx, segment, run, evals, reading)
 	at, atLost, atFrom := w.runsAt(run)
+	w.placeGitDirs(words, redirects, run, found, at, atLost)
 	s.seen.parents(s, at, run.words)
 	j := segmentRules{
 		command: w.command, exp: &found.exp, redirects: redirects, dir: at, lost: atLost, from: atFrom, unsure: w.unsure,
@@ -1241,16 +1272,9 @@ func (w *pathWalk) otherReadings(j segmentRules, segment string, cut []string, r
 // called %M (US-112, Gate 5). Only a segment that is one command, and opens
 // and closes no quote it does not close and open, is split again.
 func (w *pathWalk) asTheShellSplits(j segmentRules, segment string, quoted bool, run invocation, reading assignments) (Finding, bool) {
-	if quoted || !strings.ContainsAny(segment, `'"`) {
+	words, ok := w.splitByShell(segment, quoted, reading)
+	if !ok {
 		return Finding{}, false
-	}
-	l := lexUnder(segment, w.s.PowerShell, reading)
-	if l.unclosed || l.subshells.unread != nil || len(l.commands) != 1 {
-		return Finding{}, false
-	}
-	words := l.commands[0]
-	for len(words) > 0 && reading.is(words[0]) {
-		words = words[1:]
 	}
 	split := programUnderEval(words, reading)
 	if len(split.words) == 0 || len(run.words) > 0 && split.words[0] == run.words[0] {
@@ -1260,6 +1284,37 @@ func (w *pathWalk) asTheShellSplits(j segmentRules, segment string, quoted bool,
 		return tooManyReadings(words[0], false), true
 	}
 	return w.otherReadings(j, segment, run.cut, append([]invocation{split}, split.others...), reading)
+}
+
+// gitWrites are the files a git command in the segment writes by name, read
+// from the path rules' words and from the words as the shell splits them.
+// Split at the space in a quoted value, `git -c a.b='x y' config -f AGENTS.md
+// c.d e` was a subcommand called y to the path rules, and wrote AGENTS.md
+// unread (code review round 1, found on the way to security F-2).
+func (w *pathWalk) gitWrites(segment string, quoted bool, run invocation, reading assignments) []string {
+	written := gitRedirected(run.words)
+	if split, ok := w.splitByShell(segment, quoted, reading); ok {
+		written = append(written, gitRedirected(programUnderEval(split, reading).words)...)
+	}
+	return written
+}
+
+// splitByShell is the segment's command as the shell splits it into words,
+// where the segment has a quote in it, is one command, and opens and closes
+// no quote it does not close and open (see asTheShellSplits).
+func (w *pathWalk) splitByShell(segment string, quoted bool, reading assignments) ([]string, bool) {
+	if quoted || !strings.ContainsAny(segment, `'"`) {
+		return nil, false
+	}
+	l := lexUnder(segment, w.s.PowerShell, reading)
+	if l.unclosed || l.subshells.unread != nil || len(l.commands) != 1 {
+		return nil, false
+	}
+	words := l.commands[0]
+	for len(words) > 0 && reading.is(words[0]) {
+		words = words[1:]
+	}
+	return words, true
 }
 
 // cutWords are the words of the segment at idx, as the path rules read them,
@@ -1669,6 +1724,9 @@ func checkPrograms(text string, s State, reading assignments) (Finding, bool) {
 			_, ok := assigned(r.sets, "GIT_DIR")
 			return ok
 		})
+	if w.gitDirSet && !s.PowerShell && namesGitDirOnce(text) {
+		w.onlyGitDir, w.gitDirOnce = onlyGitDir(runs, subshells)
+	}
 	// Where each subshell is, as far as the words place it. The refusal reads
 	// a directory it cannot place as the project, which errs toward holding a
 	// commit back; the recorder cannot err that way, because a commit made in
@@ -1682,7 +1740,7 @@ func checkPrograms(text string, s State, reading assignments) (Finding, bool) {
 	w.cdPath = strings.Contains(strings.ToLower(text), "cdpath")
 	// What git will run, read with the variables each command runs with.
 	w.env = newEnvironment(text, s, subshells)
-	w.git = &gitRules{s: s, m: &memo{landed: map[string][]Landing{}}}
+	w.git = &gitRules{s: s, m: &memo{landed: map[string][]Landing{}}, text: text}
 	for _, r := range runs {
 		if f, ok := w.run(r, reading); ok {
 			return inSubscript(f, r), true
@@ -1734,8 +1792,13 @@ type programWalk struct {
 	dirs              map[int]string
 	lost              map[int]bool
 	gitDirSet, cdPath bool
-	env               *environment
-	git               *gitRules
+	// gitDirOnce is whether the line sets GIT_DIR once, by its words and as
+	// the walk read it, to onlyGitDir, a value that places it: git on the line
+	// then runs with that value or with none.
+	gitDirOnce bool
+	onlyGitDir string
+	env        *environment
+	git        *gitRules
 }
 
 // run applies the program rules to one command, and then follows a move it
@@ -1794,9 +1857,17 @@ func (w *programWalk) run(r ran, reading assignments) (Finding, bool) {
 	// would. Read from where the shell was, `env -C <main checkout> git
 	// commit` was a commit in this one.
 	at, placed := ranIn(r, dir)
-	// A directory of "" is the project.
+	// A directory of "" is the project. A GIT_DIR the line gives in words that
+	// place it is judged where it lands, as --git-dir is: read as the project,
+	// `GIT_DIR=.git git commit` in a subagent's own sandbox was refused while
+	// `git --git-dir=.git commit` there was not (US-127, test review round 26).
 	if w.gitDirSet {
-		dir, at = "", ""
+		dir = ""
+		if gitDir, ok := w.givenGitDir(r); ok {
+			commit.words = withGitDir(commitWords(r, commit), gitDir)
+		} else {
+			at = ""
+		}
 	}
 	if f, ok := w.git.commit(r, at, commit, placed && !unplaced, false); ok {
 		return f, true
@@ -1979,6 +2050,91 @@ var setsGitDir = sync.OnceValue(func() *regexp.Regexp {
 	return regexp.MustCompile(`(?i)\bgit_dir=|env:[\\/]?git_dir\b|setenvironmentvariable\(\s*['"]git_dir['"]`)
 })
 
+// namesGitDirOnce reports whether text names GIT_DIR once, as written and with
+// its quotes and backslashes taken out, other than in a bare `export GIT_DIR`,
+// which hands on the value it has and gives it none. A loop, a nameref,
+// `read`, `unset` or `printf -v` sets it again only by naming it: `export
+// GIT_DIR=.git; for GIT_DIR in <main checkout>/.git; do git commit; done` sets
+// it twice, and only the first is a setting the walk reads.
+func namesGitDirOnce(text string) bool {
+	once := func(s string) bool {
+		s = strings.ToUpper(s)
+		return strings.Count(s, "GIT_DIR")-len(exportsGitDir().FindAllStringIndex(s, -1)) == 1
+	}
+	return once(text) && once(unescaped.Replace(text))
+}
+
+// exportsGitDir matches a bare `export GIT_DIR`, in upper case.
+var exportsGitDir = sync.OnceValue(func() *regexp.Regexp {
+	return regexp.MustCompile(`\bEXPORT\s+GIT_DIR(?:[\s;&|)]|$)`)
+})
+
+// onlyGitDir is the value GIT_DIR is given, where every setting of it the
+// walk read gives the same one, in front of a program, for the commands
+// after, or to a script handed to a shell, and that value places it.
+func onlyGitDir(runs []ran, t *subshells) (string, bool) {
+	var values []string
+	note := func(assigns []string) {
+		if v, ok := assigned(assigns, "GIT_DIR"); ok && !slices.Contains(values, v) {
+			values = append(values, v)
+		}
+	}
+	for _, r := range runs {
+		note(r.sets)
+		note(r.env)
+	}
+	for _, env := range t.env {
+		note(env)
+	}
+	if len(values) != 1 || !placesGitDir(values[0]) {
+		return "", false
+	}
+	return values[0], true
+}
+
+// placesGitDir reports whether a value of GIT_DIR names a directory the words
+// show: not empty, not one the shell has yet to expand, and not one the hook
+// could not work out.
+func placesGitDir(v string) bool {
+	c := clean(v)
+	return c != "" && v != unknownValue && !strings.ContainsAny(c, "$`%") && !shellDirectory(c)
+}
+
+// givenGitDir is the repository GIT_DIR gives r, where the line gives it in
+// words that place it: in front of r, which is the one r runs with whatever
+// came before, or set once on the line and carried to r by the walk, as an
+// export and a shell handed it are. Anything else leaves the commit read as
+// the project's: one the shell has yet to expand; one set more than once,
+// where a function or a string run later may set it again; PowerShell's,
+// which the walk does not read as a setting; and git in a function or an
+// alias called with it, which the walk reads where it is written and not
+// where it runs, so that neither its place nor its GIT_DIR is known.
+func (w *programWalk) givenGitDir(r ran) (string, bool) {
+	if v, ok := assigned(r.env, "GIT_DIR"); ok {
+		return v, placesGitDir(v)
+	}
+	v, here, ok := w.env.get(r, "GIT_DIR")
+	return v, w.gitDirOnce && ok && here && v == w.onlyGitDir
+}
+
+// commitWords are the words the commit rules read for r: the reading's
+// where it gave some, and r's own otherwise.
+func commitWords(r ran, c gitCommit) []string {
+	if c.words != nil {
+		return c.words
+	}
+	return r.words
+}
+
+// withGitDir is git's words given the repository gitDir by --git-dir, as
+// GIT_DIR gives it; one of their own wins, as it does in git.
+func withGitDir(words []string, gitDir string) []string {
+	if !isGit(words) || gitDirOf(words[1:]) != "" {
+		return words
+	}
+	return append([]string{words[0], optGitDirEquals + gitDir}, words[1:]...)
+}
+
 // runsHere are the commands that run a script in the shell that calls them,
 // where a `cd` inside it moves the command line around it.
 var runsHere = map[string]bool{
@@ -2057,7 +2213,7 @@ func humanDecisionsOnce(command string, powerShell bool, storyWaits func(dir str
 	if f, ok := secondSession(command, powerShell, read, reading); ok {
 		return f, true
 	}
-	if f, ok := tableChanged(command, powerShell, reading, read, func(value string) (Finding, bool) {
+	if f, ok := tableChanged(false, command, powerShell, reading, read, func(value string) (Finding, bool) {
 		return humanDecisionsOnce(value, powerShell, storyWaits, reading)
 	}); ok {
 		return f, true
@@ -2142,7 +2298,8 @@ func humanDecisionsAt(text string, powerShell, undecoded bool, storyWaits func(d
 // stands.
 func renamedDecisions(runs []ran, places map[int]decisionPlace, t *subshells, text string, powerShell, undecoded bool,
 	storyWaits func(dir string) bool) (Finding, bool) {
-	for _, r := range renamedRuns(runs) {
+	spliced, _ := renamedRuns(runs)
+	for _, r := range spliced {
 		if f, ok := humanDecisionBy(r, placeIn(places, t.parent, r.group), text, powerShell, undecoded, storyWaits); ok {
 			return renamedFinding(f, r), true
 		}
@@ -2645,11 +2802,12 @@ func runsSubcommand(words []string, sub string) bool {
 // a person runs that was refused there stopped being refused. The flags of
 // `sdlc decide` are read both ways for the same reason (US-131 T-8), so an
 // option or a choice worded as a person's command is refused with it, and so is
-// the --role of `sdlc finding list` (US-159).
+// the --role of `sdlc finding list` (US-159), and the --agent and --at of `sdlc
+// sandbox` (US-127).
 func flagReadBothWays(word string) bool {
 	switch word {
 	case "--model", "--effort", "--important", "--nits", "--finding", "--needs-test-change",
-		"--question", "--option", "--chosen", "--by", "--role":
+		"--question", "--option", "--chosen", "--by", "--role", "--agent", "--at":
 		return true
 	}
 	return false
@@ -2664,7 +2822,7 @@ var ValueFlags = map[string]bool{
 	"--usd": true, "--model": true, "--effort": true,
 	"--important": true, "--nits": true, "--finding": true, "--needs-test-change": true,
 	"--question": true, "--option": true, "--chosen": true, "--by": true, "--role": true,
-	"--ran": true, "--real-run": true,
+	"--ran": true, "--real-run": true, "--agent": true, "--at": true,
 }
 
 // checkCommit puts the commit gate in front of the commit, for a commit in this
@@ -2929,7 +3087,8 @@ func (q pathQuestion) takesTheRecord() (Finding, bool) {
 			return recordFinding(loopStateDir), true
 		}
 	}
-	if discardsTheWorkTree(run.words) && (inThisRepository(run.words, q.dir, q.s) || inAnotherCheckout(run.words, q.dir, q.s, q.m)) {
+	if discardsTheWorkTree(run.words) && (inThisRepository(run.words, q.dir, q.s) ||
+		inAnotherCheckout(run.words, q.dir, q.s, q.m, gitVariables(q.segment, run, q.dir, q.s.PowerShell)...)) {
 		return recordFinding(loopStateDir), true
 	}
 	return Finding{}, false
@@ -2984,6 +3143,15 @@ func loopFileFinding(c string, s State, m *memo) (Finding, bool) {
 	}
 	if m.outside(s, c) {
 		return Finding{}, false
+	}
+	// An option's value given after `=`, a path outside the project, is
+	// placed as that path, through the landings any other word gets: read as
+	// a name in the project, `git --work-tree=<own sandbox> checkout -f -- .`
+	// held a `.git` and was refused in the sandbox it works in, while
+	// `--work-tree=<main>/.git/x` lands in the main repository's .git.
+	if name, value, ok := strings.Cut(c, "="); ok && s.Shared != nil && !strings.Contains(name, "/") &&
+		isAbsolute(clean(value)) && m.resolve(s, clean(value)) == "" {
+		return loopFileFinding(value, s, m)
 	}
 	if hit, ok := protectedPath(c, s.Backlog, s.ReviewPolicy); ok {
 		f := Finding{

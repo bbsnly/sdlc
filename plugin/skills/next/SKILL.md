@@ -40,7 +40,7 @@ Run `sdlc status --json`.
 
   Still not found: say where it went, that a new session sees it, and stop. Do not work the
   gates by hand.
-- `SDLC-E0002`: the project is not set up. Tell the user, offer to run `sdlc init`, and stop until
+- `SDLC-E0002`: the project is not set up. Tell the user, offer `sdlc init`, and stop until
   they answer.
 - `SDLC-E0001`: this is not a Git repository. Say so and stop.
 - Otherwise read `active` and `next_gate`. With a story active, run `sdlc start --json` first. Check
@@ -50,7 +50,7 @@ Run `sdlc status --json`.
 
 Begin every brief you give an agent with `sdlc:next runbook, story <ID>`, and the gate. An
 agent stops on a brief without it; give it the brief again with that line first.
-If the agents are not available, the plugin is not installed: tell the user to run
+Without the agents, the plugin is not installed: tell the user to run
 `/plugin marketplace add bbsnly/sdlc` and `/plugin install sdlc@sdlc`, and stop.
 
 ## Where the story is worked
@@ -106,8 +106,8 @@ only for a hand-over or `sdlc stop`.
 
 ## If a command fails
 
-Show the user a failure's `error`, `why` and `fix` verbatim, and do not retry a command that
-failed for a reason that has not changed.
+Show the user a failure's `error`, `why` and `fix` verbatim; do not retry it while its
+reason stands.
 
 ## Gate 1 — Select the story
 
@@ -152,9 +152,10 @@ story, to record it. Do not write or amend the staffing yourself. With no `staff
 status, the project manager is disabled: skip every step that names it. Before every later
 delegation run `sdlc staffing show --gate <gate> --json --brief` and delegate only to its
 `at_gate`, each with the model and effort asked for, and one run per instance (`security-2`
-for `sdlc:security`), with that one name in its brief. When an agent's work falls short or the work
-changes, tell `sdlc:project-manager`; if its `details.cannot_staff` is set, escalate with it. Put
-the check a `check` amendment names (`sdlc staffing show`) in that agent's next brief.
+for `sdlc:security`), each named in its brief. Each agent makes no repository of its own and
+calls `sdlc sandbox --agent` once each round. When an agent falls short or the work changes, tell
+`sdlc:project-manager`; if its `details.cannot_staff` is set, escalate with it. Put
+the check a `check` amendment names in that agent's next brief.
 
 An agent `staffing show` lists in `by_hand` is disabled, and its work is a person's: delegate the
 rest of `at_gate`, then `sdlc escalate work_by_hand --message "<the gate, what it needs>"`, and

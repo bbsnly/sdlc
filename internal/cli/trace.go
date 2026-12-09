@@ -2,7 +2,6 @@ package cli
 
 import (
 	"cmp"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/bbsnly/sdlc/internal/model"
 	"github.com/bbsnly/sdlc/internal/sdlcerr"
-	"github.com/bbsnly/sdlc/internal/shellpolicy"
 	"github.com/bbsnly/sdlc/internal/store"
 	"github.com/bbsnly/sdlc/internal/trace"
 )
@@ -242,11 +240,11 @@ func traceOne(cmd *cobra.Command, id string) error {
 			WithFix(`"sdlc story list" shows each story's status, and a story has a record once it has been started`)
 	}
 	record := latest.Record
-	reading, traced, err := readTrace(latest.Dir, id)
+	rp, fold, traced, err := readStory(latest.Dir, id, record)
 	if err != nil {
 		return err
 	}
-	st := storyReport(id, replayOf(record, traced), record, reading, traced)
+	st := storyReport(id, rp, record, fold, traced)
 	st.Earlier = earlierOf(cmd, id, kept, latest)
 	st.title = story.Title
 	if wantJSON(cmd) {
@@ -255,22 +253,46 @@ func traceOne(cmd *cobra.Command, id string) error {
 	return writeStoryTrace(cmd.OutOrStdout(), st)
 }
 
-// readTrace reads a story's trace. One that is not there is a story that
-// predates tracing; one that is there and cannot be read is said to be, and
-// never read as missing, which would say something false.
-func readTrace(dir, id string) (trace.Reading, bool, error) {
-	reading, err := trace.Read(dir)
+// readTrace reports whether a story's trace is there to be read. One that is
+// not there is a story that predates tracing; one that is there and cannot be
+// read is said to be, and never read as missing, which would say something
+// false.
+func readTrace(dir, id string) (bool, error) {
+	f, _, err := trace.Open(dir)
 	switch {
 	case err == nil:
-		return reading, true, nil
+		_ = f.Close()
+		return true, nil
 	case errors.Is(err, fs.ErrNotExist):
-		return trace.Reading{}, false, nil
+		return false, nil
 	}
-	return trace.Reading{}, false, sdlcerr.New(sdlcerr.StateUnreadable,
+	return false, unreadableTrace(dir, id, err)
+}
+
+// unreadableTrace is the refusal of a trace that is there and cannot be read.
+func unreadableTrace(dir, id string, err error) error {
+	return sdlcerr.New(sdlcerr.StateUnreadable,
 		"the trace of "+id+" could not be read",
 		"it is there, and it is not one regular file sdlc can read").
 		WithFix("check that " + traceShown(dir, id) + " is one regular file you can read, " +
 			"not a directory, a link or a named pipe; sdlc only ever appends to it").WithCause(err)
+}
+
+// readStory is a story's replay, its trace folded with it, and whether it
+// was traced. Where the trace cannot be read, the error says so, and the
+// replay and the fold are those of a story that was not traced.
+func readStory(dir, id string, record *model.Record) (*replay, *traceFold, bool, error) {
+	rp := replayOf(record, true)
+	fold, err := foldTrace(dir, rp)
+	if err == nil {
+		return rp, fold, true, nil
+	}
+	rp = replayOf(record, false)
+	if errors.Is(err, fs.ErrNotExist) {
+		// A story that predates tracing.
+		return rp, newTraceFold(rp), false, nil
+	}
+	return rp, newTraceFold(rp), false, unreadableTrace(dir, id, err)
 }
 
 // traceShown is the trace in dir by its slash path from the project's root.
@@ -285,10 +307,9 @@ func traceShown(dir, id string) string {
 }
 
 // storyReport is a story's figures, from its record and its trace.
-func storyReport(id string, rp *replay, record *model.Record, reading trace.Reading, traced bool) storyTrace {
-	lines, bad := measuredLines(reading.Records)
+func storyReport(id string, rp *replay, record *model.Record, fold *traceFold, traced bool) storyTrace {
 	st := storyTrace{
-		Story: id, Traced: traced, SkippedLines: reading.Skipped + bad, Truncated: reading.Truncated,
+		Story: id, Traced: traced, SkippedLines: fold.skipped, Truncated: fold.truncated,
 		Total:      figuresOf("", rp.splitOf(rp.whole), rp.agentsKnown, rp.agentsKnown),
 		Gates:      []spanFigures{},
 		Unfinished: []unfinishedRun{},
@@ -296,8 +317,8 @@ func storyReport(id string, rp *replay, record *model.Record, reading trace.Read
 		Reviewers:  record.ReviewerRounds(),
 		unpaired:   rp.unpaired,
 	}
-	if reading.TruncatedAt != "" {
-		st.TruncatedAt = &reading.TruncatedAt
+	if fold.truncatedAt != "" {
+		st.TruncatedAt = &fold.truncatedAt
 	}
 	st.ImplementationCommands = gateCommandsOf(record)
 	st.maturityFigures = maturityOf(record)
@@ -317,29 +338,13 @@ func storyReport(id string, rp *replay, record *model.Record, reading trace.Read
 	if !traced {
 		return st
 	}
-	st.AgentTypes = agentTypeRows(lines, rp)
-	st.Main = mainRows(lines, rp)
-	st.Shell, st.Tests = shellRows(lines)
-	st.Refusals = refusalRows(lines)
-	st.Diff = lastDiff(lines)
-	st.unmeasured, st.uncountedRuns, st.uncountedTurns = unmeasuredOf(lines, rp)
+	st.AgentTypes = fold.agentTypeRows()
+	st.Main = fold.mainRows()
+	st.Shell, st.Tests = fold.shellRows()
+	st.Refusals = fold.refusalRows()
+	st.Diff = fold.diff
+	st.unmeasured, st.uncountedRuns, st.uncountedTurns = fold.unmeasured(), fold.uncountedRuns, fold.uncountedTurns
 	return st
-}
-
-// measuredLines is each record in measured's shape. A record whose fields
-// will not take it is counted with the lines skipped.
-func measuredLines(records []trace.Record) (lines []measured, bad int) {
-	lines = make([]measured, 0, len(records))
-	for _, r := range records {
-		raw, err := json.Marshal(r)
-		var m measured
-		if err != nil || json.Unmarshal(raw, &m) != nil {
-			bad++
-			continue
-		}
-		lines = append(lines, m)
-	}
-	return lines, bad
 }
 
 func secondsOf(d time.Duration) *float64 {
@@ -356,32 +361,6 @@ func figuresOf(gate string, s split, agentsKnown, restKnown bool) spanFigures {
 		f.Unaccounted = secondsOf(s.rest)
 	}
 	return f
-}
-
-// agentTypeRows is the cost of each kind of agent, from its runs.
-func agentTypeRows(lines []measured, rp *replay) []agentTypeRow {
-	rows := []agentTypeRow{}
-	index := map[string]int{}
-	for _, l := range lines {
-		if l.Kind != trace.KindAgentRun {
-			continue
-		}
-		i, ok := index[l.AgentType]
-		if !ok {
-			i = len(rows)
-			index[l.AgentType] = i
-			rows = append(rows, agentTypeRow{
-				AgentType: l.AgentType, Models: map[string]trace.Tokens{}, Tools: map[string]int64{},
-				Asked: []askedPair{}, ObservedModels: []string{}, ObservedEfforts: []string{},
-			})
-		}
-		rows[i].add(l, rp)
-	}
-	for i := range rows {
-		rows[i].finish()
-	}
-	slices.SortFunc(rows, func(a, b agentTypeRow) int { return cmp.Compare(a.AgentType, b.AgentType) })
-	return rows
 }
 
 func (a *agentTypeRow) add(l measured, rp *replay) {
@@ -452,107 +431,6 @@ func addTokens(into, from map[string]trace.Tokens) {
 	}
 }
 
-// mainRows is the main conversation's tokens, by the gate in force when each
-// turn ended.
-func mainRows(lines []measured, rp *replay) []mainRow {
-	byGate := map[model.Gate]map[string]trace.Tokens{}
-	for _, l := range lines {
-		at, err := time.Parse(time.RFC3339Nano, l.At)
-		if l.Kind != trace.KindTurn || err != nil {
-			continue
-		}
-		g := rp.gateAt(at)
-		if byGate[g] == nil {
-			byGate[g] = map[string]trace.Tokens{}
-		}
-		addTokens(byGate[g], l.Models)
-	}
-	rows := []mainRow{}
-	for _, g := range append(slices.Clone(model.Gates), "") {
-		if models, ok := byGate[g]; ok {
-			rows = append(rows, mainRow{Gate: string(g), Models: models})
-		}
-	}
-	return rows
-}
-
-// shellRows is the shell commands by class, and the test runs among them.
-func shellRows(lines []measured) ([]shellRow, *testRuns) {
-	rows := []shellRow{}
-	totals := map[string]int64{}
-	tests := &testRuns{}
-	var testTime int64
-	for _, l := range lines {
-		if l.Kind != "shell" {
-			continue
-		}
-		i := slices.IndexFunc(rows, func(r shellRow) bool { return r.Class == l.Class })
-		if i < 0 {
-			i = len(rows)
-			rows = append(rows, shellRow{Class: l.Class})
-		}
-		rows[i].Count++
-		if l.DurationMS != nil {
-			totals[l.Class] += *l.DurationMS
-			rows[i].Longest = max(rows[i].Longest, float64(*l.DurationMS)/1000)
-		}
-		if l.Class != shellpolicy.ClassTest {
-			continue
-		}
-		tests.Count++
-		if l.DurationMS != nil {
-			testTime += *l.DurationMS
-		}
-		switch l.Outcome {
-		case "pass":
-			tests.Passes++
-		case "fail":
-			tests.Failures++
-		}
-	}
-	for i := range rows {
-		rows[i].Total = float64(totals[rows[i].Class]) / 1000
-	}
-	tests.Time = float64(testTime) / 1000
-	slices.SortFunc(rows, func(a, b shellRow) int { return cmp.Compare(a.Class, b.Class) })
-	return rows, tests
-}
-
-// refusalRows counts the refusals by rule, agent type and code.
-func refusalRows(lines []measured) []refusalRow {
-	rows := []refusalRow{}
-	for _, l := range lines {
-		if l.Kind != "refusal" {
-			continue
-		}
-		key := refusalRow{Rule: l.Rule, AgentType: l.AgentType, Code: l.Code}
-		i := slices.IndexFunc(rows, func(r refusalRow) bool {
-			return r.Rule == key.Rule && r.AgentType == key.AgentType && r.Code == key.Code
-		})
-		if i < 0 {
-			i = len(rows)
-			rows = append(rows, key)
-		}
-		rows[i].Count++
-	}
-	slices.SortFunc(rows, func(a, b refusalRow) int {
-		return cmp.Or(cmp.Compare(a.Rule, b.Rule), cmp.Compare(a.AgentType, b.AgentType), cmp.Compare(a.Code, b.Code))
-	})
-	return rows
-}
-
-// lastDiff is the change the commit gate last measured, or nil where it
-// measured none.
-func lastDiff(lines []measured) *diffFigures {
-	for _, l := range slices.Backward(lines) {
-		if l.Kind == "diff" {
-			d := l.diffFigures
-			return &d
-		}
-	}
-	return nil
-}
-
 // reviewRows is each gate's review rounds and blocks, in the loop's order.
 func reviewRows(record *model.Record) []reviewRow {
 	rows := []reviewRow{}
@@ -574,29 +452,6 @@ func reviewRows(record *model.Record) []reviewRow {
 		}
 	}
 	return rows
-}
-
-// unmeasuredOf counts what the trace should hold and does not: subagent runs
-// that ended with no agent_run, and runs and turns recorded without counts.
-func unmeasuredOf(lines []measured, rp *replay) (unmeasured, uncountedRuns, uncountedTurns int) {
-	ran := map[string]bool{}
-	for _, l := range lines {
-		switch {
-		case l.Kind == trace.KindAgentRun:
-			ran[l.AgentID] = true
-			if l.Responses == nil {
-				uncountedRuns++
-			}
-		case l.Kind == trace.KindTurn && l.Responses == nil:
-			uncountedTurns++
-		}
-	}
-	for id := range rp.endedIDs {
-		if !ran[id] {
-			unmeasured++
-		}
-	}
-	return unmeasured, uncountedRuns, uncountedTurns
 }
 
 // ------------------------------------------------------------------ text
@@ -969,14 +824,12 @@ func allRowOf(cmd *cobra.Command, s *store.Store, id string) (allTraceRow, bool,
 		return allTraceRow{}, false, err
 	}
 	record, dir := latest.Record, latest.Dir
-	reading, traced, err := readTrace(dir, id)
+	rp, fold, traced, err := readStory(dir, id, record)
 	if err != nil {
 		fmt.Fprintf(cmd.ErrOrStderr(), "sdlc: the trace of %s could not be read, so its row shows only what its "+
 			"gate record holds; \"sdlc trace %s\" says why\n", id, id)
 	}
-	rp := replayOf(record, traced)
-	st := storyReport(id, rp, record, reading, traced)
-	lines, _ := measuredLines(reading.Records)
+	st := storyReport(id, rp, record, fold, traced)
 	row := allTraceRow{
 		Story: id, Start: trace.Stamp(rp.whole.from), Wall: st.Total.Wall, Agents: st.Total.Agents, Person: st.Total.Person,
 		Escalations: map[string]int{}, Restaffings: restaffingsOf(record), ReviewRounds: map[string]int{}, Reviewers: st.Reviewers,
@@ -1004,7 +857,7 @@ func allRowOf(cmd *cobra.Command, s *store.Store, id string) (allTraceRow, bool,
 		row.ReviewRounds[r.Gate] = r.Rounds
 	}
 	if traced {
-		addTracedColumns(&row, lines, st)
+		addTracedColumns(&row, fold, st)
 	}
 	return row, true, nil
 }
@@ -1024,17 +877,8 @@ func restaffingsOf(record *model.Record) map[string]int {
 	return counts
 }
 
-func addTracedColumns(row *allTraceRow, lines []measured, st storyTrace) {
-	var tokens, peak int64
-	for _, l := range lines {
-		if l.Kind != trace.KindAgentRun && l.Kind != trace.KindTurn {
-			continue
-		}
-		for _, t := range l.Models {
-			tokens += t.Input + t.CacheRead + t.CacheWritten + t.Output
-		}
-		peak = max(peak, l.PeakContext)
-	}
+func addTracedColumns(row *allTraceRow, fold *traceFold, st storyTrace) {
+	tokens, peak := fold.tokens, fold.peak
 	refusals := 0
 	for _, r := range st.Refusals {
 		refusals += r.Count

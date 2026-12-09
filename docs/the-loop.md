@@ -8,6 +8,7 @@
 - [Rework and review rounds](#rework-and-review-rounds)
 - [Maturity](#maturity)
 - [Several stories at once](#several-stories-at-once)
+- [Agents' sandboxes](#agents-sandboxes)
 - [Landing](#landing)
 - [Where a story's records live](#where-a-storys-records-live)
 
@@ -246,6 +247,21 @@ If the sections no longer fit what trunk holds, the story still lands and
 put the story's sections over trunk's, or `/sdlc:remap AUTH-3 --drop` to
 discard them. Only you can choose, because nobody reviewed either text.
 
+## Agents' sandboxes
+
+An agent that needs a repository to prototype, reproduce or compare in gets one
+from `sdlc sandbox`: a clone that shares your repository's objects, at
+`.git/sdlc/sandboxes/AUTH-3/<agent>`, outside every checkout. Each agent has one
+for the story, made afresh each round, with git's fsmonitor off so it starts no
+background daemon. The hook refuses an agent's `git init`, `git clone` and the
+other git commands that make a repository
+([`repository-of-its-own`](enforcement.md#repository-of-its-own)).
+
+The sandboxes go with the story. The landing removes them, `sdlc release`
+removes them and keeps the worktree, and the next `sdlc start` removes those of
+a dropped story. `sdlc status` lists a story's sandboxes, and `sdlc doctor`
+lists any left behind, with the command that removes each.
+
 ## Landing
 
 A story is done when it lands: when trunk moves forward to its commits.
@@ -260,9 +276,9 @@ A story is done when it lands: when trunk moves forward to its commits.
 - your commands pass on what is about to become trunk.
 
 Then trunk moves, the story becomes `done`, its freeze is lifted and its
-worktree and branch are removed, except a worktree with uncommitted changes,
-which is kept. Nothing is pushed. The backlog and the story's directory wait in
-your project for you to commit them.
+worktree, branch and [sandboxes](#agents-sandboxes) are removed, except a
+worktree with uncommitted changes, which is kept. Nothing is pushed. The
+backlog and the story's directory wait in your project for you to commit them.
 [Stopping and resuming a story](guides/stopping-and-resuming-a-story.md) shows
 what the stop prints.
 
@@ -294,6 +310,9 @@ Everything a story leaves behind is plain text under `.sdlc/`:
       trace.jsonl                what the story cost
   worktrees/AUTH-3/              the story's checkout, while it is under way
 ```
+
+The agents' [sandboxes](#agents-sandboxes) are not under `.sdlc/`: they are in
+`.git/sdlc/sandboxes/` until the story ends.
 
 Read the record with `sdlc status` and `sdlc log`, not `gate-record.json`.
 Commit the story's directory once it has landed: it is the history of the

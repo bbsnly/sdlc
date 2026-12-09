@@ -62,26 +62,80 @@ type changeWalk struct {
 	aliases    map[string]string
 	nameref    bool
 	values     []string
+	// t is what step 22 reads of the same walk: the changes it does not
+	// substitute, and the values the walk does not hold.
+	t unreadTables
 }
 
 // tableChanged refuses a later review or person's command on a line that
 // changes what a name runs, on any of the line's readings. ask reads a
 // value as a command under the entry point the line came in by, and read
-// makes the line's readings, once for every rule that walks them.
-func tableChanged(command string, powerShell bool, reading assignments, read func(string, bool) []pair,
+// makes the line's readings, once for every rule that walks them. inspect is
+// set for Inspect, whose git rules a qualifier that runs code makes unreadable;
+// HumanDecisions reads only a person's commands.
+func tableChanged(inspect bool, command string, powerShell bool, reading assignments, read func(string, bool) []pair,
 	ask func(string) (Finding, bool)) (Finding, bool) {
-	for _, p := range read(command, powerShell) {
-		if f, ok := changedOn(p.text, powerShell, reading, ask); ok {
+	readings := read(command, powerShell)
+	runsOf := make([][]ran, len(readings))
+	flags := make([]flagLists, len(readings))
+	// A trigger in any reading turns the group reading on for every one:
+	// `eval "setopt globsubst"` ran a qualifier written in the outer text.
+	subst := false
+	for i, p := range readings {
+		runsOf[i] = withAliasLines(p.text, powerShell, reading)
+		if !powerShell {
+			flags[i] = scanFlags(p.text)
+			subst = subst || globSubstituted(p.text, flags[i].closers, runsOf[i])
+		}
+	}
+	for i, p := range readings {
+		// The whole command goes with the outer reading only: it holds the
+		// here-document bodies that reading's text leaves out.
+		line := ""
+		if i == 0 {
+			line = command
+		}
+		if f, ok := changedOn(inspect, subst, line, p.text, runsOf[i], flags[i], powerShell, reading, ask); ok {
 			return f, true
 		}
 	}
 	return Finding{}, false
 }
 
-func changedOn(text string, powerShell bool, reading assignments, ask func(string) (Finding, bool)) (Finding, bool) {
-	runs := withAliasLines(text, powerShell, reading)
-	w := changeWalk{powerShell: powerShell, names: map[string]bool{}, aliases: map[string]string{}}
-	for _, r := range runs {
+func changedOn(inspect, subst bool, line, text string, runs []ran, flags flagLists, powerShell bool, reading assignments,
+	ask func(string) (Finding, bool)) (Finding, bool) {
+	w := changeWalk{powerShell: powerShell, names: map[string]bool{}, aliases: map[string]string{},
+		t: unreadTables{line: line, subst: map[string]int{}, unheld: map[string]unheldValue{}}}
+	if !powerShell {
+		w.t.scanText(text, flags)
+	}
+	if f, ok := w.walk(runs, reading); ok {
+		return f, true
+	}
+	if f, ok := w.askAll(ask); ok {
+		return f, true
+	}
+	if f, ok := w.orderFree(runs); ok {
+		return f, true
+	}
+	if inspect && !powerShell {
+		if f, ok := w.t.verdict(text, runs); ok {
+			return f, true
+		}
+	}
+	if f, ok := w.t.unheldFinding(runs); ok {
+		return f, true
+	}
+	if !powerShell && qualifierRuns(text, subst) {
+		return qualifierFinding(inspect, runs)
+	}
+	return Finding{}, false
+}
+
+// walk reads the runs in order: each against the changes before it, then for
+// the change it makes.
+func (w *changeWalk) walk(runs []ran, reading assignments) (Finding, bool) {
+	for i, r := range runs {
 		// A value a change runs, and a script read again on its marks, are
 		// read where they stand by every rule; they are no later run.
 		if r.extra || r.value {
@@ -92,11 +146,46 @@ func changedOn(text string, powerShell bool, reading assignments, ask func(strin
 				return f, true
 			}
 		}
+		w.t.at = i
 		if f, ok := w.record(r, reading); ok {
 			return f, true
 		}
 	}
-	return w.askValues(ask)
+	return Finding{}, false
+}
+
+// askAll asks the rules of each value a nameref may have written, and of
+// each default an assigning expansion gives a code list's entry.
+func (w *changeWalk) askAll(ask func(string) (Finding, bool)) (Finding, bool) {
+	if f, ok := w.askValues(ask); ok {
+		return f, true
+	}
+	for _, v := range w.t.defaults {
+		if f, ok := ask(v); ok {
+			return f, true
+		}
+	}
+	return Finding{}, false
+}
+
+// orderFree reads every run the walk kept with the line's final changes,
+// since a use written before a change runs the new meaning in a function
+// called after it, a loop's next pass or a trap (red-team F-17). sdlc
+// written out keeps the reading it has where it stands.
+func (w *changeWalk) orderFree(runs []ran) (Finding, bool) {
+	if !w.changed() {
+		return Finding{}, false
+	}
+	for _, r := range runs {
+		words, _ := linedUp(r.words, r.marked)
+		if r.extra || len(words) == 0 || isSdlc(words[0]) {
+			continue
+		}
+		if f, ok := w.later(r); ok {
+			return f, true
+		}
+	}
+	return Finding{}, false
 }
 
 // withAliasLines are a line's runs with each git alias's command line walked
@@ -183,6 +272,7 @@ func (w *changeWalk) assigned(r ran, a assignment) {
 		w.note(r, true)
 	}
 	w.tableWrite(r, a.name, a.subscript, a.indexed, a.value)
+	w.t.assigned(r, a)
 }
 
 // actsOnAnyName reports whether a function of this name runs with words of
@@ -240,17 +330,46 @@ func (w *changeWalk) byProgram(r ran, words, marks []string, reading assignments
 	case program == "set":
 		w.setA(r, words, marks)
 	case program == "print", program == "printf":
-		for i := 1; i+1 < len(words); i++ {
-			if words[i] == "-v" {
-				name, rest, indexed := strings.Cut(words[i+1], "[")
-				w.tableWrite(r, name, strings.TrimSuffix(rest, "]"), indexed, "")
+		w.printV(r, program, words, marks)
+	case program == "mapfile", program == "readarray":
+		w.mapfile(r, program, words, marks)
+	case program == "emulate":
+		w.t.callback(words, marks)
+	case program == "zstyle" && slices.Contains(words[1:], "-e"):
+		w.t.second("`zstyle -e` stores code that a later `zstyle` lookup runs", zstyleRoute)
+	}
+	if valueWriters[base(words[0])] {
+		for i := 1; i < len(words); i++ {
+			if !strings.HasPrefix(words[i], "-") {
+				w.t.operand(base(words[0]), marks[i])
 			}
 		}
-	case program == "mapfile", program == "readarray":
-		if commandTable(words[len(words)-1]) {
-			w.note(r, true)
+	}
+}
+
+// printV reads print's and printf's `-v NAME`, a write to NAME, and print's
+// `-P`.
+func (w *changeWalk) printV(r ran, program string, words, marks []string) {
+	for i := 1; i+1 < len(words); i++ {
+		if words[i] == "-v" {
+			name, rest, indexed := strings.Cut(words[i+1], "[")
+			w.tableWrite(r, name, strings.TrimSuffix(rest, "]"), indexed, "")
+			w.t.operand(program+" -v", marks[i+1])
 		}
 	}
+	if program == "print" {
+		w.t.printPrompt(words, marks)
+	}
+}
+
+// mapfile reads mapfile's or readarray's list, a write to it whole, and its
+// `-C` callback.
+func (w *changeWalk) mapfile(r ran, program string, words, marks []string) {
+	if commandTable(words[len(words)-1]) {
+		w.note(r, true)
+		w.t.unread(tableChange{verb: program, table: words[len(words)-1], every: true, run: w.t.at})
+	}
+	w.t.callback(words, marks)
 }
 
 // alias reads `alias name=value …`: each name, made or written, and every name
@@ -351,14 +470,17 @@ func (w *changeWalk) unset(r ran, words, marks []string) {
 // declared reads the declare family's operands: a list declared whole, and
 // on a line with a nameref every value it assigns is read as a command.
 func (w *changeWalk) declared(r ran, words []string, reading assignments) {
+	nameref := false
 	for _, word := range words[1:] {
 		if strings.HasPrefix(word, "-") {
-			w.nameref = w.nameref || base(words[0]) != "export" && strings.ContainsRune(word[1:], 'n')
+			nameref = nameref || base(words[0]) != "export" && strings.ContainsRune(word[1:], 'n')
+			w.nameref = w.nameref || nameref
 			continue
 		}
 		if !reading.is(word) && commandTable(tableName(word)) {
 			w.note(r, true)
 		}
+		w.t.declared(r, base(words[0]), word, nameref)
 	}
 }
 
@@ -373,6 +495,7 @@ func (w *changeWalk) setA(r ran, words, marks []string) {
 	}
 	if commandTable(words[at]) || !writtenOut(marks[at]) {
 		w.note(r, true)
+		w.t.unread(tableChange{verb: "set -A", table: words[at], every: true, run: w.t.at})
 	}
 	w.values = append(w.values, words[at+1:]...)
 }
@@ -384,12 +507,15 @@ func (w *changeWalk) expansions(r ran, word string) (Finding, bool) {
 	for i := strings.Index(word, "${"); i >= 0; {
 		head := word[i+2:]
 		name, rest, flagged := expansionHead(head)
-		if assigningOperator(rest) != "" {
+		if op := assigningOperator(rest); op != "" {
 			if flagged {
 				return flaggedExpansion(), true
 			}
 			n, sub, indexed := strings.Cut(name, "[")
-			w.tableWrite(r, n, strings.TrimSuffix(sub, "]"), indexed, "")
+			key := strings.TrimSuffix(sub, "]")
+			w.tableWrite(r, n, key, indexed, "")
+			value, readable := defaultOf(rest[len(op):])
+			w.t.defaulted(n, key, indexed, value, readable)
 		}
 		next := strings.Index(head, "${")
 		if next < 0 {
@@ -651,23 +777,30 @@ type renamed struct {
 // the use's words as bash and zsh run them, so a line meets the rule its
 // command meets: read as written, `alias s=sdlc; s approve US-001` was `s`.
 // The class (tableChanged) is the guarantee; the splice names the rule.
-func renamedRuns(runs []ran) []ran {
+func renamedRuns(runs []ran) (out []ran, words int) {
 	names := map[string]renamed{}
-	var out []ran
 	for _, r := range runs {
 		if r.extra || r.value {
 			continue
 		}
-		words, marks := linedUp(r.words, r.marked)
-		if len(words) > 0 {
-			if spliced, ok := splice(words, marks, names); ok {
+		written, marks := linedUp(r.words, r.marked)
+		if len(written) > 0 {
+			if spliced, ok := splice(written, marks, names); ok {
 				out = append(out, ran{words: spliced.words, marked: spliced.marks, group: r.group, piped: r.piped,
-					substituted: r.substituted, env: r.env, script: true, renamedFrom: strings.Join(words, " ")})
+					substituted: r.substituted, env: r.env, script: true, renamedFrom: strings.Join(written, " ")})
+				// Each replacement counts, not each name: a 1,024-word alias
+				// used 682 times was read whole each time, for 1.3 s.
+				if words += len(spliced.words); words > maxNameWords {
+					return out, words
+				}
 			}
 		}
-		renames(r, words, names)
+		renames(r, written, names)
 	}
-	return out
+	for _, v := range names {
+		words += len(v.words)
+	}
+	return out, words
 }
 
 // splice puts what the program word was renamed to in its place, looking the
@@ -698,28 +831,111 @@ func splice(words, marks []string, names map[string]renamed) (renamed, bool) {
 // path name`, zsh's `hash name=path`, and a write with a written key to
 // aliases, BASH_ALIASES, commands or BASH_CMDS.
 func renames(r ran, words []string, names map[string]renamed) {
-	for _, set := range slices.Concat(r.env, r.sets) {
-		a, ok := readAssignment(set)
-		if !ok || !a.indexed {
-			continue
-		}
-		switch a.name {
-		case "aliases", "BASH_ALIASES", "commands", "BASH_CMDS":
-			names[a.subscript] = renamedTo(a.value, r.substituted)
-		}
+	// Under the declare family an entry is not spliced: step 22 refuses it
+	// as a change it does not read.
+	if len(words) > 0 && declareFamily(base(words[0])) {
+		return
+	}
+	// Only a line of assignments alone splices what it sets: what `read` or
+	// `printf -v` sets is an operand step 22 refuses, and `read` gives `$?`.
+	sets := r.sets
+	if len(words) > 0 {
+		sets = nil
+	}
+	for _, set := range slices.Concat(r.env, sets) {
+		setRenames(r, set, names)
 	}
 	if len(words) == 0 {
 		return
 	}
 	switch base(words[0]) {
 	case "alias":
-		for _, w := range words[1:] {
-			if name, value, ok := strings.Cut(w, "="); ok && !strings.HasPrefix(w, "-") {
-				names[name] = renamedTo(value, r.substituted)
-			}
-		}
+		aliasRenames(words, r.substituted, names)
 	case "hash":
 		hashRenames(words, r.substituted, names)
+	}
+}
+
+// setRenames records what one assignment to a renaming list gives: a plain
+// entry, or each entry of a list literal.
+func setRenames(r ran, set string, names map[string]renamed) {
+	a, ok := readAssignment(set)
+	switch {
+	case !ok || !renamingTable(a.name):
+	case a.indexed && !a.appends && plainKey(a.subscript):
+		names[a.subscript] = tableRenamedTo(a.name, a.value, r.substituted)
+	case !a.indexed && a.value == "" && r.literal != "":
+		// The list's forms, `NAME=([KEY]=VALUE …)` in bash and `NAME=(KEY
+		// VALUE …)` in zsh, with `+=` too: `BASH_ALIASES+=([g]=git)`.
+		literalRenames(a.name, r.literal, r.substituted, names)
+	}
+}
+
+// aliasRenames records `alias NAME=VALUE …`.
+func aliasRenames(words []string, cut bool, names map[string]renamed) {
+	for _, w := range words[1:] {
+		if name, value, ok := strings.Cut(w, "="); ok && !strings.HasPrefix(w, "-") {
+			names[name] = renamedTo(value, cut)
+		}
+	}
+}
+
+// renamingTable reports whether a list's entries give a name what it runs,
+// as words step 22 splices in: the alias lists, the path lists and zsh's
+// functions.
+func renamingTable(name string) bool {
+	switch name {
+	case "aliases", "galiases", "saliases", "BASH_ALIASES", "commands", "BASH_CMDS", "functions":
+		return true
+	}
+	return false
+}
+
+// plainKey reports a key the shells read as written: letters, digits, `_`,
+// `-` and `.`. A quoted key, a subscript flag or a key the shell makes is
+// not the key the shell uses (arbiter F-5).
+func plainKey(key string) bool {
+	return key != "" && strings.Trim(key, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-.") == ""
+}
+
+// tableRenamedTo is the words an entry of the list table gives its key: a
+// path is one word, however many blanks it holds.
+func tableRenamedTo(table, value string, cut bool) renamed {
+	if table == "commands" || table == "BASH_CMDS" {
+		return pathRenamedTo(value, cut)
+	}
+	return renamedTo(value, cut)
+}
+
+// pathRenamedTo is a path as the one word it splices in: `hash -p '/opt/git
+// tools/bin/git' g` runs that one file.
+func pathRenamedTo(path string, cut bool) renamed {
+	if path == "" && !cut {
+		return renamed{}
+	}
+	mark := path
+	if cut || strings.ContainsAny(path, "$`") {
+		mark = cutMark + path
+	}
+	return renamed{words: []string{path}, marks: []string{mark}}
+}
+
+// literalRenames records each entry of an array literal assigned to table:
+// bash's `[KEY]=VALUE` elements, or zsh's key and value pairs.
+func literalRenames(table, literal string, cut bool, names map[string]renamed) {
+	elements := slices.Concat(lex(literal, false).commands...)
+	if len(elements) > 0 && strings.HasPrefix(elements[0], "[") {
+		for _, e := range elements {
+			if a, ok := readAssignment("x" + e); ok && a.indexed && plainKey(a.subscript) {
+				names[a.subscript] = tableRenamedTo(table, a.value, cut)
+			}
+		}
+		return
+	}
+	for i := 0; i+1 < len(elements); i += 2 {
+		if plainKey(elements[i]) {
+			names[elements[i]] = tableRenamedTo(table, elements[i+1], cut)
+		}
 	}
 }
 
@@ -736,9 +952,9 @@ func hashRenames(words []string, cut bool, names map[string]renamed) {
 			path = words[i]
 		case strings.Contains(w, "="):
 			name, value, _ := strings.Cut(w, "=")
-			names[name] = renamedTo(value, cut)
+			names[name] = pathRenamedTo(value, cut)
 		case path != "":
-			names[w] = renamedTo(path, cut)
+			names[w] = pathRenamedTo(path, cut)
 		}
 	}
 }
@@ -762,8 +978,19 @@ func renamedTo(value string, cut bool) renamed {
 func checkRenamed(command string, s State, reading assignments) (Finding, bool) {
 	for _, p := range s.seen.readingsOf(command, s.PowerShell, reading) {
 		runs, _ := programsAt(p.text, s.PowerShell, reading)
-		for _, r := range renamedRuns(runs) {
+		spliced, words := renamedRuns(runs)
+		if words > maxNameWords {
+			return tooManyNameWords(), true
+		}
+		for _, r := range spliced {
 			if f, ok := checkSdlcCommands(r.words, r.marked, r.piped, r.substituted, s); ok {
+				return renamedFinding(f, r), true
+			}
+			// Every other rule reads the run as it runs, so that another name
+			// for git is git to the git rules: `alias g=git` and `hash -p
+			// /usr/bin/git g` each made `g init proto` a repository of a
+			// subagent's own.
+			if f, ok := inspectOnce(writtenRun(r), s, reading); ok {
 				return renamedFinding(f, r), true
 			}
 		}
@@ -771,9 +998,310 @@ func checkRenamed(command string, s State, reading assignments) (Finding, bool) 
 	return Finding{}, false
 }
 
+// maxNameWords is how many words the other names a line gives may splice in
+// between them, past which the hook does not read the line (perf F-4). An
+// honest name is a handful of words.
+const maxNameWords = 4096
+
+// tooManyNameWords is the refusal of a line whose other names splice in more
+// than maxNameWords words.
+func tooManyNameWords() Finding {
+	return Finding{
+		Rule: tooManyReadings("", false).Rule,
+		Reason: "the other names for programs given on this line (aliases, hash entries, alias arrays) expand to more " +
+			"than " + strconv.Itoa(maxNameWords) + " words, more than the hook reads",
+		Route: "write the commands out in full, without the alias, hash or array entry, or split the line into " +
+			"shorter ones",
+	}
+}
+
+// writtenRun is a spliced run written out as a line the rules read again:
+// each word quoted, but for one the shell has yet to make, which stays as
+// its mark, and with the assignments it runs with in front.
+func writtenRun(r ran) string {
+	parts := make([]string, 0, len(r.env)+len(r.words))
+	for _, e := range r.env {
+		if name, value, ok := strings.Cut(e, "="); ok {
+			parts = append(parts, name+"="+shellQuoted([]string{value}))
+		}
+	}
+	words, marks := linedUp(r.words, r.marked)
+	for i, w := range words {
+		if unexpanded(marks[i]) {
+			parts = append(parts, marks[i])
+			continue
+		}
+		parts = append(parts, shellQuoted([]string{w}))
+	}
+	return strings.Join(parts, " ")
+}
+
 // renamedFinding says the run was read through a rename.
 func renamedFinding(f Finding, r ran) Finding {
 	f.Reason += "; `" + shortened(r.renamedFrom) + "` is `" + shortened(strings.Join(r.words, " ")) +
 		"`, because a name in it is an alias, or a `hash` path, defined earlier on this line"
 	return f
+}
+
+// qualifierRoute is what to do about a glob qualifier that runs code.
+const qualifierRoute = "write the code out as its own command instead of in a glob qualifier's `e:…:` or `+name`, " +
+	"or pick the files another way, such as with `find`"
+
+// qualifierRuns reports a zsh glob qualifier on text that may run code, or,
+// where the line turns glob substitution on, a quoted group that may hold
+// one. zsh runs the code while it expands the word, so it can give any name
+// any body: `: *(e:'functions[s]="sdlc approve US-127"':); s` passed the
+// released hook.
+func qualifierRuns(text string, subst bool) bool {
+	q := zshQualified(text)
+	if q.deep || slices.ContainsFunc(q.bodies, qualifierCode) {
+		return true
+	}
+	return subst && quotedGroupRuns(text)
+}
+
+// qualifierFinding refuses a line whose qualifier may run code. For Inspect
+// it is the git rules' refusal, naming the line's first run; for
+// HumanDecisions it is the person check's, since that run may be a person's
+// command. A line with no run is let through.
+func qualifierFinding(inspect bool, runs []ran) (Finding, bool) {
+	i := slices.IndexFunc(runs, func(r ran) bool { return !r.extra && !r.value && len(r.words) > 0 })
+	if i < 0 {
+		return Finding{}, false
+	}
+	name := shown(runs[i].words[0])
+	if inspect {
+		return Finding{
+			Rule: "git-command-cannot-be-read",
+			Reason: "a glob qualifier's `e:…:` runs code the hook does not read, and that code can change what a name " +
+				"runs, so it cannot tell what " + name + " runs",
+			Route: qualifierRoute,
+		}, true
+	}
+	return Finding{
+		Rule: assignmentRule,
+		Reason: "a glob qualifier's `e:…:` in `*(e:'…':)` runs code the hook does not read, and that code can give " +
+			name + " any body, so the hook cannot tell whether " + name + " is a person's command",
+		Route: qualifierRoute,
+	}, true
+}
+
+// globSubstituted reports a reading that may turn on zsh's glob substitution,
+// under which a qualifier in text the shell makes runs: a `~` in an
+// expansion's prefix, a mention of `options`, or a run that sets an option at
+// all. zsh folds an option's name, so no name is read: `set -o glob_subst`,
+// `options[globsubst]=on` and `unsetopt noglobsubst` each ran one.
+func globSubstituted(text string, closers map[int]int, runs []ran) bool {
+	return tildePrefix(text, closers) || optionsNamed(text) || slices.ContainsFunc(runs, setsAnOption) ||
+		shellGivenOption(text)
+}
+
+// shellGivenOption reports a shell, by name or by path and after env, exec,
+// command, builtin or nohup, that is given an option word. The walk reads
+// the string such a shell is handed as runs of their own, and the shell is
+// not among them, so `zsh -o globsubst -c '…'` was no run that set an option
+// (security F-41).
+func shellGivenOption(text string) bool {
+	if !strings.Contains(text, "sh") {
+		return false
+	}
+	for _, words := range lex(text, false).commands {
+		if at := shellAt(words); at >= 0 && slices.ContainsFunc(words[at+1:], optionWord) {
+			return true
+		}
+	}
+	return false
+}
+
+// shellAt is where a command's words run zsh, sh, bash or ksh, past its
+// assignments and env, exec, command, builtin or nohup with their options;
+// -1 where they run something else.
+func shellAt(words []string) int {
+	i := skipAssignments(words, 0)
+	for i < len(words) {
+		switch base(words[i]) {
+		case "zsh", "sh", "bash", "ksh":
+			return i
+		case "env", "exec", "command", "builtin", "nohup":
+			i = pastWrapperOptions(words, i+1)
+		default:
+			return -1
+		}
+	}
+	return -1
+}
+
+// skipAssignments is the first word from i that is not an assignment.
+func skipAssignments(words []string, i int) int {
+	for i < len(words) && assignmentShaped(words[i]) {
+		i++
+	}
+	return i
+}
+
+// pastWrapperOptions is the first word from i that is neither a wrapper's
+// option nor an assignment, the options of env and exec that take the next
+// word skipped with it.
+func pastWrapperOptions(words []string, i int) int {
+	for i < len(words) && (strings.HasPrefix(words[i], "-") || assignmentShaped(words[i])) {
+		if slices.Contains([]string{"-a", "-u", "-C", "-P", "-S"}, words[i]) {
+			i++
+		}
+		i++
+	}
+	return i
+}
+
+// tildePrefix reports a `~` outside single quotes in an expansion's prefix:
+// in the run of `^`, `=` and `~` after a `$`, or after a `${`, before or after
+// a flag group. `: ${(L)^~x}` ran the qualifier held in x. A bare `=~` is
+// bash's match, not an expansion. The flag group's closer is the one scanFlags
+// found, in the same pass that reads the flags (perf F-12).
+func tildePrefix(text string, closers map[int]int) bool {
+	double := false
+	for i := 0; i < len(text); i++ {
+		switch c := text[i]; {
+		case c == '\\':
+			i++
+		case c == '"':
+			double = !double
+		case c == '\'' && !double:
+			i = singleQuoteEnd(text, i)
+		case c == '$' && i+1 < len(text) && tildeAfter(text, i, closers):
+			return true
+		}
+	}
+	return false
+}
+
+// tildeAfter reports a `~` in the prefix of the expansion whose `$` is at i,
+// before its flag group or after it.
+func tildeAfter(text string, i int, closers map[int]int) bool {
+	j, braced := i+1, text[i+1] == '{'
+	if braced {
+		j++
+	}
+	j, tilde := prefixRun(text, j)
+	if tilde {
+		return true
+	}
+	// A list scanFlags did not reach stands after one that did not close,
+	// which already counts as a second expansion.
+	closeAt, ok := closers[j]
+	if !braced || !ok || j >= len(text) || text[j] != '(' {
+		return false
+	}
+	_, tilde = prefixRun(text, closeAt+1)
+	return tilde
+}
+
+// prefixRun is the end of the run of `^`, `=` and `~` from j, and whether it
+// holds a `~`.
+func prefixRun(text string, j int) (int, bool) {
+	tilde := false
+	for ; j < len(text) && strings.IndexByte("^=~", text[j]) >= 0; j++ {
+		tilde = tilde || text[j] == '~'
+	}
+	return j, tilde
+}
+
+// optionsNamed reports `options`, zsh's table of options, where the shell
+// takes it as a parameter: `options[`, `$options`, `${options` or
+// `${(flags)options`. A setting builtin's operand is read from the lexed
+// words, by setsAnOption.
+func optionsNamed(text string) bool {
+	for i := 0; ; {
+		k := strings.Index(text[i:], "options")
+		if k < 0 {
+			return false
+		}
+		at, end := i+k, i+k+len("options")
+		if end < len(text) && text[end] == '[' ||
+			at > 0 && (text[at-1] == '$' || text[at-1] == '{' && at > 1 && text[at-2] == '$' || text[at-1] == ')') {
+			return true
+		}
+		i = end
+	}
+}
+
+// setsAnOption reports a run that may set a shell option, read on its program
+// word after the walk takes the wrappers off: `setopt`, `unsetopt`,
+// `emulate`, `set` or a shell given an option word, or any run with
+// `options` as a lexed word or the name of one, so that
+// `read -r 'options[globsubst]' <<< on` counts.
+func setsAnOption(r ran) bool {
+	for _, w := range slices.Concat(r.words, r.sets, r.env) {
+		if name, _, _ := strings.Cut(strings.TrimLeft(w, "-+"), "="); name == "options" || strings.HasPrefix(name, "options[") {
+			return true
+		}
+	}
+	if len(r.words) == 0 {
+		return false
+	}
+	switch base(r.words[0]) {
+	case "setopt", "unsetopt", "emulate":
+		return true
+	case "set", "zsh", "sh", "bash", "ksh":
+		return slices.ContainsFunc(r.words[1:], optionWord)
+	}
+	return false
+}
+
+// optionWord reports a shell's option word: `-o`, `+o`, a `--` name, or a
+// bundle that holds `o`. GLOB_SUBST has no letter of its own, so these are
+// the ways to set it.
+func optionWord(w string) bool {
+	switch {
+	case w == "-o" || w == "+o":
+		return true
+	case strings.HasPrefix(w, "--"):
+		return len(w) > 2
+	case len(w) > 2 && (w[0] == '-' || w[0] == '+'):
+		return strings.IndexByte(w[1:], 'o') >= 0
+	}
+	return false
+}
+
+// quotedGroupRuns reports a parenthesised group in the line's quoted text,
+// in quotes, in `$'…'` or after a backslash, that holds an `e`, a `+`, a `$`
+// or a backtick before its `)`. Under glob substitution the shell may make a
+// qualifier of it, and the quoting it will have then is not known, so no
+// stop is read. Where each group ends, and where the next telling byte
+// stands, are found once from the end.
+func quotedGroupRuns(text string) bool {
+	nextClose, nextCode := nextFrom(text, ")"), nextFrom(text, "e+$`")
+	var quote byte
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		group := false
+		switch {
+		case c == '\\' && quote != '\'':
+			group = i+1 < len(text) && text[i+1] == '('
+			i++
+		case quote == 0 && (c == '\'' || c == '"'):
+			quote = c
+		case quote != 0 && c == quote:
+			quote = 0
+		case c == '(' && quote != 0:
+			group = true
+		}
+		if group && nextCode[i] < nextClose[min(i+1, len(text))] {
+			return true
+		}
+	}
+	return false
+}
+
+// nextFrom is, for each offset of text and its end, where the next byte of
+// set stands from there on, or the end: one pass from the end.
+func nextFrom(text, set string) []int {
+	next := make([]int, len(text)+1)
+	next[len(text)] = len(text)
+	for i := len(text) - 1; i >= 0; i-- {
+		next[i] = next[i+1]
+		if strings.IndexByte(set, text[i]) >= 0 {
+			next[i] = i
+		}
+	}
+	return next
 }

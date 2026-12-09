@@ -460,6 +460,10 @@ func mapsWaiting(env commandEnv, stderr io.Writer) {
 	if len(ids) == 0 {
 		return
 	}
+	// A sandbox's copy of the loop is no story's record (D-19).
+	if _, _, in := inSandbox(p.Root); in {
+		return
+	}
 	// Read once, and only where something is kept: the backlog is not small,
 	// and this runs before every command.
 	backlog, err := s.Backlog()

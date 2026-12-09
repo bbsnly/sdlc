@@ -1,6 +1,7 @@
 package shellpolicy
 
 import (
+	"bytes"
 	"regexp"
 	"slices"
 	"strings"
@@ -196,11 +197,13 @@ func qualifiedConfiguredRun(runs []ran, text string, reading assignments) (Findi
 
 // qualified is a line with each parenthesis zsh reads as part of the word in
 // front of it written as `?`, whether there was one, the text of those that
-// run code or add words, and whether the line nests past maxNesting.
+// run code or add words, every body, and whether the line nests past
+// maxNesting.
 type qualified struct {
 	text     string
 	found    bool
 	runsCode string
+	bodies   []string
 	deep     bool
 }
 
@@ -223,7 +226,7 @@ func zshQualified(text string) qualified {
 		return qualified{text: text, deep: z.deep}
 	}
 	z.out = append(z.out, text[z.from:]...)
-	return qualified{text: string(z.out), found: true, runsCode: z.code.String()}
+	return qualified{text: string(z.out), found: true, runsCode: z.code.String(), bodies: z.bodies}
 }
 
 // qualifierScan is zshQualified's state: the line, the text written so far
@@ -239,6 +242,9 @@ type qualifierScan struct {
 	depth int
 	deep  bool
 	word  bool
+	// bodies is every qualifier body found, which the change walk reads
+	// whole: the configured-run rule's test looks only before the first `:`.
+	bodies []string
 }
 
 // commands reads commands from i to the byte closer, `)`, `}` or a backtick,
@@ -342,6 +348,7 @@ func (z *qualifierScan) qualifier(i int) int {
 		}
 		z.out = append(z.out[:mark], '?')
 		z.from, z.found = min(end+1, len(z.text)), true
+		z.bodies = append(z.bodies, body)
 		if qualifierRunsCode(body) {
 			z.code.WriteString(body)
 			z.code.WriteByte('\n')
@@ -391,6 +398,329 @@ func stuckToAWord(text string, i int) bool {
 func qualifierRunsCode(body string) bool {
 	flags, _, _ := strings.Cut(body, ":")
 	return strings.ContainsAny(flags, "e+P")
+}
+
+// qualifierCode reports whether a qualifier's body may run code, read
+// fail-closed: zsh runs an `e` string and a `+` function in the shell itself,
+// so `: *(e:'functions[s]=…':); s` reached a person's command. A body is code
+// where it holds a closed `e` string, a `+` name or an expansion, whose text
+// may be the flag (`*(`print -n e`:…:)` ran), unless zsh stops on the list
+// first. Only stops zsh makes count: a `|`, `(` or `)` at the body's own level,
+// where zsh reads a pattern, and, read exactly from the start, a character it
+// rejects at a flag's place, an `e` string that never closes or a sort
+// specifier it does not know. A flag the grammar does not know ends the exact
+// reading, so a gap in it refuses an honest line and never lets code through:
+// a grammar that read no code at an unknown character let `*(mh-1e:…:)` run.
+func qualifierCode(body string) bool {
+	if !strings.ContainsAny(body, "e+$`") {
+		return false
+	}
+	stop, expands, deep := bodyLevel(body)
+	switch {
+	case deep:
+		return true
+	case stop:
+		return false
+	}
+	flags := unquotedFlags(body)
+	switch exactQualifier(flags) {
+	case qualifierNoCode:
+		return false
+	case qualifierHasCode:
+		return true
+	}
+	return expands || flagsRunCode(flags)
+}
+
+// bodyLevel reads a qualifier's body as written, with the quoting and nesting
+// the scan follows: whether a `|`, `(` or `)` stands at its own level, outside
+// quotes and substitutions, and whether it holds a `$` or a backtick outside
+// single quotes. A bar in a quoted `e` string is part of the code, and
+// `*(Ne/'true | functions[t]=…'/); t` ran it.
+func bodyLevel(body string) (stop, expands, deep bool) {
+	z := qualifierScan{text: body, word: true}
+	for i := 0; i < len(body) && !z.deep; {
+		switch body[i] {
+		case '\\':
+			i += 2
+		case '\'':
+			i = singleQuoteEnd(body, i) + 1
+		case '"':
+			end := z.doubleQuoted(i + 1)
+			expands = expands || strings.ContainsAny(body[i+1:min(end, len(body))], "$`")
+			i = end + 1
+		case '$', '`':
+			expands = true
+			i = z.expansion(i)
+		case '|', '(', ')':
+			return true, expands, false
+		default:
+			i++
+		}
+	}
+	return false, expands, z.deep
+}
+
+// unquotedFlags is a body with its quotes and backslashes taken off, as zsh
+// reads the flags: `*('e':'print R':)` ran.
+func unquotedFlags(body string) []byte {
+	out := make([]byte, 0, len(body))
+	for i := 0; i < len(body); i++ {
+		switch c := body[i]; {
+		case c == '\\' && i+1 < len(body):
+			i++
+			out = append(out, body[i])
+		case c == '\'':
+			end := singleQuoteEnd(body, i)
+			out = append(out, body[i+1:min(end, len(body))]...)
+			i = end
+		case c == '"':
+			for i++; i < len(body) && body[i] != '"'; i++ {
+				if body[i] == '\\' && i+1 < len(body) {
+					i++
+				}
+				out = append(out, body[i])
+			}
+		default:
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// The exact reading's answers: no code, where zsh stops on the list or every
+// flag is read and none runs code; code; or a flag the grammar does not know,
+// after which the rest is read fail-closed.
+const (
+	qualifierUnsure = iota
+	qualifierNoCode
+	qualifierHasCode
+)
+
+// rejectedAtAFlag is every printable character zsh 5.9 stopped on with
+// "unknown file attribute", and ran nothing, where a flag starts: found by
+// trying each after a closed `e` string. `#` and `~` are not in it, since
+// with extendedglob they ran.
+const rejectedAtAFlag = " !?]_{}0123456789BCHJKQVZbhijkqvyz"
+
+// qualifierCloser is the byte that closes a delimited argument opened by d.
+func qualifierCloser(d byte) byte {
+	switch d {
+	case '(':
+		return ')'
+	case '[':
+		return ']'
+	case '{':
+		return '}'
+	case '<':
+		return '>'
+	}
+	return d
+}
+
+// lastPlaces is where each byte last stands in flags, found in one pass, so
+// that whether an argument closes is one comparison however many open.
+func lastPlaces(flags []byte) *[256]int {
+	var last [256]int
+	for i := range last {
+		last[i] = -1
+	}
+	for i, c := range flags {
+		last[c] = i
+	}
+	return &last
+}
+
+// exactQualifier reads a body's flags from the start as zsh's grammar has
+// them, up to a stop zsh makes or a flag it does not know.
+func exactQualifier(flags []byte) int {
+	q := flagReader{flags: flags, last: lastPlaces(flags)}
+	j := 0
+	if len(flags) >= 2 && flags[0] == '#' && flags[1] == 'q' {
+		j = 2
+	}
+	for j < len(flags) {
+		next, verdict, stop := q.flag(j)
+		if stop {
+			return verdict
+		}
+		j = next
+	}
+	if q.code {
+		return qualifierHasCode
+	}
+	return qualifierNoCode
+}
+
+// flagReader reads a qualifier's flags one at a time: each method takes the
+// index of a flag and gives the index past it, or the verdict where the
+// reading stops there.
+type flagReader struct {
+	flags []byte
+	last  *[256]int
+	code  bool
+}
+
+// flag reads the flag at j.
+func (q *flagReader) flag(j int) (int, int, bool) {
+	switch c := q.flags[j]; {
+	case strings.IndexByte(rejectedAtAFlag, c) >= 0:
+		return j, qualifierNoCode, true
+	case strings.IndexByte("/.@=p*rwxAIERWXsStUGNDnMT^-F,", c) >= 0:
+		return j + 1, 0, false
+	case c == '%':
+		return q.percent(j), 0, false
+	case c == 'e':
+		return q.eString(j)
+	case c == '+':
+		return q.plusName(j)
+	case c == 'P' || c == 'u' || c == 'g':
+		return q.owner(j)
+	case strings.IndexByte("amcLdlY", c) >= 0:
+		return q.number(j)
+	case c == 'o' || c == 'O':
+		return q.order(j)
+	case c == '[':
+		return q.subscript(j)
+	}
+	return j, qualifierUnsure, true
+}
+
+// digits is the index past the digits from j.
+func (q *flagReader) digits(j int) int {
+	for j < len(q.flags) && q.flags[j] >= '0' && q.flags[j] <= '9' {
+		j++
+	}
+	return j
+}
+
+// delimited reads the argument whose delimiter is at j and gives the index
+// past its closer, or -1 where none follows.
+func (q *flagReader) delimited(j int) int {
+	if j >= len(q.flags) {
+		return -1
+	}
+	closer := qualifierCloser(q.flags[j])
+	if q.last[closer] <= j {
+		return -1
+	}
+	return j + 1 + bytes.IndexByte(q.flags[j+1:], closer) + 1
+}
+
+// percent reads `%`, `%b` or `%c`.
+func (q *flagReader) percent(j int) int {
+	j++
+	if j < len(q.flags) && (q.flags[j] == 'b' || q.flags[j] == 'c') {
+		j++
+	}
+	return j
+}
+
+// eString reads `e` and the string it runs.
+func (q *flagReader) eString(j int) (int, int, bool) {
+	end := q.delimited(j + 1)
+	if end < 0 {
+		return j, qualifierNoCode, true
+	}
+	q.code = true
+	return end, 0, false
+}
+
+// plusName reads `+` and the name of the function it runs.
+func (q *flagReader) plusName(j int) (int, int, bool) {
+	end := j + 1
+	for end < len(q.flags) && (end > j+1 && q.flags[end] >= '0' && q.flags[end] <= '9' || nameByte(q.flags[end])) {
+		end++
+	}
+	if end == j+1 {
+		return j, qualifierUnsure, true
+	}
+	q.code = true
+	return end, 0, false
+}
+
+// owner reads `P`, `u` or `g` with a delimited argument, or `u` and `g`
+// with a number.
+func (q *flagReader) owner(j int) (int, int, bool) {
+	if c := q.flags[j]; (c == 'u' || c == 'g') && j+1 < len(q.flags) && q.flags[j+1] >= '0' && q.flags[j+1] <= '9' {
+		return q.digits(j + 1), 0, false
+	}
+	end := q.delimited(j + 1)
+	if end < 0 {
+		return j, qualifierUnsure, true
+	}
+	return end, 0, false
+}
+
+// number reads a flag that takes a number, with its unit and sign.
+func (q *flagReader) number(j int) (int, int, bool) {
+	c, k := q.flags[j], j+1
+	if k < len(q.flags) && strings.IndexByte("amc", c) >= 0 && strings.IndexByte("Mwhms", q.flags[k]) >= 0 ||
+		k < len(q.flags) && c == 'L' && strings.IndexByte("kKmMpP", q.flags[k]) >= 0 {
+		k++
+	}
+	if k < len(q.flags) && strings.IndexByte("amcLl", c) >= 0 && (q.flags[k] == '-' || q.flags[k] == '+') {
+		k++
+	}
+	end := q.digits(k)
+	if end == k {
+		return j, qualifierUnsure, true
+	}
+	return end, 0, false
+}
+
+// order reads `o` or `O` and what it sorts by.
+func (q *flagReader) order(j int) (int, int, bool) {
+	switch {
+	case j+1 >= len(q.flags):
+		return j, qualifierNoCode, true
+	case strings.IndexByte("acdlmnLN", q.flags[j+1]) >= 0:
+		return j + 2, 0, false
+	case q.flags[j+1] == 'e' || q.flags[j+1] == '+':
+		return j + 1, 0, false
+	}
+	return j, qualifierNoCode, true
+}
+
+// subscript reads `[n]` or `[n,m]`, each number with an optional `-`.
+func (q *flagReader) subscript(j int) (int, int, bool) {
+	k := j + 1
+	if k < len(q.flags) && q.flags[k] == '-' {
+		k++
+	}
+	end := q.digits(k)
+	if end > k && end < len(q.flags) && q.flags[end] == ',' {
+		k = end + 1
+		if k < len(q.flags) && q.flags[k] == '-' {
+			k++
+		}
+		if end = q.digits(k); end == k {
+			return j, qualifierUnsure, true
+		}
+	}
+	if end == k || end >= len(q.flags) || q.flags[end] != ']' {
+		return j, qualifierUnsure, true
+	}
+	return end + 1, 0, false
+}
+
+// flagsRunCode reports an `e` whose delimited string closes, or a `+`
+// followed by a name, anywhere in flags, inside another flag's argument too.
+func flagsRunCode(flags []byte) bool {
+	last := lastPlaces(flags)
+	for j := 0; j+1 < len(flags); j++ {
+		switch flags[j] {
+		case 'e':
+			if last[qualifierCloser(flags[j+1])] > j+1 {
+				return true
+			}
+		case '+':
+			if nameByte(flags[j+1]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // bashConfiguredRun is the rule on a Bash line: B finds the call, C reads the

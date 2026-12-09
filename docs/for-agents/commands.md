@@ -13,7 +13,7 @@ Every `sdlc` command, subcommand and flag. Error codes are in [errors.md](errors
   [`artifact`](#sdlc-artifact), [`codemap`](#sdlc-codemap), [`review`](#sdlc-review),
   [`finding`](#sdlc-finding), [`decide`](#sdlc-decide), [`staffing`](#sdlc-staffing),
   [`team`](#sdlc-team), [`freeze`](#sdlc-freeze), [`refreeze`](#sdlc-refreeze),
-  [`escalate`](#sdlc-escalate), [`hook`](#sdlc-hook)
+  [`escalate`](#sdlc-escalate), [`sandbox`](#sdlc-sandbox), [`hook`](#sdlc-hook)
 - A person's: [`approve`](#sdlc-approve), [`unfreeze`](#sdlc-unfreeze), [`ack`](#sdlc-ack),
   [`release`](#sdlc-release), [`promote`](#sdlc-promote), [`remap`](#sdlc-remap),
   [`staffing assign`](#sdlc-staffing-assign)
@@ -39,6 +39,7 @@ Every `sdlc` command, subcommand and flag. Error codes are in [errors.md](errors
 | --- | --- |
 | person only (hook refuses an agent; `SDLC-E0079` if run in a process Claude Code started) | `approve`, `unfreeze`, `ack`, `release`, `promote`, `remap`, `staffing assign` |
 | agent (the session) | `start`, `stop` (see entry), `gate`, `freeze`, `refreeze`, `escalate`, `decide`, `finding close`, `team failure`, read commands |
+| any agent of the story | `sandbox`, from the story's worktree |
 | named agents | `staffing set`, `staffing amend`: project-manager. `codemap write`: bookkeeper. `artifact write`: the gate's agent. `review add`: the reviewer. |
 | anyone | `init`, `doctor`, `status`, `story *`, `log`, `cost`, `trace`, `version`, `completion`, `artifact list`, `artifact diff`, `review list`, `finding list`, `staffing show` |
 
@@ -95,6 +96,7 @@ project's commands.
 | `loop state` | every story record, the freeze and the acknowledged commit read; which checkout holds each story |
 | `review policy` | file the reviewers read. Can `warning`: `reviews.policy` names a missing file, a directory or a link out of the repo; with worktrees on, a policy trunk does not hold, or one that reached trunk after the worktree was cut. Unset and no `REVIEW.md`: `ok`, `no review policy` |
 | `story worktrees` | shown only when something needs doing (below) |
+| `story sandboxes` | shown only where a story no checkout holds still has a [sandbox](#sdlc-sandbox) (a failed removal, or a story dropped since the last `sdlc start`). A `warning`, one line per sandbox, each with its fix (below) |
 | `project contract` | file carrying the `## SDLC Contract` section. With `AGENTS.md` and no `CLAUDE.md`, says Claude Code 2.1.277 or later reads it. Problem where a `CLAUDE.md` or root `CLAUDE.local.md` is read in its place without an `@AGENTS.md` import, and where both files carry the section |
 | `project instructions` | shown only where the contract is in `AGENTS.md`. Reads Claude Code's Project instructions user setting (never writes it). Problem for `claude-md` or `managed-only`. Managed settings are not checked |
 | `commands` | programs started by configured commands are installed (first word, and first word after `&&`, `\|`, `;`) and the hook would let each run, judged as the main conversation from the project root with no story. Names a refused command by key and rule; never prints or runs it. Cannot see programs a script calls; can miss one inside a compound command |
@@ -114,9 +116,16 @@ project's commands.
 | worktree on another branch or none, with commits trunk lacks | `git -C .sdlc/worktrees/<ID> log --oneline <trunk>..HEAD`; keep what is wanted on a branch first |
 | worktree has nothing trunk lacks | `git worktree remove .sdlc/worktrees/<ID>`, then `git branch -d story/<ID>` |
 
+- **`story sandboxes` line:** `<ID>, which no checkout holds, left a sandbox for <agent> at
+  "<path>"`, fix: `an assistant stops and tells the person, and removes nothing; a person removes
+  it with: git -C <path> fsmonitor--daemon stop; rm -rf <path>` (Windows: `Remove-Item -Recurse
+  -Force '<path>'` in place of `rm -rf`). The path is quoted for the shell; the stop reports an
+  error where no daemon runs, and the removal goes on. An agent never runs the removal.
 - Never suggests `git branch -D` or `--force`; never counts the loop's own files as changes.
 - In a story's worktree it reads the backlog and records from the main checkout, and says so
   when the repository has none (`SDLC-E0052`).
+- Inside a sandbox it checks nothing and is refused (`SDLC-E0050`), sent to the checkout that
+  holds the story: a sandbox holds a copy of the project without its state.
 
 ## `sdlc status`
 
@@ -144,6 +153,7 @@ Shows which story is being worked on, its gates, and the backlog. Changes nothin
 | `landing`, `to land` | the story landing now (`sdlc stop`, pid, since); each stop waiting after it. A `landing` line starting `none:` means no story is landing: a stop ended unfinished (the next takes over) or `sdlc remap` is at work |
 | `next up` | the story `sdlc start` would pick |
 | `Decisions:` | decisions not yet acknowledged: every decision of a story under way, and those of a committed story until `sdlc ack` covers its commit. Names up to three stories under way with file. Dropped stories not counted. Unreadable record: `at least`, story named on stderr. No line when none |
+| `sandbox` | one line per sandbox of the active story: `sandbox  <agent>  <path>` |
 | `owed runs:` | each landed story whose Gate 2 recorded `--real-run needed` until `sdlc approve <ID> --ran`. Listed in every checkout; a landed story a gate put back in progress stays listed while no checkout holds it. Does not stop the next story. Unreadable: `not known for` that story, named on stderr |
 | last | what to do next |
 
@@ -177,6 +187,7 @@ Shows which story is being worked on, its gates, and the backlog. Changes nothin
 | `waiting_to_land` | each stop waiting, with `for` |
 | `consolidate` | `finished`, `last` (`null` for none) |
 | `not_in_backlog` | true when the active story left the backlog |
+| `sandboxes` | the active story's sandboxes, each `agent`, `path`; absent where none |
 | `maturity`, `below_production` | active story's maturity; each done story below production (`story`, `maturity`, `hardening_entries`) |
 
 ## `sdlc story`
@@ -225,6 +236,9 @@ Marks a story as the one being worked on and begins an iteration.
   printed; the main checkout is untouched. With `git.worktrees` off the story is worked in the
   checkout `start` ran in.
 - **Again on a story under way:** prints `Resumed`, lists recorded gates, changes nothing.
+- **Dropped stories' sandboxes:** removes the [sandboxes](#sdlc-sandbox) of every dropped story
+  no checkout holds, once it has let go of the project's lock; prints no line for them. One it
+  could not remove is logged, and `sdlc doctor` lists it.
 - **Session:** notes the Claude Code session it ran in; that session and its agents are held to
   the story and any other is refused commands that change it (`SDLC-E0048`). Starting again in
   another session moves it.
@@ -263,6 +277,9 @@ Ends the iteration. In a finished story's worktree it lands the story on trunk.
   branch against trunk, runs the configured commands where needed, fast-forwards trunk to the
   story's commits, marks the story done, removes the worktree and branch. To put a finished story
   down without landing it, `sdlc escalate`.
+- **Sandboxes:** the landing removes the story's [sandboxes](#sdlc-sandbox), first stopping any
+  git fsmonitor daemon watching one; prints no line for them. One it could not remove is logged
+  as a warning, changes nothing about the landing, and `sdlc doctor` lists it.
 - **Output lines:** `main moved from <a> to <b> by fast-forward ...` (ends `so only the branch
   moved` when no checkout has trunk checked out); `Landed on the result sdlc recorded at Gate 5 for
   tree <hash> ...` (commands not re-run; absent where the landing ran them); `The backlog and
@@ -1151,6 +1168,45 @@ Hands the story to a person and ends the iteration.
 - **Prints:** `<ID>  waiting for a person: <type>`, the message, `The iteration has ended. ...` and
   how to answer (`/sdlc:approve <ID>`, `sdlc approve <ID> --reject "why"`).
 
+## `sdlc sandbox`
+
+Gives an agent a repository of its own to prototype, reproduce or compare in, and prints its path.
+
+- **Who:** any agent of the story, from the story's worktree (the checkout that holds it). A
+  subagent makes no repository any other way; the spellings the hook refuses are in
+  [`repository-of-its-own`](enforcement.md#repository-of-its-own) (`SDLC-E0101`).
+- **Usage:** `sdlc sandbox --agent NAME [--at base|now] [--json]`
+
+| Flag | Does |
+| --- | --- |
+| `--agent` | the agent's role as its brief names it, such as `sdet`, or `security-2` for a second run. Required. A leading `sdlc:` or `sdlc-` is taken off and the name is lower-cased |
+| `--at` | `now` (default): the story's worktree as it is, uncommitted changes included. `base`: the commit the story was started from |
+
+- **Does:** a clone sharing the repository's objects at `.git/sdlc/sandboxes/<ID>/<agent>` in the
+  repository's git directory (outside every checkout), with no remote and `core.fsmonitor` off.
+  One sandbox per agent per story. Every call makes it afresh at the state asked for and drops
+  whatever the agent left in it, so an agent calls it once a round and keeps the path.
+- **Prints:** the path, e.g. `/home/<user>/src/billing/.git/sdlc/sandboxes/AUTH-4/sdet`. JSON:
+  `agent`, `path`.
+- **In the sandbox:** the agent may write, commit, branch, reset, stash and check out (see
+  [enforcement.md](enforcement.md#repository-of-its-own)). It makes no repository inside it.
+- **Lifetime:** `sdlc status` lists it (`sandbox  <agent>  <path>`). The landing removes the
+  story's sandboxes with its worktree; `sdlc release` removes them and keeps the worktree; the
+  next `sdlc start` removes those of a dropped story no checkout holds. One that cannot be
+  removed is logged, and `sdlc doctor` lists it with the line that removes it.
+- **Inside a sandbox:** every `sdlc` command that reads or changes the loop's state, `status` and
+  `doctor` included, is refused and sent to the checkout that holds the story (`SDLC-E0050`): a
+  reading there would be a false one. `sdlc version` runs.
+
+| It refuses when | Code |
+| --- | --- |
+| no `--agent`; the name could not be a story id; the name is a Windows device name (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, any case, with or without an extension); `--at` neither `base` nor `now` | `SDLC-E0034` |
+| this checkout holds no story, or not the one being worked | `SDLC-E0011` |
+| `--at base` for a story whose record names no base | `SDLC-E0034` |
+| no git repository to make it from | `SDLC-E0001` |
+| the directory could not be made, or a directory on the way is a link | `SDLC-E0006` |
+| run inside a sandbox | `SDLC-E0050` |
+
 ## `sdlc hook`
 
 `sdlc hook EVENT` is what the plugin runs on every tool call. Claude Code runs it; nobody types it.
@@ -1266,7 +1322,8 @@ Lets a story go from the checkout holding it, so any checkout can start it.
 - **Does:** nothing is moved: what the old checkout did not commit stays there, and so does
   a freeze
   (a checkout that picks the story up without one: `sdlc unfreeze --reason ...` lifts it and `sdlc
-  freeze` takes it again). The sections of `CODEMAP.md` stored for the story are dropped. Then
+  freeze` takes it again). The sections of `CODEMAP.md` stored for the story are dropped, and its
+  [sandboxes](#sdlc-sandbox) removed; the worktree is kept. Then
   `sdlc start <ID>` picks it up in any checkout. A story nothing holds: prints
   `Nothing to release`,
   changes nothing, not an error. JSON: `story`, `checkout`.

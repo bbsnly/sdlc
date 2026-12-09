@@ -81,13 +81,15 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 	// pay for building the command tree; internal/cli builds it inside a
 	// function precisely so that not calling it costs nothing. The hook is
 	// handed cli.ExecuteIn, not its result: only a slash command a person typed
-	// runs it, and hook may not import cli. The transcript reader and the
-	// reader of a Stop event's task list are Claude Code's, from the host's
-	// edge, which only this file imports.
+	// runs it, and hook may not import cli. The transcript reader, the reader
+	// of a Stop event's task list and the reader of whether a call is a
+	// subagent's are Claude Code's, from the host's edge, which only this file
+	// imports.
 	if isHook {
 		defer logging.Stage(opts, "hook")()
 		return hook.RunHosted(args[1:], stdin, stdout, stderr, getenv, hook.Host{
 			Commands: cli.ExecuteIn, Transcripts: claudecode.ReadTranscript, Subagents: claudecode.SubagentListed,
+			FromSubagent: claudecode.FromSubagent,
 		})
 	}
 

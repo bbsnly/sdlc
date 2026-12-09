@@ -122,7 +122,9 @@ the test is wrong and stops.
 ### frozen-test-through-the-tool
 
 A shell command can't write, move or delete a frozen test. Reading one is
-never refused.
+never refused. A change by a route the hook does not read is caught at the
+next gate that checks the frozen tests, and again when the story lands
+([What the hook does not do](#what-the-hook-does-not-do)).
 
 ### no-new-test-after-the-freeze
 
@@ -199,6 +201,14 @@ working tree away wholesale. The agent uses `sdlc artifact write`,
 `sdlc review add`, `sdlc gate` and `sdlc decide`, and removes only what the
 story made, by name.
 
+Nor can git be pointed at your project or another checkout to change it, with
+`--git-dir` or `--work-tree`, with `-c core.worktree=...`, with `GIT_DIR`,
+`GIT_WORK_TREE`, `GIT_COMMON_DIR` or `GIT_INDEX_FILE` set on the same line, or
+through a git directory that leads into the repository's own. Reading that way
+is not refused. A repository whose own configuration points its work tree at
+your project is not judged: see
+[What the hook does not do](#what-the-hook-does-not-do).
+
 ### gate-record-is-written-by-the-tool
 
 Nobody edits a story's `gate-record.json`, or anything kept at an earlier
@@ -242,7 +252,10 @@ by hand, between stories.
 The file tools can't write to `.git`, `.sdlc/config.json`, `.sdlc/state`,
 `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude` and `.agents`, at any
 depth and whatever the case: `docs/agents.md` counts as `AGENTS.md`. You
-change them by hand, between stories.
+change them by hand, between stories. The one exception is an agent's own
+[sandbox](#repository-of-its-own) under `.git/sdlc/sandboxes/`. There the file
+tools can't write `.sdlc/state` or `.sdlc/config.json`, and only git writes the
+sandbox's own `.git`.
 
 ### protected-path-through-the-tool
 
@@ -294,9 +307,11 @@ the checkout that holds its story.
 
 ### branch-through-the-tool
 
-Pushing, fetching and moving, deleting or resetting branches are off limits to
-an agent. The loop lands a finished story itself; you push and fetch in your
-own terminal.
+Pushing, fetching and moving, deleting or resetting branches in your
+repository are off limits to an agent. The loop lands a finished story itself;
+you push and fetch in your own terminal. A push into your repository from
+another one is not refused: see
+[What the hook does not do](#what-the-hook-does-not-do).
 
 ### worktree-through-the-tool
 
@@ -307,6 +322,21 @@ story's worktree.
 
 An agent can't change `core.worktree` or `core.bare` with `git config`. You
 change them in your own terminal.
+
+### repository-of-its-own
+
+An agent's `git init`, `git clone`, `git worktree add`, a `git submodule` that
+clones, and git's importers such as `git svn clone` are refused
+([SDLC-E0101](troubleshooting.md#sdlc-e0101)). Each repository an agent made
+could start a git fsmonitor daemon that nothing stopped, and hundreds of them
+once filled a machine's memory. The session itself is not refused these. A
+command git runs for the agent, such as `git bisect run git init`, is not
+read: see [What the hook does not do](#what-the-hook-does-not-do).
+
+Instead, the agent runs `sdlc sandbox --agent <name>` from the story's worktree
+and works in the directory it prints, where it may write, commit and branch
+freely ([`sdlc sandbox`](commands.md#sdlc-sandbox)). A sandbox whose git
+configuration leads somewhere else is not treated as the agent's own.
 
 ## Staying inside
 
@@ -358,7 +388,10 @@ separate commands.
 ### git-command-cannot-be-read
 
 A git command whose subcommand or alias the hook cannot read, such as
-`git $CMD prune`, is refused. The agent spells it out.
+`git $CMD prune`, is refused. So is git that would write through a git
+directory the hook cannot place, and `git config --edit` of git's own
+configuration. The agent spells the
+command out, and changes a setting one at a time.
 
 ### archive-members-unknown
 
@@ -388,12 +421,26 @@ do the right thing to the shortest legitimate route. It does not defend
 against one that is set on getting out.
 
 The hook reads commands and does not confine them. A command it cannot read
-runs with your privileges, and some spellings get past it, such as a script run
-from a file or a program it does not look through. What matters most has a second
-line: your decisions refuse themselves in any process Claude Code started, and
-`sdlc gate` refuses a pass for a gate that did not happen, so a commit made
-behind the hook's back is caught at the next gate and again when the story
-lands.
+runs with your privileges, and some spellings get past every rule. Among them:
+
+- a script run from a file, or a program the hook does not look through;
+- a command git runs on the line's behalf: `git submodule foreach`,
+  `git bisect run`, `git difftool -x`, or a pager or editor git starts. Such a
+  command can make a repository or change a file;
+- a repository outside your project whose own configuration points its work
+  tree at your project or a story's worktree, so that `git checkout -f -- .`
+  there overwrites your files, frozen tests included. `git status` in that
+  checkout shows the change;
+- a push from another repository, an agent's sandbox included, to your
+  project's path, which writes a branch into your repository;
+- a directory that one command line turns into a git directory of your
+  repository and then enters with `git -C` or `cd`.
+
+What matters most has a second line: your decisions refuse themselves in any
+process Claude Code started, and `sdlc gate` refuses a pass for a gate that did
+not happen, so a commit made behind the hook's back is caught at the next gate
+and again when the story lands. A frozen test changed behind it is caught at
+the next gate that checks the frozen tests, and again when the story lands.
 
 The hook never blocks your session because of a fault of its own. A call it
 cannot read goes through, with a message beginning `sdlc:`.

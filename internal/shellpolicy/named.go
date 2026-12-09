@@ -149,6 +149,15 @@ func (w namedWord) text() string {
 
 func (w namedWord) bare() bool { return len(w.pieces) == 1 && w.pieces[0].kind == pieceBare }
 
+// wordTexts are the texts of words.
+func wordTexts(words []namedWord) []string {
+	out := make([]string, len(words))
+	for i, w := range words {
+		out[i] = w.text()
+	}
+	return out
+}
+
 // is reports a word written outside quotes as exactly this.
 func (w namedWord) is(word string) bool { return w.bare() && w.pieces[0].text == word }
 
@@ -913,7 +922,7 @@ func (j *judge) gitDoubt(i int, here bool) string {
 		return j.rereads
 	case len(c.words) < 2 || !c.words[1].bare() || strings.HasPrefix(c.words[1].text(), "-"):
 		return whyGitOption
-	case !gitReads[c.words[1].text()]:
+	case !gitReads[c.words[1].text()] || notOnlyARead(c.words[1].text(), wordTexts(c.words[2:])):
 		return whyGitCommand
 	case slices.ContainsFunc(c.words, func(w namedWord) bool { return w.is("--no-index") }):
 		return whyNoIndex

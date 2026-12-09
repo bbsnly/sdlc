@@ -75,6 +75,7 @@ func newStartCmd() *cobra.Command {
 			// Once start knows where it went on to, if anywhere. A refusal is
 			// printed after the command returns, so this still comes first.
 			notePassedOver(cmd.ErrOrStderr(), said)
+			removeDroppedAfterStart(cmd, said)
 			if err == nil && said.went != "" {
 				ignoreTraces(cmd, said.went)
 			}
@@ -186,6 +187,9 @@ func startLocked(cmd *cobra.Command, asked string, checked bool, said *startSaid
 
 	plan, err = decideStart(s, asked, s.CommandSession())
 	said.passed = plan.passedOver
+	if err == nil && plan.refused == nil {
+		said.dropped = droppedWithSandboxes(s)
+	}
 	switch {
 	case err != nil:
 		return plan, false, err

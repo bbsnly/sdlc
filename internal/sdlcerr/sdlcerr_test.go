@@ -291,6 +291,13 @@ func TestEveryCodeKeepsTheNumberItWasReleasedWith(t *testing.T) {
 	// registered. TestUS137AC2TheRunCodeIsDocumentedAndItsFixSaysToRunCommandsRunAndRecordWhatItShowed
 	// says what it is for.
 	released = append(released, pin{registered("SDLC-E0100"), "SDLC-E0100"})
+	// US-127 AC-5: a subagent's `git init`, `git clone`, `git worktree add` or
+	// another of git's ways of making a repository (D-16) refused by the hook,
+	// the next after SDLC-E0100. Pinned outright and found by number, as
+	// SDLC-E0100 is: the row fails by rendering as nothing until it is
+	// registered. Its name, SandboxRequired, is held by
+	// TestUS127AC5TheSandboxCodeIsNamedSandboxRequiredAndItsFixNamesSdlcSandbox.
+	released = append(released, pin{registered("SDLC-E0101"), "SDLC-E0101"})
 	for _, r := range released {
 		if got := r.code.String(); got != r.id {
 			t.Errorf("%s now renders as %s: a released code was renumbered", r.id, got)

@@ -242,3 +242,8 @@ as `done`: `blocked` means the run broke off, never that the verdict is a block.
   what it would take.
 - `file:line` for every finding. Say the concrete consequence, not the category.
 - Do not block on a theoretical risk with no path to it in this code. Note it instead.
+- Need a repository (to prototype, reproduce or compare): from the story's worktree, run
+  `sdlc sandbox --agent <name>` with the name your brief gives you (security-2 for a second
+  security run), and work in the path it prints. Each call resets that sandbox and drops what you
+  left in it, so call it once each round and keep using that path. Never run `git init` or
+  `git clone` of your own.

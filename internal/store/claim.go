@@ -27,6 +27,12 @@ const claimSchema = "sdlc/claim/1"
 // checkout's path, which is nobody else's business.
 const claimsRel = "sdlc/claims"
 
+// SandboxesRel is where a story's agents get their sandboxes, one directory
+// per story holding one per agent, relative to the same git directory as the
+// claims (US-127, D-2): the same for every checkout, outside every working
+// tree git lists, and never shown, committed or pushed.
+const SandboxesRel = "sdlc/sandboxes"
+
 // claim is one checkout's hold on one story.
 type claim struct {
 	Schema   string `json:"schema"`
@@ -97,17 +103,42 @@ func (s *Store) readClaims() map[string]claim {
 		if !ok || CheckID(id) != nil {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join(dir, e.Name()))
-		if err != nil {
-			continue
+		if c, ok := readClaim(dir, id); ok {
+			out[id] = c
 		}
-		var c claim
-		if json.Unmarshal(raw, &c) != nil || c.Schema != claimSchema || c.Story != id || !filepath.IsAbs(c.Checkout) {
-			continue
-		}
-		out[id] = c
 	}
 	return out
+}
+
+// readClaim is the claim on id kept in dir, where one reads.
+func readClaim(dir, id string) (claim, bool) {
+	raw, err := os.ReadFile(filepath.Join(dir, id+".json"))
+	if err != nil {
+		return claim{}, false
+	}
+	var c claim
+	if json.Unmarshal(raw, &c) != nil || c.Schema != claimSchema || c.Story != id || !filepath.IsAbs(c.Checkout) {
+		return claim{}, false
+	}
+	return c, true
+}
+
+// NamesCheckout reports whether the repository co is a checkout of names dir
+// as the holder of id: its claim on id names dir, or, with no claim on id, dir
+// is its main checkout or one of the first SessionScanLimit linked worktrees
+// git lists, as an iteration nothing has claimed yet is held. Both are kept
+// in the git directory every checkout shares, which a command cannot write,
+// so a copy of a checkout's loop state made elsewhere is named by neither
+// (US-127, security F-17).
+func NamesCheckout(co config.Checkout, id, dir string) bool {
+	if co.Common == "" || CheckID(id) != nil {
+		return false
+	}
+	if c, ok := readClaim(filepath.Join(co.Common, filepath.FromSlash(claimsRel)), id); ok {
+		return config.SamePath(c.Checkout, dir)
+	}
+	return config.SamePath(co.Main, dir) ||
+		slices.ContainsFunc(co.WorktreesUpTo(SessionScanLimit), func(wt string) bool { return config.SamePath(wt, dir) })
 }
 
 // checkouts is every checkout of the repository: the main checkout, then each

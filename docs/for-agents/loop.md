@@ -497,10 +497,11 @@ work).
     with the commands and thresholds trunk has, and the story was not put onto a newer trunk,
     the stop lands on that result and says so in one line. Otherwise it says why and runs the
     configured commands; a failure lands nothing and the session reworks.
-- **After:** trunk moves; status `done`; freeze lifted; worktree and branch removed; nothing
-  pushed. Backlog and story record are changed in the project for a person to commit. A
-  worktree holding uncommitted changes is kept, and the stop says so. A rebased story's
-  commits are recreated with the same authors and messages and are not signed.
+- **After:** trunk moves; status `done`; freeze lifted; worktree, branch and
+  [sandboxes](#sandboxes) removed; nothing pushed. Backlog and story record are changed in
+  the project for a person to commit. A worktree holding uncommitted changes is kept, and the
+  stop says so. A rebased story's commits are recreated with the same authors and messages and
+  are not signed.
 - **Refusal:** leaves trunk where it was. Stories land one at a time; a stop meeting another
   landing waits up to eight minutes. Where the refusal says stop again (another story landing,
   trunk moved during the landing, the stop was cut short: `SDLC-E0098`), the session stops
@@ -531,7 +532,8 @@ work).
 ## Removing a worktree
 
 - Landing removes the worktree and branch, keeps one with uncommitted changes (and says so). A
-  worktree is also left when a story is dropped part-way.
+  worktree is also left when a story is dropped part-way; its [sandboxes](#sandboxes) go at the
+  next `sdlc start`.
 - `sdlc doctor` (in the project) names each worktree no story holds, and what to do with each,
   in order.
 - To remove one (project, trunk checked out): `git worktree remove .sdlc/worktrees/<ID>`, then
@@ -539,6 +541,35 @@ work).
   trunk lacks). Check before `git branch -D`.
 - Never `git clean -x` in the project: `.sdlc/worktrees/` is ignored, and `-f` twice removes
   every worktree with what is uncommitted in it.
+
+## Sandboxes
+
+- **What:** one repository per agent per story, made by `sdlc sandbox --agent <name>` run in the
+  story's worktree ([commands.md](commands.md#sdlc-sandbox)): a clone sharing the repository's
+  objects at `.git/sdlc/sandboxes/<ID>/<agent>/` in the repository's git directory, outside every
+  checkout, holding the story's worktree as it is (`--at now`) or its base (`--at base`), with no
+  remote and git's fsmonitor off, so it starts no daemon. Each call makes it afresh.
+- **Rule:** a subagent makes no repository of its own; the hook refuses the spellings
+  [`repository-of-its-own`](enforcement.md#repository-of-its-own) lists (`SDLC-E0101`), not a
+  command git runs on the line's behalf. In its own sandbox it may write, commit, branch and
+  reset.
+- **Lifetime:** the landing removes them with the worktree; `sdlc release` removes them and keeps
+  the worktree (somebody's work); a dropped story is never released or landed, so the next
+  `sdlc start` removes the sandboxes of a dropped story no checkout holds, once it has let go of
+  the project's lock. `sdlc status` lists the story's sandboxes; `sdlc doctor` lists any left by
+  a story no checkout holds, with the lines that remove them (a person's to run).
+- **Inside a sandbox:** `sdlc` commands that read or change the loop's state are refused
+  (`SDLC-E0050`); run them in the checkout that holds the story.
+- **fsmonitor:** where git's configuration turns `core.fsmonitor` on (macOS, Windows, Linux in
+  recent git), git starts a `git fsmonitor--daemon` per repository it works in, and it keeps
+  running. `sdlc`'s own git calls and its sandboxes run with fsmonitor off, so `sdlc` starts none;
+  git run by a person, an agent or the project's commands in the story's worktree or the main
+  checkout still can. Once the landing has removed a story's worktree, nothing of the story runs;
+  a released or dropped story keeps its worktree and any daemon watching it. List:
+  `ps -ax | grep fsmonitor--daemon`; stop one: `git -C '<directory>' fsmonitor--daemon stop`.
+  With fsmonitor off, `sdlc`'s index reads walk the whole tree (slower in a very large
+  repository). `commands.test`, `commands.coverage` and the build run in full for every gate that
+  runs them, in every session: several sessions at once multiply their cost.
 
 ## Worktrees off
 
@@ -577,6 +608,7 @@ All under `.sdlc/` in the project (plain text):
 | `stories/<ID>/.gitignore` | keeps out of git `implementation-run.log`, `freeze-run.log`, the temporary `.*-run.log.tmp*` files and `refreeze-*.log` |
 | `worktrees/<ID>/` | the story's checkout while under way; git-ignored |
 | `.git/sdlc/codemap/<ID>.md` | a kept CODEMAP change awaiting `sdlc remap` |
+| `.git/sdlc/sandboxes/<ID>/<agent>/` | an agent's [sandbox](#sandboxes), until the story ends; not under `.sdlc/` |
 
 The story's directory is worth committing after landing: it is the history of the change. See
 [setup.md](setup.md) for what to commit.

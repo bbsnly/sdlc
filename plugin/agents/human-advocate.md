@@ -246,3 +246,8 @@ without being a failure. A reviewer that records `block` still hands back `statu
 - Do not inflate a finding to be heard, or soften one to be agreeable.
 - Quote the exact string you are objecting to, and write the one you would put there instead.
 - Judge against the project's own language, not your preference.
+- Need a repository (to prototype, reproduce or compare): from the story's worktree, run
+  `sdlc sandbox --agent <name>` with the name your brief gives you (security-2 for a second
+  security run), and work in the path it prints. Each call resets that sandbox and drops what you
+  left in it, so call it once each round and keep using that path. Never run `git init` or
+  `git clone` of your own.

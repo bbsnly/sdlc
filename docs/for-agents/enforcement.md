@@ -40,6 +40,7 @@ does it", stop and tell the person; do not look for another route.
 | `.sdlc/config.json`, `CLAUDE.md`, backlog, review policy | person only, between stories | `write-protected-path`, `protected-path-through-the-tool` |
 | `git commit` | agent, after the gates | `commit-gate` |
 | `git push`, `fetch`, branch moves, `git worktree` changes | person only | `branch-through-the-tool`, `worktree-through-the-tool` |
+| A repository of its own (`git init`, `clone`, `worktree add`, ...) | the session; a subagent works in `sdlc sandbox` instead | `repository-of-its-own` |
 | Turning enforcement off | person only | `enforcement-stays-on` |
 
 How a person decides: type the slash command (`/sdlc:approve <ID>`,
@@ -66,6 +67,18 @@ Enforced only when all hold (rules marked "every session" need only 1 and 4):
   [SDLC-E0048](errors.md#sdlc-e0048).
 - Rules follow the session, not the directory: the same in every checkout of
   the repository.
+- Which loop is the held project: where the session's project directory is in
+  a git checkout with a loop, a loop elsewhere is taken only where that
+  repository names it (the claim on its active story names it, or, with no
+  claim, git's worktree list does). A copy of the story's worktree, a forged
+  `.git`, or a loop anywhere else is not the held project. Where the project
+  directory reaches no loop (a session opened above the repository), each held
+  root must be named by its own repository's claim or worktree list, and a
+  loop in no git checkout is taken only where nothing the call reaches is a git
+  checkout. Open: a loop forged after `git init` outside the project is its
+  own repository's main checkout, so its worktree list names it.
+- A story's sandbox (`.git/sdlc/sandboxes/<ID>/<agent>`) is never a project:
+  see [repository-of-its-own](#repository-of-its-own).
 - `sdlc status` and `sdlc doctor` say when a story is under way with no
   session working it.
 - Rules marked "every session" below hold in any session of a project that has
@@ -407,10 +420,68 @@ model in every spelling `sdlc approve` is.
   gate documents, or `.sdlc` or a story's directory whole. Also: removing or
   moving a checkout of the repository or a directory holding one (`rm -rf ..`
   from a worktree); `git stash`, `git reset --hard`, `git checkout -- .`,
-  `git clean`.
+  `git clean`; a forced checkout of a single path in the project
+  (`git checkout -f -- <path>`).
 - **When / for whom:** while a story is worked; everyone. `sed`, `awk`, `perl`
   and interpreters on these files are refused whatever they do. A scratch file
   in a story's directory is not loop state.
+- **git led into a checkout:** refused unless it only reads: a git command
+  whose work tree, repository or index is led into the project or another
+  checkout by `--work-tree`, `--git-dir`, `core.worktree` given with `-c` or in
+  `GIT_CONFIG_COUNT` / `GIT_CONFIG_PARAMETERS`, or `GIT_WORK_TREE`, `GIT_DIR`,
+  `GIT_COMMON_DIR`, `GIT_INDEX_FILE` set in front, through `env`, or exported
+  earlier in the line. Not judged: a repository whose own `.git/config` sets
+  `core.worktree` into the project or another checkout (see
+  [Not held](#a-repository-with-more-than-one-checkout)).
+  - A program other than git given one of these is refused whatever it runs
+    (any git it runs is led with it): a shell function, an alias, a sourced
+    file, a script, a shell, a build. Only builtins that start no program
+    (`export`, `cd`, `echo`) are left out.
+  - A git directory on disk when the command runs is this repository's under
+    any name, however git reaches it (`--git-dir`, `GIT_DIR`, `GIT_COMMON_DIR`,
+    `git -C`, `cd`): one whose `commondir` names this repository's, or a `.git`
+    file leading into one of its git directories. Holds from a story's sandbox
+    and from any other repository.
+  - Unless it only reads, git given a git directory by `--git-dir`, `GIT_DIR`
+    or `GIT_COMMON_DIR` is refused where it is not there yet, where the same
+    command names a path inside it, and, from a subagent, where it is not the
+    subagent's own sandbox's.
+  - Each word is read from where its command runs, after every `cd` and inside
+    every subshell: `cd w && printf … > ../d/commondir && cd .. && git
+    --git-dir=d update-ref …` is refused as the line without the `cd`s is. A
+    word the hook cannot place counts as inside (a variable, a word after a
+    `cd` it cannot follow), and so does a copy or unpacked archive into the git
+    directory or above it, or a symbolic link the line makes.
+  - Not judged (open, from the session and from a subagent): a directory the
+    same line makes a git directory of this repository (writing a `commondir`
+    or a `.git` file into it) and then reaches with `git -C` or a `cd`, not
+    `--git-dir`, `GIT_DIR` or `GIT_COMMON_DIR`. `printf '%s\n' <main .git> >
+    d/commondir && git -C d update-ref refs/heads/main <sha>` gets through, and
+    so does the same write then `cd d && git update-ref …`.
+  - Reads: `status`, `diff`, `log`, `show`, `ls-files`, `grep`, `rev-parse`,
+    `cat-file`, `diff-tree`, `diff-index`, `diff-files`. Not reads: a
+    diff-family command with `--output`, `grep` with `-O`. `status` through a
+    led index is a read (git may write refreshed stat data, no entry changes).
+    A work tree given as the directory git already works in is not led.
+  - A read goes through whatever its settings, environment or options make git
+    run (`-c diff.external`, `--ext-diff`, `--textconv`, `-c core.fsmonitor`,
+    `-c core.pager`, `GIT_PAGER`): not claimed closed. `env "$X" git …` (env
+    followed by a variable the shell fills in) is not read.
+- **Files git writes by name:** judged as a redirection to the path they name,
+  from anywhere, by this rule and the frozen-test and protected-path rules:
+  `--output` of any git command; `format-patch -o` / `--output-directory`;
+  `archive -o` / `--output`; `bugreport` and `diagnose` with `-o` /
+  `--output-directory`; `checkout-index --prefix`; `bundle create`'s file;
+  `index-pack -o`; `fast-export` and `fast-import` with `--export-marks`,
+  `fast-import --export-pack-edges`; `config` with a file option in any
+  spelling (`--file`, `-f`, `--file=`, an abbreviation such as `--fil=`)
+  unless its action is a read (`get`, `list`, `--get` and kin, `-l`, `--list`,
+  a single key with no action); `merge-file`'s first path unless the last of
+  `-p`, `--stdout`, `--no-stdout` says it prints (an option `merge-file` lacks
+  refuses the command); `credential-store --file`; `pack-objects`' base name
+  (the files it makes with that prefix). Options are read as git reads them:
+  long options with their abbreviations (`--pre=` is `--prefix=`), short
+  options bundled (`config -zf FILE`, `format-patch -ko DIR`).
 - **Instead:** `sdlc artifact write` (documents), `sdlc review add`,
   `sdlc gate`, `sdlc decide`. To clean up, remove only what the story made, by
   name (`rm -rf build`, `find build -type d -empty -delete`), one `find` per
@@ -501,6 +572,10 @@ The verifier's check for tests that pass without the behaviour stays the net.
   `.claude`, `.agents` at any depth. Names match without regard to case
   (`docs/agents.md` is held as `AGENTS.md`); the refusal says so.
 - **When / for whom:** while a story is worked; everyone.
+- **Not refused:** a write that lands, by every reading, in the held story's
+  own sandbox (`.git/sdlc/sandboxes/<ID>/<agent>`), outside its own `.git`
+  and naming no `.sdlc/state` or `.sdlc/config.json` at any depth there
+  ([repository-of-its-own](#repository-of-its-own)).
 - **Instead:** if a contract rule is wrong, say so and stop.
 - **Who:** person, by hand, between stories.
 
@@ -608,8 +683,9 @@ The verifier's check for tests that pass without the behaviour stays the net.
 ### commit-in-another-checkout
 
 - **Refuses:** a commit in another checkout of the repository, however git is
-  pointed there (`git -C`, `cd`, `--git-dir`, `--work-tree`), whatever the
-  gates say.
+  pointed there (`git -C`, `cd`, `--git-dir`, `--work-tree`,
+  `GIT_COMMON_DIR`, or a git directory that is this repository's under another
+  name), whatever the gates say.
 - **Instead:** commit from the checkout the story is held in.
 
 ### branch-through-the-tool
@@ -619,7 +695,9 @@ The verifier's check for tests that pass without the behaviour stays the net.
   `git checkout -B`, `git switch -C`; `git update-ref` and other direct ref
   writes; `git reset` to another commit, in another checkout, or anywhere once
   the story is committed; a rebase once the gates before the commit have
-  passed. A git command placed in another repository altogether (a fixture in a
+  passed. A push from another repository, an agent's sandbox included, by
+  path into this one is not refused ([Not held](#branches-and-the-landing)).
+  A git command placed in another repository altogether (a fixture in a
   temp directory) is not refused.
 - **Instead:** leave branches to the loop (`sdlc stop` lands a finished story).
   Read with `git log`, `git show`, `git diff`.
@@ -636,9 +714,113 @@ The verifier's check for tests that pass without the behaviour stays the net.
 ### worktree-setting-through-the-tool
 
 - **Refuses:** `git config` changing `core.worktree` or `core.bare` in any
-  scope, and removing or renaming the `core` section. Reading is not refused.
+  scope, and removing or renaming the `core` section, each option read as git
+  reads it (a start of one such as `--rename-sec` included). Reading is not
+  refused.
 - **Instead:** if git says this is not a work tree, stop and tell the person.
 - **Who:** person.
+
+### repository-of-its-own
+
+- **Refuses:** a subagent a repository of its own
+  ([SDLC-E0101](errors.md#sdlc-e0101)): `git init`, `git init-db`,
+  `git clone`, `git worktree add`, a `git submodule` that clones (`add`,
+  `init`, `update --init`), `git submodule--helper`, git's importers
+  (`git svn clone`, `init`, `multi-init`, wherever git-svn finds its command
+  among the words; `git p4 clone`; `git cvsimport`; `git archimport`), git's
+  own programs for them (`git-init`, `git-svn`, ...), `scalar clone`,
+  `scalar register`. A subcommand the shell has yet to expand counts as one.
+  Not read: a command git runs on the line's behalf (`git bisect run git init
+  x`, `git difftool -x 'git init x'`, `git -c core.pager='git init x' -p log`,
+  `git submodule foreach 'git init x'`); see [Not held](#commands-the-rules-do-not-read).
+- **When / for whom:** while a story is worked; every subagent of the session
+  holding it, in its sandbox too (a nested repository starts a daemon of its
+  own). The main conversation is not refused.
+- **Why:** where git turns fsmonitor on, each repository an agent made per role
+  and round started a `git fsmonitor--daemon` nothing stopped; hundreds filled
+  a machine's memory.
+- **Instead:** `sdlc sandbox --agent <name>` from the story's worktree, once a
+  round; work in the directory it prints with git as it stands there
+  ([commands.md](commands.md#sdlc-sandbox)).
+- **The story's own sandbox:** lies inside the main checkout's `.git`, where
+  every write is otherwise refused. A subagent of the session holding a story
+  may write, commit, branch, reset, stash and check out in that story's own
+  sandboxes, and in no other story's. Judged by where a path lands, not how it
+  is spelt, except the `GIT_DIR` item below:
+  - the sandbox's own `.git` is written only by git; a shell or file-tool
+    write there is refused;
+  - a link, or on Windows a junction, in the sandbox is judged by where it
+    leads;
+  - counts as another checkout once on disk: a git directory brought in under
+    any name, a `.git` below the sandbox's top, a `HEAD` git would read, a
+    `commondir` leading into this repository; and the whole sandbox where its
+    own `.git/config` or `.git/config.worktree` sets a `worktree` key, has an
+    include, turns on `worktreeConfig`, or is over 1 MiB (the session is warned
+    `... is not treated as your sandbox`; see
+    [errors.md](errors.md#hook-messages)). One the same line makes and then
+    reaches with `git -C` or `cd` is not judged
+    ([loop-state-through-the-tool](#loop-state-through-the-tool));
+  - `.sdlc/state` and `.sdlc/config.json` anywhere in the sandbox cannot be
+    written by the file tools;
+  - a commit given a repository by `GIT_DIR` is judged where it lands (as with
+    `--git-dir`) where the line spells the path out and sets it in front of
+    git, through `env`, in front of a shell handed the commit, or once and
+    exported: `GIT_DIR=.git git commit` in the sandbox is not refused.
+    Otherwise it is read as a commit in the project, refused until the story
+    is ready to commit: where the line names `GIT_DIR` again (other than a bare
+    `export GIT_DIR`), and where it gives `GIT_DIR` to a function or alias the
+    commit is in (read where written, not where run);
+  - a sandbox, or any directory under an agent's sandbox, is never a project
+    to the hook, so a loop copied there is not one; `sdlc` commands that read
+    the loop's state are refused there ([SDLC-E0050](errors.md#sdlc-e0050)),
+    `sdlc doctor` included.
+- **Another name for git on the same line:** read as what it stands for: an
+  alias, a hash entry, a function, an entry in bash's or zsh's command tables
+  (`BASH_ALIASES`, `BASH_CMDS`, `aliases`, `commands`, `functions`, ...). The
+  hook follows `alias`, `hash -p`, `hash NAME=PATH`, and a plain assignment to
+  a table or to an entry with a plain key (letters, digits, `_`, `-`, `.`) and
+  `=`: `alias g=git; g init x` is refused as `git init x`, the reason naming
+  `g`. A function's body is read where defined, and a call to it by its name.
+- **A change the hook cannot follow:** any other change to a command table,
+  and any mention of one, refuses every other command on the line, wherever it
+  stands (before the change, in a loop, a function body, a trap's action). A
+  mention: `BASH_CMDS`, `BASH_ALIASES` or a `BASH_FUNC_` word anywhere, quoted
+  or not; a zsh table name where the shell can take it as a parameter
+  (`commands[`, `$commands`, `${commands`, `${(…)commands`); a name a builtin
+  sets (`declare`, `read`, `printf -v`). So: a quoted key
+  (`BASH_CMDS['g']=…`), a subscript flag (`commands[(e)g]=…`), `+=`,
+  `${BASH_CMDS[g]:=…}` in a word, a redirection, a here-string or
+  here-document, `declare` with a value, `printf -v`, `read`, zsh's module
+  builtins, a `BASH_FUNC_` function handed to a child bash through `env`, an
+  assignment to `PS4`, zsh's `(e)` flag, `zstyle -e`, and `emulate -c`,
+  `print -P`, `mapfile` / `readarray` with `-C` on a string not written out
+  whole. A `mapfile` or `readarray` written out, whose `-C` is the line's only
+  such change and which ends the line, does not count against itself. A
+  declaration with no value is no change; the word `commands` in a message is
+  no mention. A zsh global or suffix alias that could be git is refused, and so
+  is a line whose names expand past 4,096 words.
+- **A zsh glob qualifier that may run code:** read as a change to every name,
+  in every session but PowerShell's: an `e` string, a `+` name, or a `$` or
+  backtick inside parentheses stuck to an unquoted word (`*(e:…:)`). Text that
+  only looks like one (a test's failure message, a Go format string) is
+  refused too, the refusal naming a glob qualifier. Clear it with single quotes
+  or a file, unless the line also sets a shell option, names `options`, or
+  puts a `~` in an expansion's prefix (`$~x`, `${(L)~x}`), where quoted groups
+  are read too.
+- **Not claimed:**
+  - a link or copy of git under another name (`ln -s "$(command -v git)" g;
+    ./g init x`): git takes nothing from its name unless it starts `git-`;
+  - a script or program that runs git;
+  - a name or shell option given where the hook does not read it: a file the
+    line sources, startup files, the session's settings, an autoloaded
+    function, an earlier call. A file the line makes counts as one:
+    `source <(echo 'hash -p /usr/bin/git g'); g …`, `BASH_ENV=<(…) bash -c
+    'g …'`;
+  - `env "$X" git init`: env's program is read, what env runs is not;
+  - text the shell reads again that the line does not write out (built from
+    pieces, read from a file or a command's output): `eval` of made text,
+    bash's `@P`, a value globbed under `GLOB_SUBST`, beyond the forms above.
+    Putting text in a file clears the refusal; the hook does not look inside.
 
 ### enforcement-stays-on
 
@@ -715,9 +897,20 @@ The verifier's check for tests that pass without the behaviour stays the net.
   filled in by the shell (`git $CMD prune`), an alias the command defines that
   cannot be followed, configuration pulled in by include or
   `GIT_CONFIG_GLOBAL`; a line whose program and next word are both variables
-  (`$EDITOR "$FILE"`).
+  (`$EDITOR "$FILE"`). Also: git that would write through a git directory
+  given by `--git-dir`, `GIT_DIR` or `GIT_COMMON_DIR` that the hook cannot
+  place (not there yet, one the same command names a path inside or may write
+  in, or from a subagent one not its own sandbox's; see
+  [loop-state-through-the-tool](#loop-state-through-the-tool));
+  `git config --edit`, `-e` or `edit` of git's own configuration (writes
+  whatever the editor leaves); a start of a `git config` option that could be
+  more than one option where one of them writes (`--un`). An edit of a file
+  named with `--file` or `-f` is judged as any write to that file.
 - **Instead:** spell the subcommand and any alias out; name a program that is
-  not git (`python3`) rather than a variable.
+  not git (`python3`) rather than a variable. Make or change a git directory in
+  one command and use it in the next; a subagent works in its sandbox with git
+  as it stands. Change a setting one at a time with `git config`'s action spelt
+  in full; a person edits a configuration file in a terminal.
 
 ### archive-members-unknown
 
@@ -852,6 +1045,24 @@ written. Each item below lists how a person would notice.
   is unseen, so a later `git commit` can land on another checkout's branch,
   trunk included; staging another checkout's work in one call and committing
   in the next puts it in the story's commit.
+- A directory one line makes a git directory of the repository (a `commondir`
+  or `.git` file written into it) and then reaches with `git -C` or `cd`
+  ([loop-state-through-the-tool](#loop-state-through-the-tool)): a ref write
+  through it gets past the git-directory checks, from the session and from a
+  subagent. Notice: `git reflog` on the moved branch.
+- A command git runs on the line's behalf is not read, so it gets past
+  `repository-of-its-own` and every rule that judges what it does:
+  `git submodule foreach '<cmd>'`, `git bisect run <cmd>`,
+  `git difftool -x '<cmd>'`, a pager (`git -c core.pager='<cmd>' -p log`,
+  `GIT_PAGER`) or an editor git starts. From a subagent, in its sandbox,
+  `git bisect start HEAD HEAD && git bisect run git init /tmp/x`,
+  `git difftool -y -x 'git init /tmp/x' HEAD` and
+  `git -c core.pager='git init /tmp/x' -p log -1` each make a repository.
+  Notice: `ps -ax | grep fsmonitor--daemon` lists a daemon for a directory no
+  `sdlc sandbox` printed; `git status` shows a file changed.
+- A repository made by a link or copy of git under another name, or by a
+  script: gets past `repository-of-its-own`. Notice: `ps -ax | grep
+  fsmonitor--daemon` lists a daemon for a directory no `sdlc sandbox` printed.
 - A place the command does not spell: `rm -rf "${D:-..}"`,
   `python3 -c 'import os, shutil; shutil.rmtree(os.getcwd())'`. Notice:
   `git worktree list` marks the checkout prunable; `sdlc` says it
@@ -942,6 +1153,11 @@ written. Each item below lists how a person would notice.
   trunk's; the command prints `accepted as <trunk>'s` and names the file.
 - A shallow repository can hide ancestry; the landing refuses
   ([SDLC-E0054](errors.md#sdlc-e0054)).
+- A push by path from another repository into this one, from the session or a
+  subagent's sandbox: `git -C <clone> push <main checkout> HEAD:refs/heads/x`
+  writes the branch; git refuses only a branch that is checked out. Notice:
+  `git for-each-ref refs/heads` in the main checkout lists a branch nobody
+  made; `git reflog show <branch>` says when.
 
 ### The review policy and the findings ledger
 
@@ -979,10 +1195,20 @@ written. Each item below lists how a person would notice.
 ### A repository with more than one checkout
 
 - Ordinary files in another checkout can be written by the shell. `git status`
-  there shows it; a frozen test changed that way is reported by that story's
-  [next gate](errors.md#sdlc-e0025).
+  there shows it; a frozen test changed that way is reported
+  ([SDLC-E0025](errors.md#sdlc-e0025)) by that story's next gate that checks the
+  freeze (test, plan, implementation, verification, commit) and at its landing.
 - `GIT_WORK_TREE` around `sdlc`: it treats that directory as the checkout,
   `sdlc start` included.
+- A repository outside the project whose own `.git/config` sets
+  `core.worktree` to the project or a story's worktree is not judged as led
+  there: only `-c core.worktree` on the line is read. `git -C <clone> checkout
+  -f -- .` and `git -C <clone> restore --worktree --source=HEAD -- .` are
+  allowed from the session and the implementer, and overwrite the checkout's
+  files, a frozen test included (a path naming a frozen test is refused).
+  Notice: `git status` in that checkout shows the change; a frozen test changed
+  so is reported ([SDLC-E0025](errors.md#sdlc-e0025)) at its story's next gate
+  that checks the freeze and at its landing.
 - A finished story with worktrees off, between its retro and `sdlc stop`: the
   session is held to nothing in the repository's other checkouts. The loop runs
   `sdlc stop` straight after the retro.

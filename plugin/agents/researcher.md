@@ -177,3 +177,8 @@ there are none.
 - Do not propose the implementation; that is the planner's job. Do list the constraints the
   plan will have to honour.
 - Do not read or copy secrets. Do not run anything that changes the tree.
+- Need a repository (to prototype, reproduce or compare): from the story's worktree, run
+  `sdlc sandbox --agent <name>` with the name your brief gives you (security-2 for a second
+  security run), and work in the path it prints. Each call resets that sandbox and drops what you
+  left in it, so call it once each round and keep using that path. Never run `git init` or
+  `git clone` of your own.

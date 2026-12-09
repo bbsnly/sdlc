@@ -105,13 +105,17 @@ const (
 	// The bound on readings, US-112: one over it and one at it.
 	readingsScript = "readings-script"
 	readingsDash   = "readings-single-dash"
-	unknown        = "a command of none of the shapes"
+	// US-127 (code review, perf F-1): a zsh glob qualifier whose `e(` opens a
+	// group, again and again; each git variable a run asked for climbed every
+	// group, and 64 KiB took 22 s.
+	qualifierGroups = "qualifier-groups"
+	unknown         = "a command of none of the shapes"
 )
 
 // shapeNames are every shape; withoutLinks the ones that need no link made.
 var (
-	shapeNames   = []string{perl, hereString, dotGlob, sdTouch, sdCp, sdSed, sdTee, links, cdpathShape, readingsScript, readingsDash}
-	withoutLinks = []string{perl, hereString, dotGlob, sdTouch, sdCp, sdSed, sdTee, cdpathShape, readingsScript, readingsDash}
+	shapeNames   = []string{perl, hereString, dotGlob, sdTouch, sdCp, sdSed, sdTee, links, cdpathShape, readingsScript, readingsDash, qualifierGroups}
+	withoutLinks = []string{perl, hereString, dotGlob, sdTouch, sdCp, sdSed, sdTee, cdpathShape, readingsScript, readingsDash, qualifierGroups}
 	singleDash   = []string{sdTouch, sdCp, sdSed, sdTee}
 )
 
@@ -145,6 +149,8 @@ var described = map[string]string{
 	// strace, 16 `-J`, touch, one word that is a dash and 8,125 of the letter
 	// a, and the file name `file`.
 	readingsDash: "strace" + strings.Repeat(" -J", 16) + " touch -" + strings.Repeat("a", 8125) + " file",
+	// `echo *(` and 4,092 of `e(`.
+	qualifierGroups: "echo *(" + strings.Repeat("e(", 4092),
 }
 
 // The lengths AC-1 and AC-10 give, as figures, so that a slip in the table
@@ -154,6 +160,7 @@ var describedLength = map[string]int{
 	sdTouch: 8192, sdCp: 8192, sdSed: 8192, sdTee: 8192,
 	cdpathShape:    8190,
 	readingsScript: 8174, readingsDash: 8192,
+	qualifierGroups: 8191,
 }
 
 // The answer the leg expects of Inspect: the removal refused, the words
@@ -165,6 +172,7 @@ var refusedToday = map[string]bool{
 	sdTouch: false, sdCp: false, sdSed: false, sdTee: false,
 	links: true, cdpathShape: false,
 	readingsScript: true, readingsDash: false,
+	qualifierGroups: true,
 }
 
 // budgetFlag is the budget each shape is held to: its own, or the perl shape's
@@ -173,6 +181,7 @@ var budgetFlag = map[string]string{
 	perl: perl, hereString: hereString, dotGlob: dotGlob,
 	sdTouch: perl, sdCp: perl, sdSed: perl, sdTee: perl, links: perl,
 	cdpathShape: perl, readingsScript: perl, readingsDash: perl,
+	qualifierGroups: perl,
 }
 
 func shapeOf(command string) string {
@@ -199,6 +208,8 @@ func shapeOf(command string) string {
 		return links
 	case strings.HasPrefix(command, "CDPATH="):
 		return cdpathShape
+	case strings.HasPrefix(command, "echo *("):
+		return qualifierGroups
 	}
 	return unknown
 }
@@ -897,6 +908,9 @@ func TestAC2OneLineForEachShapeGivesItsNameItsFastestOfFiveRunsAndItsBudget(t *t
 	// The fastest run is first, in the middle and last, and never the median;
 	// the two cases share no figure, so a leg that printed the same line twice
 	// fails one of them.
+	// The qualifier-groups shape's runs in the second case, its fastest third
+	// of five.
+	groupsOther := ms(2501, 2502, 2218, 2504, 2505)
 	for _, tc := range []struct {
 		name    string
 		budgets []int
@@ -907,37 +921,39 @@ func TestAC2OneLineForEachShapeGivesItsNameItsFastestOfFiveRunsAndItsBudget(t *t
 			name:    "the story's budgets",
 			budgets: []int{3000, 1000, 1000},
 			took: map[string][]time.Duration{
-				perl:           ms(1049, 1093, 1062, 1077, 1055),
-				hereString:     ms(401, 284, 277, 283, 290),
-				dotGlob:        ms(408, 372, 361, 399, 352),
-				sdTouch:        ms(1101, 1102, 1103, 1104, 1105),
-				sdCp:           ms(1206, 1202, 1203, 1204, 1205),
-				sdSed:          ms(1306, 1307, 1308, 1309, 1301),
-				sdTee:          ms(1406, 1407, 1401, 1409, 1408),
-				cdpathShape:    ms(1508, 1506, 1505, 1502, 1507),
-				readingsScript: ms(1609, 1607, 1606, 1603, 1608),
-				readingsDash:   ms(1710, 1704, 1709, 1708, 1707),
+				perl:            ms(1049, 1093, 1062, 1077, 1055),
+				hereString:      ms(401, 284, 277, 283, 290),
+				dotGlob:         ms(408, 372, 361, 399, 352),
+				sdTouch:         ms(1101, 1102, 1103, 1104, 1105),
+				sdCp:            ms(1206, 1202, 1203, 1204, 1205),
+				sdSed:           ms(1306, 1307, 1308, 1309, 1301),
+				sdTee:           ms(1406, 1407, 1401, 1409, 1408),
+				cdpathShape:     ms(1508, 1506, 1505, 1502, 1507),
+				readingsScript:  ms(1609, 1607, 1606, 1603, 1608),
+				readingsDash:    ms(1710, 1704, 1709, 1708, 1707),
+				qualifierGroups: ms(1811, 1805, 1810, 1809, 1808),
 			},
 			fastest: map[string]float64{perl: 1049, hereString: 277, dotGlob: 352, sdTouch: 1101, sdCp: 1202, sdSed: 1301, sdTee: 1401, cdpathShape: 1502,
-				readingsScript: 1603, readingsDash: 1704},
+				readingsScript: 1603, readingsDash: 1704, qualifierGroups: 1805},
 		},
 		{
 			name:    "other budgets and other timings",
 			budgets: []int{2999, 998, 997},
 			took: map[string][]time.Duration{
-				perl:           ms(2100, 2050, 2998, 2001, 1234),
-				hereString:     ms(321, 900, 800, 700, 600),
-				dotGlob:        ms(950, 940, 456, 930, 920),
-				sdTouch:        ms(2501, 2502, 2503, 2504, 1511),
-				sdCp:           ms(1612, 2502, 2503, 2504, 2505),
-				sdSed:          ms(2501, 1713, 2503, 2504, 2505),
-				sdTee:          ms(2501, 2502, 2503, 1814, 2505),
-				cdpathShape:    ms(2501, 2502, 1915, 2504, 2505),
-				readingsScript: ms(2016, 2502, 2503, 2504, 2505),
-				readingsDash:   ms(2501, 2502, 2503, 2504, 2117),
+				perl:            ms(2100, 2050, 2998, 2001, 1234),
+				hereString:      ms(321, 900, 800, 700, 600),
+				dotGlob:         ms(950, 940, 456, 930, 920),
+				sdTouch:         ms(2501, 2502, 2503, 2504, 1511),
+				sdCp:            ms(1612, 2502, 2503, 2504, 2505),
+				sdSed:           ms(2501, 1713, 2503, 2504, 2505),
+				sdTee:           ms(2501, 2502, 2503, 1814, 2505),
+				cdpathShape:     ms(2501, 2502, 1915, 2504, 2505),
+				readingsScript:  ms(2016, 2502, 2503, 2504, 2505),
+				readingsDash:    ms(2501, 2502, 2503, 2504, 2117),
+				qualifierGroups: groupsOther,
 			},
 			fastest: map[string]float64{perl: 1234, hereString: 321, dotGlob: 456, sdTouch: 1511, sdCp: 1612, sdSed: 1713, sdTee: 1814, cdpathShape: 1915,
-				readingsScript: 2016, readingsDash: 2117},
+				readingsScript: 2016, readingsDash: 2117, qualifierGroups: 2218},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -964,7 +980,7 @@ func TestAC6AC10TheNewShapesAreHeldToThePerlBudgetAndPrintIt(t *testing.T) {
 		t.Fatalf("exit %d with every fastest run inside its budget; stderr:\n%s", code, stderr)
 	}
 	fastest := map[string]float64{perl: 1, hereString: 1, dotGlob: 1, sdTouch: 1, sdCp: 1, sdSed: 1, sdTee: 1, links: 75, cdpathShape: 1,
-		readingsScript: 1, readingsDash: 1}
+		readingsScript: 1, readingsDash: 1, qualifierGroups: 1}
 	passingLines(t, stdout, shapeNames, fastest, func(shape string) int { return budgetFor(shape, 2999, 998, 997) })
 	if skipped := skipLines(stdout + stderr); len(skipped) != 0 {
 		t.Errorf("the links shape was timed and also said to be skipped: %q", skipped)
@@ -991,6 +1007,7 @@ func TestAC3AShapeWhoseFastestRunIsOverItsBudgetFailsTheLegAndSaysWhatToDo(t *te
 		{cdpathShape, ms(3600, 3500, 3502, 3700, 3800), 3500, 3000},
 		{readingsScript, ms(3100, 3050, 3700, 3601, 3333), 3050, 3000},
 		{readingsDash, ms(9999, 8888, 7777, 6666, 3007), 3007, 3000},
+		{qualifierGroups, ms(3009, 4000, 5000, 6000, 7000), 3009, 3000},
 	} {
 		t.Run(tc.shape, func(t *testing.T) {
 			l := legFor(t, tc.shape == links)
@@ -1190,7 +1207,7 @@ func TestAC6AC10EachTimedShapeIsTheCommandItsCriterionDescribes(t *testing.T) {
 	t.Run("AC-6 the commands this test expects are the longest whole ones not over 8,192 bytes", func(t *testing.T) {
 		// One more unit of each shape: a letter, a block, a segment.
 		step := map[string]int{perl: 1, hereString: len("$s = @'\nx\n'@\n"), dotGlob: len("a/"), sdTouch: 1, sdCp: 1, sdSed: 1, sdTee: 1, cdpathShape: len("cd x; "),
-			readingsScript: len("strace -J -J 1 true; "), readingsDash: 1}
+			readingsScript: len("strace -J -J 1 true; "), readingsDash: 1, qualifierGroups: len("e(")}
 		for _, shape := range withoutLinks {
 			n := len(described[shape])
 			if n != describedLength[shape] {

@@ -2113,6 +2113,13 @@ func landedLines(id, trunk string, st landState, holding []string, running bool)
 
 // cleanUp is L12: the worktree and its branch taken away, or kept and said.
 func (l *lander) cleanUp(ctx context.Context, st landState) string {
+	// The sandboxes and the daemons go first: a daemon left watching the
+	// worktree outlives it, and hundreds of them filled a machine's memory
+	// (AC-3).
+	if co, err := l.s.Checkout(); err == nil {
+		removeSandboxes(ctx, co.Common, l.id, envIn(ctx).lockClock)
+	}
+	stopWatching(ctx, l.s.Root())
 	leaveWorktree(l.m.main, l.s.Root())
 	kept, err := gitx.RemoveLandedWorktree(ctx, l.m.main, l.s.Root(), store.StoryBranch(l.id), st.tip)
 	if err == nil && len(kept) == 0 {

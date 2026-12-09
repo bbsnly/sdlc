@@ -198,3 +198,8 @@ reported for the test plan. `details.untestable` lists the criteria you could no
 - Do not mark a test skipped, todo or expected to fail, mock the unit the criterion is about, or
   catch the error the test should see. Each gives a test that passes with the behaviour missing.
 - Do not run anything that changes the tree beyond the test files you are writing.
+- Need a repository (to prototype, reproduce or compare): from the story's worktree, run
+  `sdlc sandbox --agent <name>` with the name your brief gives you (security-2 for a second
+  security run), and work in the path it prints. Each call resets that sandbox and drops what you
+  left in it, so call it once each round and keep using that path. Never run `git init` or
+  `git clone` of your own.

@@ -1071,9 +1071,10 @@ func (p *programScan) command(i int, words []string, reading assignments) {
 		case k == 0 && len(c.prefix) > 0 && !run.shell:
 			// A line of assignments alone keeps them for what follows:
 			// `GIT_DIR=/elsewhere/.git; git log`.
-			p.out = append(p.out, ran{group: c.in, sets: slices.Concat(c.defaults, c.prefix)})
+			// The literal is the assignments' own, set before the values read
+			// as code are added after them.
+			p.out = append(p.out, ran{group: c.in, sets: slices.Concat(c.defaults, c.prefix), literal: c.literal})
 			p.codeValues(c.prefix, c, reading)
-			p.out[len(p.out)-1].literal = c.literal
 		}
 	}
 	p.hereString(i, c, words, reading)
@@ -2171,14 +2172,72 @@ func workTreeOf(words []string, dir string) string {
 // inAnotherCheckout reports whether a git command run in dir works on another
 // checkout of the project's repository, through its git directory or its work
 // tree, or on the project's own git directory named in full.
-func inAnotherCheckout(words []string, dir string, s State, m *memo) bool {
+func inAnotherCheckout(words []string, dir string, s State, m *memo, variables ...string) bool {
 	dir = gitPlace(words, dir)
-	for _, p := range []string{repositoryOf(words, dir), workTreeOf(words, dir)} {
-		if p != "" && len(m.shared(s, p)) > 0 {
+	for _, p := range append([]string{repositoryOf(words, dir), workTreeOf(words, dir)}, variables...) {
+		if p != "" && slices.ContainsFunc(m.shared(s, p), outsideSandboxGit) {
 			return true
 		}
 	}
 	return false
+}
+
+// outsideSandboxGit reports whether a landing is in another checkout: the held
+// story's own sandbox's git directory is not one.
+func outsideSandboxGit(l Landing) bool { return !l.SandboxGit }
+
+// notOwn reports whether a landing is in another checkout and not the
+// project's own git directory.
+func notOwn(l Landing) bool { return !l.Own && !l.SandboxGit }
+
+// gitVariables are where GIT_DIR and GIT_WORK_TREE, set in front of a
+// command or through env, send git, read against dir: `cd <sandbox> &&
+// GIT_DIR=old git checkout -f` works in old, which the words do not name
+// (US-127 12.4). A value the shell has yet to expand is ".git", which the
+// rules read as the project's, as repositoryOf reads `--git-dir="$G"`.
+func gitVariables(segment string, run invocation, dir string, powerShell bool) []string {
+	var out []string
+	add := func(w string) {
+		if p, ok := gitVariable(w, dir); ok && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	for _, words := range lex(segment, powerShell).commands {
+		for _, w := range words {
+			if _, ok := readAssignment(w); !ok {
+				break
+			}
+			add(w)
+		}
+		// What env sets, read as the program walk reads a commit's: the
+		// path walk's words have env's assignments taken out already, so
+		// its invocation never carries them, and `env GIT_DIR=<another
+		// checkout's> git reset --hard` was judged where it ran.
+		for _, w := range program(words, assignments{}).assigns {
+			add(w)
+		}
+	}
+	for _, w := range run.assigns {
+		add(w)
+	}
+	return out
+}
+
+// gitVariable is where an assignment w to GIT_DIR or GIT_WORK_TREE sends
+// git, read against dir, and false for any other word.
+func gitVariable(w, dir string) (string, bool) {
+	a, ok := readAssignment(w)
+	if !ok || a.indexed || a.name != "GIT_DIR" && a.name != "GIT_WORK_TREE" {
+		return "", false
+	}
+	switch v := clean(a.value); {
+	case v == "" || strings.ContainsAny(v, "$`%") || shellDirectory(v):
+		return ".git", true
+	case isAbsolute(v) || strings.HasPrefix(v, "~"):
+		return v, true
+	default:
+		return path.Join(dir, v), true
+	}
 }
 
 // commitElsewhere refuses a commit made in another checkout of the project's
@@ -2201,10 +2260,8 @@ func commitElsewhere(words []string, dir string, s State, away bool) (Finding, b
 		if p == "" {
 			continue
 		}
-		for _, l := range m.shared(s, p) {
-			if !l.Own {
-				return inAnotherCheckoutFinding, true
-			}
+		if slices.ContainsFunc(m.shared(s, p), notOwn) {
+			return inAnotherCheckoutFinding, true
 		}
 	}
 	return Finding{}, false

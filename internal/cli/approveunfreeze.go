@@ -53,6 +53,7 @@ func runApproveAndUnfreeze(cmd *cobra.Command, args []string, reason string) err
 		said := &startSaid{}
 		err := runStart(cmd, id, said)
 		notePassedOver(cmd.ErrOrStderr(), said)
+		removeDroppedAfterStart(cmd, said)
 		if err == nil && said.went != "" {
 			ignoreTraces(cmd, said.went)
 		}

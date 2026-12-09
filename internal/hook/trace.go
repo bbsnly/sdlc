@@ -54,15 +54,22 @@ type Transcripts func(ctx context.Context, path string, from int64) (trace.Usage
 // claudecode.SubagentListed).
 type Subagents func(raw []byte) (listed, known bool)
 
+// FromSubagent reads a tool call's raw payload for whether a subagent made it
+// (see claudecode.FromSubagent).
+type FromSubagent func(raw []byte) bool
+
 // Host is what cmd/sdlc hands the hook from the host's edge: a way to run a
-// person's own commands, a reader of the host's transcripts, and a reader of
-// the subagents a Stop event lists. Any may be nil, and the hook then does
-// without: with no reader of the list, the stop guard cannot tell, and counts
-// every stop as it did before hosts reported one.
+// person's own commands, a reader of the host's transcripts, a reader of the
+// subagents a Stop event lists, and a reader of whether a call is a
+// subagent's. Any may be nil, and the hook then does without: with no reader
+// of the list, the stop guard cannot tell, and counts every stop as it did
+// before hosts reported one; with no subagent reader, no call is a
+// subagent's, and none is sent to a sandbox (US-127 AC-5).
 type Host struct {
-	Commands    Runner
-	Transcripts Transcripts
-	Subagents   Subagents
+	Commands     Runner
+	Transcripts  Transcripts
+	Subagents    Subagents
+	FromSubagent FromSubagent
 }
 
 const (
@@ -99,6 +106,8 @@ const (
 	outcomeUnknown  = "unknown"
 	// keyKind is the key every trace record names its kind by.
 	keyKind = "kind"
+	// kindHandBack is the kind of the record a subagent's stop leaves.
+	kindHandBack = "handback"
 )
 
 // RunHosted is Run with the host's edge: cmd/sdlc's way to run a person's
@@ -112,7 +121,7 @@ func RunHosted(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv 
 		return answerExpansion(stdin, stdout, getenv, h.Commands)
 	}
 	if len(args) == 0 || !recordsEvent(args[0]) {
-		return runOnTheClock(args, stdin, stdout, stderr, getenv)
+		return runOnTheClock(args, stdin, stdout, stderr, getenv, h.FromSubagent)
 	}
 	// run reads the payload before anything else, so a copy taken as it reads
 	// costs the deadline nothing.
@@ -120,6 +129,7 @@ func RunHosted(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv 
 	call := newCallReads()
 	c := onTheClock(call)
 	c.subagents = h.Subagents
+	c.fromSubagent = h.FromSubagent
 	code := run(args, io.TeeReader(stdin, &kept), stdout, stderr, getenv, c)
 	noteEvent(args[0], kept.Bytes(), getenv, h.Transcripts, call)
 	return code
@@ -492,21 +502,133 @@ func rowAskedFor(record *model.Record, agentType string) (askedModel, askedEffor
 // handedBack is the status of the agent's newest hand-back in the trace, or ""
 // where there is none. A trace that will not read says why by its class: the
 // status then comes from the agent's last message.
+//
+// The trace is read from its end, a block at a time, and only the agent's
+// hand-backs are decoded: read forward, every hand-back in a 4 MiB trace was
+// decoded and kept, 22 MB for a trace of hand-backs alone (US-127 AC-7). The
+// answer is the forward reader's: nothing from the first truncated record on
+// counts, so the walk runs to the start, with KindOf alone (D-22).
 func (h *held) handedBack(id string) string {
-	reading, err := trace.ReadKind(h.dir, "handback")
+	f, size, err := trace.Open(h.dir)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			slog.Debug("trace: the hand-back status was not read", "why", unreadTrace(err))
 		}
 		return ""
 	}
-	for _, r := range slices.Backward(reading.Records) {
-		if r["agent_id"] == id {
-			status, _ := r["status"].(string)
-			return knownStatus(status)
+	defer func() { _ = f.Close() }()
+	status, err := newestHandBack(f, min(size, trace.Limit), id)
+	if err != nil {
+		slog.Debug("trace: the hand-back status was not read", "why", unreadTrace(err))
+		return ""
+	}
+	return status
+}
+
+// handBackBlock is how much of the trace newestHandBack reads at a time.
+const handBackBlock = 64 << 10
+
+// newestHandBack is the status of the agent's newest hand-back in the first
+// end bytes of r that come before any truncated record, read backwards.
+func newestHandBack(r io.ReaderAt, end int64, id string) (string, error) {
+	block := make([]byte, handBackBlock)
+	// pending is the end of a line whose start is in a block not read yet;
+	// spare is the buffer the next one is put together in.
+	var pending, spare []byte
+	status, found := "", false
+	look := func(line []byte) {
+		switch handBackOf(line, id) {
+		case lineTruncated:
+			// Everything after it, the match so far included, is past what
+			// the forward reader reads.
+			status, found = "", false
+		case lineMatched:
+			if !found {
+				status, found = handBackStatusOf(line), true
+			}
 		}
 	}
-	return ""
+	for at := end; at > 0; {
+		n := min(int64(len(block)), at)
+		at -= n
+		b := block[:n]
+		if _, err := r.ReadAt(b, at); err != nil && !errors.Is(err, io.EOF) {
+			return "", err
+		}
+		last := bytes.LastIndexByte(b, '\n')
+		if last < 0 {
+			spare = append(append(spare[:0], b...), pending...)
+			pending, spare = spare, pending
+			continue
+		}
+		spare = append(append(spare[:0], b[last+1:]...), pending...)
+		look(spare)
+		pending = append(pending[:0], linesBack(b[:last], look)...)
+	}
+	look(pending)
+	return status, nil
+}
+
+// linesBack gives look every line of b that a newline starts, newest first,
+// and is what is left before the first newline.
+func linesBack(b []byte, look func([]byte)) []byte {
+	for {
+		i := bytes.LastIndexByte(b, '\n')
+		if i < 0 {
+			return b
+		}
+		look(b[i+1:])
+		b = b[:i]
+	}
+}
+
+// What newestHandBack makes of one line.
+const (
+	lineOther = iota
+	lineTruncated
+	lineMatched
+)
+
+// handBackOf says whether a trace line is the agent's hand-back, a truncated
+// record, or neither, as the forward reader reads it. Only a line KindOf is
+// not sure of, or a hand-back that could be the agent's, is decoded.
+func handBackOf(line []byte, id string) int {
+	kind, _, object, sure := trace.KindOf(line)
+	if sure {
+		switch {
+		case !object || !trace.KnownKind(kind):
+			return lineOther
+		case kind == trace.KindTruncated:
+			return lineTruncated
+		case kind != kindHandBack:
+			return lineOther
+		case !bytes.Contains(line, []byte(id)) && bytes.IndexByte(line, '\\') < 0:
+			// The id is written as it is, and only an escape could spell it
+			// otherwise.
+			return lineOther
+		}
+	}
+	var rec trace.Record
+	if json.Unmarshal(line, &rec) != nil {
+		return lineOther
+	}
+	switch kind, _ := rec["kind"].(string); {
+	case kind == trace.KindTruncated:
+		return lineTruncated
+	case kind == kindHandBack && rec["agent_id"] == id:
+		return lineMatched
+	}
+	return lineOther
+}
+
+// handBackStatusOf is the known status of a hand-back line handBackOf matched.
+func handBackStatusOf(line []byte) string {
+	var rec trace.Record
+	if json.Unmarshal(line, &rec) != nil {
+		return ""
+	}
+	status, _ := rec["status"].(string)
+	return knownStatus(status)
 }
 
 // unreadTrace is why a trace was not read, as a fixed word.
@@ -612,7 +734,7 @@ func (h *held) handBack(p notePayload) {
 	if id == "" || status == "" {
 		return
 	}
-	h.add(trace.Record{keyKind: "handback", trace.KeyAgentType: label(p.AgentType, idMax), "agent_id": id, "status": status})
+	h.add(trace.Record{keyKind: kindHandBack, trace.KeyAgentType: label(p.AgentType, idMax), "agent_id": id, "status": status})
 }
 
 // ------------------------------------------------------------------ other events

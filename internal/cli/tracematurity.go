@@ -61,7 +61,9 @@ func earlierOf(cmd *cobra.Command, id string, kept []store.KeptRecord, latest *s
 		}
 		e := earlierRecord{maturityFigures: maturityOf(k.Record), SpentUSD: k.Record.SpentUSD()}
 		e.Maturity = string(k.Level)
-		reading, traced, err := readTrace(k.Dir, id)
+		// Only the time the replay gives is shown, so the trace is only
+		// opened, not read (D-7).
+		traced, err := readTrace(k.Dir, id)
 		if err != nil {
 			// The record is still shown, with its figures and cost: only the
 			// time its trace gives is missing, and the warning says no more.
@@ -69,7 +71,8 @@ func earlierOf(cmd *cobra.Command, id string, kept []store.KeptRecord, latest *s
 				"so its time is not shown: %s\n", k.Level, oneLine(err.Error()))
 			traced = false
 		}
-		e.Total = storyReport(id, replayOf(k.Record, traced), k.Record, reading, traced).Total
+		rp := replayOf(k.Record, traced)
+		e.Total = storyReport(id, rp, k.Record, newTraceFold(rp), traced).Total
 		out = append(out, e)
 	}
 	return out

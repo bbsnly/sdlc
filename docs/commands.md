@@ -89,6 +89,10 @@ Everything checks out.
 A problem has a `fix:` line under it. `doctor` exits non-zero when there is
 one; a warning is not a problem.
 
+`doctor` also warns about an agent's [sandbox](#sdlc-sandbox) left behind by a
+story no checkout holds, and gives the command that removes it. Inside a
+sandbox it checks nothing, and sends you to the checkout that holds the story.
+
 ## `sdlc start`
 
 Begins work on the next story, or on the one you name. `/sdlc:next` runs it for
@@ -196,7 +200,8 @@ Only a person runs it; `/sdlc:release` does the same.
 $ sdlc release AUTH-3 --reason "it will be worked in another clone"
 ```
 
-Nothing is moved: what the old checkout had not committed stays there.
+Nothing is moved: what the old checkout had not committed stays there. The
+story's agent [sandboxes](#sdlc-sandbox) are removed.
 
 | Flag | What it does |
 | --- | --- |
@@ -479,6 +484,18 @@ correction left under `freeze.max_corrections`.
 
 Hands the story to you and ends the iteration. You answer with
 `sdlc approve`.
+
+### `sdlc sandbox`
+
+Gives an agent a repository of its own to prototype, reproduce or compare in.
+The agent runs `sdlc sandbox --agent sdet` from the story's worktree, once a
+round, and works in the directory it prints, under `.git/sdlc/sandboxes/`.
+Each call makes the sandbox afresh from the story's worktree as it is
+(`--at now`, the default), or from the story's base with `--at base`, and git's
+fsmonitor is off there.
+`sdlc status` lists a story's sandboxes. The landing and `sdlc release` remove
+them, and `sdlc start` removes those of a dropped story. Commands that read the
+loop's state, `sdlc status` included, are refused inside a sandbox.
 
 ### `sdlc hook`
 

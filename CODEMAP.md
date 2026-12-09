@@ -17,9 +17,9 @@ and the file to 350.
 | `internal/codemap` | The format of a story's stored sections of `CODEMAP.md` | `codemap.go` |
 | `internal/config` | Finds the repository and its checkouts, reads `.sdlc/config.json` | `config.go`, `checkout.go` |
 | `internal/fsx` | File operations that must be atomic or must not follow a link | `fsx.go` |
-| `internal/gitx` | Every git call the binary makes | `gitx.go`, `landing.go` |
+| `internal/gitx` | Every git call the binary makes, each with fsmonitor off | `gitx.go`, `landing.go` |
 | `internal/hook` | The hook every tool call and event of a session goes through | `hook.go`, `stop.go` |
-| `internal/hook/claudecode` | Claude Code's profile: transcripts and a Stop event's task list | `transcript.go`, `tasks.go` |
+| `internal/hook/claudecode` | Claude Code's profile: transcripts, a Stop event's task list, whether a call is a subagent's | `transcript.go`, `tasks.go`, `subagent.go` |
 | `internal/logging` | The one logger, to stderr or a file | `logging.go` |
 | `internal/model` | Stories, gates, the gate record and the agent roster | `model.go` |
 | `internal/pathrules` | Turns a path a tool touches into one a rule can judge | `pathrules.go` |
@@ -58,6 +58,8 @@ and the file to 350.
   in `internal/cli/held.go`; `sdlc release`: `internal/cli/release.go`.
 - The git calls that make and remove a worktree: `internal/gitx/worktree.go`.
 - The hook's view of the other checkouts: `internal/hook/checkouts.go`, `checkoutset.go`.
+- Agents' sandboxes: `<git common dir>/sdlc/sandboxes/<ID>/<agent>`, by `internal/cli/sandbox.go`;
+  the hook's side `internal/hook/sandbox.go`, the refusal `internal/shellpolicy/ownrepository.go`.
 
 ## Where is a gate's work recorded and forgotten
 
@@ -167,6 +169,8 @@ and the file to 350.
   (`shellpolicy.go`), `scanLine` (`named.go`), `plainScan` (`outside.go`).
 - More readings: `decode.go`, `wordreading.go`, `script.go`, and the worklist in `readings.go`.
 - Git: `gitcalls.go`, `refs.go`. Wrappers such as `env` and `xargs`: `wrappers.go`.
+- Other names for git and the command tables: `renamedRuns` and the change walk in
+  `failclosed.go`, `tablechanges.go`; glob qualifiers: `configuredrun.go`.
 - `find` and globs: `find.go`, `findexpression.go`, `glob.go`.
 - A checkout taken away: `takeaway.go`. CDPATH: `cdpath.go`.
 - The evasion shapes the repository keeps: the tables in this package's `*_test.go`.
@@ -233,7 +237,8 @@ No test ties these together; a new agent or command is added to each that applie
 
 - The file: `trace.jsonl` beside the gate record, by `internal/trace`.
 - Recording: `internal/hook/trace.go`; transcripts: `internal/hook/claudecode/transcript.go`.
-- `sdlc trace`: `internal/cli/trace.go` and `tracereplay.go`.
+- `sdlc trace`: `internal/cli/trace.go`, `tracereplay.go`, and `tracefold.go`, which folds the trace
+  as it streams.
 - A shell record's class: `internal/shellpolicy/classify.go`.
 - The turn marks: `.sdlc/state/trace-read.json`; `.sdlc/.gitignore` by `scaffold.IgnoreTraces`.
 

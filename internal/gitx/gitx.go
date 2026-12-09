@@ -55,7 +55,8 @@ func Files(ctx context.Context, root string) ([]string, error) {
 }
 
 // TreeHash is the hash of the working tree as git would store it: every file
-// git tracks or would track, by content, in one identifier.
+// `git add -A` would add to an empty index, by content, in one identifier. A
+// tracked file that .gitignore matches is not one of them.
 //
 // It is computed in a temporary index so that the repository's own index is
 // untouched. The loop records this against a review, because an approval of
@@ -71,12 +72,32 @@ func Files(ctx context.Context, root string) ([]string, error) {
 // a caller leaves out what in a file is not the work. It stands in only for a
 // file the tree already has: one git ignores, or one under .sdlc/, stays out.
 func TreeHash(ctx context.Context, root string, overrides ...Override) (string, error) {
-	return treeHash(ctx, root, false, overrides)
+	return treeHash(ctx, root, false, false, withoutLoop, overrides)
+}
+
+// withoutLoop is the pathspec of a measured tree: everything but the loop's
+// own directory.
+var withoutLoop = []string{".", ":(exclude).sdlc"}
+
+// WorkingTree is the tree the checkout at root holds now, written into the
+// repository: every file its index tracks, a tracked file that .gitignore
+// matches included, and every untracked file git would add, .sdlc's included,
+// each by its content on disk, with a file that is gone left out (US-127,
+// D-3). A story's sandbox is made from it, so that an agent's copy is the
+// project as it stands, and the checkout's own index is not touched. Built
+// from an empty index, a file force-added under an ignore pattern was left out
+// and showed in the sandbox as a staged deletion (code review, code-reviewer
+// F-1), so the temporary index starts as a copy of the checkout's.
+func WorkingTree(ctx context.Context, root string) (string, error) {
+	return treeHash(ctx, root, true, true, []string{"."}, nil)
 }
 
 // treeHash is TreeHash, with the tree's objects written where write says, by
-// git's own write-tree, rather than hashed here.
-func treeHash(ctx context.Context, root string, write bool, overrides []Override) (string, error) {
+// git's own write-tree, rather than hashed here, over what pathspec names.
+// Where seeded says, it starts from the checkout's index (see WorkingTree);
+// otherwise from an empty one, as the trees a review is measured by always
+// have.
+func treeHash(ctx context.Context, root string, write, seeded bool, pathspec []string, overrides []Override) (string, error) {
 	// The directory is created, the index file inside it is not: git writes the
 	// index itself and refuses to read an empty file as one.
 	dir, err := os.MkdirTemp("", "sdlc-index-")
@@ -92,10 +113,15 @@ func treeHash(ctx context.Context, root string, write bool, overrides []Override
 	// Asked for in the one layout treehash.go reads, whatever the repository's
 	// own index settings: the tree is then hashed here from the file, and
 	// write-tree is run only where the file is not of that shape.
-	if _, err := git(ctx, root, append(env, "GIT_INDEX_VERSION=2"),
-		"-c", "index.version=2", "-c", "core.splitIndex=false", "-c", "index.sparse=false",
+	add := append([]string{"-c", "index.version=2", "-c", "core.splitIndex=false", "-c", "index.sparse=false",
 		"-c", "feature.manyFiles=false", "-c", "index.skipHash=false",
-		"add", "-A", "--", ".", ":(exclude).sdlc"); err != nil {
+		"add", "-A", "--"}, pathspec...)
+	if seeded {
+		if err := seedIndex(ctx, root, append(env, "GIT_INDEX_VERSION=2")); err != nil {
+			return "", err
+		}
+	}
+	if _, err := git(ctx, root, append(env, "GIT_INDEX_VERSION=2"), add...); err != nil {
 		return "", err
 	}
 	if !write {
@@ -113,6 +139,18 @@ func treeHash(ctx context.Context, root string, write bool, overrides []Override
 		return "", err
 	}
 	return firstLine(string(out)), nil
+}
+
+// seedIndex copies the entries of the checkout's index at root into the index
+// env names: ls-files reads the checkout's in whatever layout it has, and
+// update-index writes them in the other's.
+func seedIndex(ctx context.Context, root string, env []string) error {
+	staged, err := git(ctx, root, nil, "ls-files", "--stage", "-z")
+	if err != nil || len(staged) == 0 {
+		return err
+	}
+	_, err = gitInput(ctx, root, env, staged, argUpdateIndex, "-z", "--index-info")
+	return err
 }
 
 // applyOverride puts o into the index env names, where the tree has the file.
@@ -534,12 +572,19 @@ func gitInput(ctx context.Context, root string, extra []string, stdin []byte, ar
 	})
 }
 
+// noFsmonitor is the configuration that turns fsmonitor off for one git call.
+const noFsmonitor = "core.fsmonitor="
+
 // runGit is gitInput's process.
+//
+// Every call turns fsmonitor off for itself (US-127 AC-4). Where the person's
+// global configuration turned it on, the first status or add sdlc ran in a
+// checkout started a git fsmonitor--daemon there, and nothing ever stopped it.
 func runGit(ctx context.Context, root string, extra []string, stdin []byte, args ...string) ([]byte, error) {
-	full := args
+	full := append([]string{"-c", noFsmonitor}, args...)
 	if root != "" {
 		if abs, err := filepath.Abs(root); err == nil {
-			full = append([]string{"--work-tree=" + abs}, args...)
+			full = append([]string{"-c", noFsmonitor, "--work-tree=" + abs}, args...)
 		}
 	}
 	cmd := exec.CommandContext(ctx, "git", full...)

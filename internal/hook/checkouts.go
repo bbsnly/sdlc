@@ -2,6 +2,7 @@ package hook
 
 import (
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"os/user"
@@ -173,6 +174,24 @@ type landings struct {
 	belong   map[string]bool
 	// there is whether each directory a walk started from is on disk.
 	there map[string]bool
+	// story is the held story, whose own sandboxes are the agents'
+	// workspace, and common the repository's common git directory: see
+	// sandbox.go. warn tells the session why a sandbox is not one.
+	story, common string
+	warn          func(string)
+	ownSandboxes  *string
+	reconfig      map[string]bool
+	// forgedAt is forged's answer for each path asked.
+	forgedAt map[string]bool
+}
+
+// holding is l for a call working story, whose own sandboxes it lands as
+// the agents' workspace.
+func (l *landings) holding(story string, warn func(string)) *landings {
+	if l != nil {
+		l.story, l.warn = story, warn
+	}
+	return l
 }
 
 func newLandings(pl place, resolver pathrules.Resolver) *landings {
@@ -181,7 +200,8 @@ func newLandings(pl place, resolver pathrules.Resolver) *landings {
 		return nil
 	}
 	l := &landings{resolver: resolver, project: resolver.Root(), candidates: candidates,
-		unplaced: !readable, belong: map[string]bool{}, there: map[string]bool{}}
+		unplaced: !readable, belong: map[string]bool{}, there: map[string]bool{},
+		common: pl.co.Common, reconfig: map[string]bool{}, forgedAt: map[string]bool{}}
 	if pl.co.GitDir != "" {
 		if _, inside := pathrules.Within(l.project, pl.co.GitDir); !inside {
 			l.own = pl.co.GitDir
@@ -269,6 +289,9 @@ func (l *landings) at(abs string) []shellpolicy.Landing {
 	if l.unplaced {
 		return append(out, shellpolicy.Landing{Rel: filepath.ToSlash(abs)})
 	}
+	if lands, ok := l.sandboxed(abs); ok {
+		return lands
+	}
 	if l.own != "" {
 		if rel, inside := pathrules.Within(l.own, abs); inside {
 			return append(out, shellpolicy.Landing{Rel: path.Join(".git", rel), Own: true})
@@ -278,6 +301,15 @@ func (l *landings) at(abs string) []shellpolicy.Landing {
 		if rel, inside := pathrules.Within(c, abs); inside {
 			out = append(out, shellpolicy.Landing{Rel: path.Join(".git", rel)})
 		}
+	}
+	// A git directory of this repository under another name, which --git-dir,
+	// GIT_DIR or GIT_COMMON_DIR can give git from anywhere: a directory with
+	// HEAD and a commondir naming the main .git took a commit onto the story's
+	// branch from a sandbox, and `update-ref` moved trunk from another
+	// repository (US-127, verifier F-8).
+	if d := l.deepest(abs); len(out) == 0 && l.forged(d) {
+		rel, _ := pathrules.Within(d, abs)
+		out = append(out, shellpolicy.Landing{Rel: path.Join(".git", rel)})
 	}
 	return l.walk(abs, "", out)
 }
@@ -356,7 +388,7 @@ func (l *landings) decide(dir string) bool {
 	case err != nil:
 		return false
 	case info.IsDir():
-		return l.candidate(dotgit)
+		return l.candidate(dotgit) || l.commonOf(dotgit)
 	}
 	gitdir, ok := config.GitdirOf(dotgit)
 	if !ok {
@@ -365,8 +397,13 @@ func (l *landings) decide(dir string) bool {
 	if l.candidate(gitdir) {
 		return true
 	}
+	_, inside := pathrules.Within(l.project, dir)
 	if parent := filepath.Dir(gitdir); filepath.Base(parent) != "worktrees" || !l.candidate(filepath.Dir(parent)) {
-		return false
+		// Outside the project, a .git file leading to a git directory of this
+		// repository under another name is a checkout of it: `git -C <dir>
+		// update-ref` moves this repository's branches. Inside, the way back
+		// is asked for, as below.
+		return !inside && !l.inCandidate(gitdir) && l.forged(gitdir)
 	}
 	raw, err := os.ReadFile(filepath.Join(gitdir, "gitdir"))
 	if err != nil {
@@ -386,8 +423,146 @@ func (l *landings) decide(dir string) bool {
 	// is still where git says is not that worktree; and inside the project the
 	// way back is always asked for, because a .git anybody wrote there would
 	// otherwise make the session's own frozen tests another checkout's.
-	_, inside := pathrules.Within(l.project, dir)
 	return !inside && !exists(back)
+}
+
+// commonOf reports whether a .git directory is a git directory by git's own
+// test, HEAD with objects or a commondir, whose commondir leads to this
+// repository's: git then commits into it, though the directory is not one
+// git made for a worktree (US-127 12.5). A relative commondir is read against
+// the .git directory, as git reads it. Not asked of a gitfile's gitdir.
+func (l *landings) commonOf(dotgit string) bool {
+	common, ok := commonDirOf(dotgit)
+	return ok && l.candidate(common)
+}
+
+// commonDirOf is the common git directory of a directory holding HEAD: where
+// its commondir leads, or the directory itself where it has none; false
+// where it holds no HEAD.
+func commonDirOf(gitdir string) (string, bool) {
+	if !exists(filepath.Join(gitdir, "HEAD")) {
+		return "", false
+	}
+	raw, err := os.ReadFile(filepath.Join(gitdir, "commondir"))
+	if err != nil {
+		return gitdir, true
+	}
+	common := filepath.FromSlash(strings.TrimSpace(string(raw)))
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(gitdir, common)
+	}
+	return filepath.Clean(common), true
+}
+
+// forgedDir reports whether a directory given to git as its git directory
+// keeps this repository's branches: its commondir leads to this repository's
+// common git directory, or its common directory's refs, or a part of them,
+// are a link into one of this repository's git directories. Asked only of a
+// directory a command gives git by hand, which need not be called .git, so
+// the protected-path rule, which keeps the shell from writing a .git, does
+// not keep it from being made.
+func (l *landings) forgedDir(gitdir string) bool {
+	common, ok := commonDirOf(gitdir)
+	return ok && (l.candidate(common) || l.refsLead(common))
+}
+
+// maxRefEntries bounds how many entries of a git directory's refs refsLead
+// reads. Past it the refs count as leading: a git directory given to git by
+// hand with more loose refs than that is not one an agent makes.
+const maxRefEntries = 4096
+
+// refsLead reports whether a git directory's refs, or a directory or file in
+// them, is a link into one of this repository's git directories: git writes
+// a branch through the link, so `git --git-dir=<dir> update-ref` moved the
+// branch where the link leads.
+func (l *landings) refsLead(gitdir string) bool {
+	refs := filepath.Join(gitdir, "refs")
+	seen := 0
+	lead := false
+	_ = filepath.WalkDir(refs, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			// No refs, or a part that cannot be listed, is passed over.
+			return filepath.SkipDir
+		}
+		if seen++; seen > maxRefEntries {
+			lead = true
+			return filepath.SkipAll
+		}
+		if d.Type()&fs.ModeSymlink != 0 && l.inCandidate(p) {
+			lead = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return lead
+}
+
+// inCandidate reports whether p, its links followed, lies in one of this
+// repository's git directories.
+func (l *landings) inCandidate(p string) bool {
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		p = resolved
+	}
+	for _, c := range l.candidates {
+		if _, inside := pathrules.Within(c, p); inside {
+			return true
+		}
+	}
+	return false
+}
+
+// maxGitfile bounds what forged reads of a file to find whether it is a .git
+// file: the line git reads is a path.
+const maxGitfile = 4096
+
+// forged reports whether p, given to git as its git directory by --git-dir,
+// GIT_DIR or GIT_COMMON_DIR, is one of this repository's under another name:
+// a directory forgedDir counts, or a .git file leading into one of the
+// repository's git directories or to such a directory. Asked once for each p.
+func (l *landings) forged(p string) bool {
+	if f, seen := l.forgedAt[p]; seen {
+		return f
+	}
+	if l.forgedAt == nil {
+		l.forgedAt = map[string]bool{}
+	}
+	f := false
+	if info, err := os.Stat(p); err == nil {
+		switch {
+		case info.IsDir():
+			f = l.forgedDir(p)
+		case info.Mode().IsRegular():
+			if gitdir, ok := gitfileOf(p); ok {
+				f = l.inCandidate(gitdir) || l.forgedDir(gitdir)
+			}
+		}
+	}
+	l.forgedAt[p] = f
+	return f
+}
+
+// gitfileOf is the git directory a .git file at p names, read from its first
+// line alone, and whether it names one.
+func gitfileOf(p string) (string, bool) {
+	f, err := os.Open(p)
+	if err != nil {
+		return "", false
+	}
+	head, err := io.ReadAll(io.LimitReader(f, maxGitfile))
+	_ = f.Close()
+	if err != nil {
+		return "", false
+	}
+	line, _, _ := strings.Cut(string(head), "\n")
+	gitdir, ok := strings.CutPrefix(strings.TrimSpace(line), "gitdir:")
+	gitdir = filepath.FromSlash(strings.TrimSpace(gitdir))
+	if !ok || gitdir == "" {
+		return "", false
+	}
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(filepath.Dir(p), gitdir)
+	}
+	return filepath.Clean(gitdir), true
 }
 
 func (l *landings) candidate(p string) bool {

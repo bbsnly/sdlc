@@ -69,6 +69,9 @@ func newDoctorCmd() *cobra.Command {
 		Example: "  sdlc doctor\n  sdlc doctor --json",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			if err := doctorInSandbox(cmd.Context()); err != nil {
+				return err
+			}
 			checks := runChecks(cmd.Context())
 			problems := 0
 			for _, c := range checks {
@@ -146,6 +149,21 @@ const (
 // worktreeOf joins a story's id to the path of its worktree in a sentence.
 const worktreeOf = "'s worktree, "
 
+// doctorInSandbox refuses doctor inside a sandbox, as every command that reads
+// the loop's state is refused there. doctor finds its project for itself, so
+// that it can report one that does not load, and run in a sandbox it judged
+// the copy there and told the agent to run sdlc init (code review,
+// human-advocate F-1). A directory it cannot read, or one in no repository, is
+// left to the checks, which report it.
+func doctorInSandbox(ctx context.Context) error {
+	env := envIn(ctx)
+	root, err := config.FindRoot(env.dir)
+	if env.dirErr == nil && err == nil {
+		return refuseInSandbox(store.New(&config.Project{Root: root, Config: config.Default()}).WithEnv(env.getenv).Reading(env.reads()))
+	}
+	return nil
+}
+
 // runChecks walks from the outside in: each check assumes the ones before it
 // passed, and says it was skipped rather than reporting a second failure with
 // the same cause.
@@ -217,6 +235,9 @@ func runChecks(ctx context.Context) []check {
 	add(stateCheck(ctx, s))
 	add(policyFileCheck(ctx, s, cfg, root))
 	if c, ok := storyWorktreesCheck(ctx, s); ok {
+		add(c)
+	}
+	if c, ok := storySandboxesCheck(s); ok {
 		add(c)
 	}
 	contract := readContract(root)
@@ -716,6 +737,60 @@ func storyWorktreesCheck(ctx context.Context, s *store.Store) (check, bool) {
 	}
 	return check{Name: "story worktrees", State: stateProblem,
 		Detail: strings.Join(details, "\n"), Fix: strings.Join(fixes, "\n")}, true
+}
+
+// storySandboxesCheck is the sandboxes of a story no checkout holds: what a
+// removal that failed left, or a story dropped since, whose next start has
+// not run yet (AC-3, D-20). It appears only where there is one. The fix is
+// a person's to run, quoted for the shell of this platform, and stops any
+// daemon first where git has one.
+func storySandboxesCheck(s *store.Store) (check, bool) {
+	co, err := s.Checkout()
+	if err != nil {
+		return check{}, false
+	}
+	holders, err := s.Holders()
+	if err != nil {
+		// The backlog check has said why.
+		return check{}, false
+	}
+	entries, err := os.ReadDir(filepath.Join(co.Common, filepath.FromSlash(store.SandboxesRel)))
+	if err != nil {
+		return check{}, false
+	}
+	var details, fixes []string
+	for _, e := range entries {
+		if _, held := holders[e.Name()]; held {
+			continue
+		}
+		for _, sb := range sandboxesOf(co.Common, e.Name()) {
+			details = append(details, e.Name()+", which no checkout holds, left a sandbox for "+sb.Agent+" at "+
+				sdlcerr.QuotePath(sb.Path))
+			// One fix to each sandbox, as storyWorktreesCheck gives one to each
+			// worktree, so printChecks pairs them: with the assistant's line
+			// as a fix of its own, two leftovers printed both removals and it
+			// under both details, from the left margin. The command comes
+			// last, so that the line pastes from its colon to its end.
+			fixes = append(fixes, assistantStops+"; "+removalLine(sb.Path))
+		}
+	}
+	if len(details) == 0 {
+		return check{}, false
+	}
+	return check{Name: "story sandboxes", State: stateWarning,
+		Detail: strings.Join(details, "\n"), Fix: strings.Join(fixes, "\n")}, true
+}
+
+// removalLine is how a person removes a sandbox, as a line to paste: its
+// fsmonitor daemon stopped first. Every system gets the line: git's own
+// documentation (2.56) gives Linux the daemon too.
+func removalLine(dir string) string {
+	if runtime.GOOS == goosWindows {
+		word := "'" + strings.ReplaceAll(dir, "'", "''") + "'"
+		return "a person removes it with: git -C " + word + " fsmonitor--daemon stop; Remove-Item -Recurse -Force " + word
+	}
+	word := shellWord(dir)
+	return "a person removes it with: git -C " + word + " fsmonitor--daemon stop; rm -rf " + word
 }
 
 // trackedStateCheck says, before a story starts, that trunk tracks files under

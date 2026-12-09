@@ -146,9 +146,13 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 	return RunWith(args, stdin, stdout, stderr, getenv, nil)
 }
 
-// runOnTheClock is run on the process's own clock.
-func runOnTheClock(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
-	return run(args, stdin, stdout, stderr, getenv, onTheClock(nil))
+// runOnTheClock is run on the process's own clock, with the host's reader of
+// whether a call is a subagent's.
+func runOnTheClock(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string,
+	fromSubagent FromSubagent) int {
+	c := onTheClock(nil)
+	c.fromSubagent = fromSubagent
+	return run(args, stdin, stdout, stderr, getenv, c)
 }
 
 // onTheClock is the process's own clock, carrying what the call has read.
@@ -223,7 +227,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(s
 
 	// Everything decide does runs here, on this goroutine, with no timer: a
 	// call the hook turns out not to check is answered as it always was.
-	rest, event, shell, note := decide(args[0], raw, getenv, warn, c.now, c.call)
+	rest, event, shell, note := decide(args[0], raw, getenv, warn, c.now, c.call, c.fromSubagent)
 	// Read once decide has returned, so that it holds for every way the hook
 	// learns that it checks the call.
 	remaining = left()
@@ -392,7 +396,8 @@ func awaitOutcome(done <-chan outcome, timer <-chan time.Time) (o outcome, decid
 // Nothing here may be handed to another goroutine: until this returns, the
 // hook does not know that it has anything to say to the session at all.
 func decide(event string, raw []byte, getenv func(string) string, warn func(string),
-	now func() time.Time, call *callReads) (rest func(context.Context) outcome, name string, shell bool, note func(policy.Verdict)) {
+	now func() time.Time, call *callReads, fromSubagent FromSubagent,
+) (rest func(context.Context) outcome, name string, shell bool, note func(policy.Verdict)) {
 	// A human who started the session can turn enforcement off. This is read
 	// from the environment, which a session cannot change from the inside.
 	if getenv("SDLC_ENFORCE") == "0" {
@@ -441,8 +446,10 @@ func decide(event string, raw []byte, getenv func(string) string, warn func(stri
 	pl := call.placeOf(project)
 	note = refusalNote(pl, story, p)
 	if shellpolicy.Tools[p.ToolName] {
+		// Asked of a command only: only the git rules read it.
+		sub := fromSubagent != nil && fromSubagent(raw)
 		return func(ctx context.Context) outcome {
-			return inspectShell(ctx, pl, story, p, getenv, warn, now)
+			return inspectShell(ctx, pl, story, p, sub, getenv, warn, now)
 		}, event, true, note
 	}
 
@@ -455,6 +462,12 @@ func decide(event string, raw []byte, getenv func(string) string, warn func(stri
 			"tool", p.ToolName, "agent", p.AgentType, "role", policy.NormalizeAgent(p.AgentType),
 			"path", path, "rel", rel, "outside", outside, "story", story, "project", project)
 
+		// The held story's own sandbox, where the agent works, is outside
+		// the project and inside the repository's git directory: a write that
+		// lands there by every reading is its own (US-127 12.7).
+		if outside && sandboxWrite(newLandings(pl, res).holding(story, warn), path, p.CWD) {
+			return outcome{ok: true, verdict: policy.Allowed}
+		}
 		backlog, policyFile := heldPaths(pl)
 		return outcome{ok: true, verdict: policy.Evaluate(policy.Request{
 			Tool:    p.ToolName,
@@ -693,7 +706,7 @@ func boundOnDisk(resolver pathrules.Resolver, word string) error {
 // an allowed commit is made on is handed back as the outcome's record, for run
 // to write once this is known to be the answer. And git runs under ctx, which
 // run cancels when the deadline answers.
-func inspectShell(ctx context.Context, pl place, story string, p payload, getenv func(string) string,
+func inspectShell(ctx context.Context, pl place, story string, p payload, fromSubagent bool, getenv func(string) string,
 	warn func(string), now func() time.Time) outcome {
 	project := pl.project
 	slog.Debug("hook considering a command", "agent", p.AgentType, "story", story)
@@ -765,7 +778,7 @@ func inspectShell(ctx context.Context, pl place, story string, p payload, getenv
 	backlog, policyFile := heldPaths(pl)
 	state := shellpolicy.State{
 		Readiness: readiness, Frozen: frozen, IsTest: isTest, NewTest: newTest,
-		ImplementerTest: implementerTest, Dir: dir, Agent: policy.NormalizeAgent(p.AgentType),
+		ImplementerTest: implementerTest, Dir: dir, Agent: policy.NormalizeAgent(p.AgentType), FromSubagent: fromSubagent,
 		Backlog: backlog, ReviewPolicy: policyFile, PowerShell: p.ToolName == toolPowerShell,
 		Progress: progress,
 		Trunk:    trunk,
@@ -791,14 +804,14 @@ func inspectShell(ctx context.Context, pl place, story string, p payload, getenv
 	}
 	// The repository's other checkouts are held as this one is. Where it is
 	// the only one, nothing is asked and nothing changes.
-	if l := newLandings(pl, resolver); l != nil {
+	if l := newLandings(pl, resolver).holding(story, warn); l != nil {
 		state.Shared = l.land
 	}
 	// What a glob, a copy's source or an archive holds, read from the disk
 	// only where a rule asks and within the bounds in disk.go.
 	disk := newDiskReader(project)
 	state = state.WithDisk(shellpolicy.Disk{Entries: disk.entries, Archive: disk.members, IsDir: disk.isDir,
-		Stories: disk.stories(pl.records), Formats: archiveFormats()})
+		Real: disk.real, Stories: disk.stories(pl.records), Formats: archiveFormats()})
 	if dirBound != nil {
 		state.DirBound = dirBound
 	}
@@ -1416,25 +1429,69 @@ func findLoop(getenv func(string) string, p payload, target string, warn func(st
 			target = ""
 		}
 	}
-	walked, ceilings := map[string]bool{}, config.CeilingDirectories(getenv)
-	var reached []string
-	for _, start := range starts(getenv, p, target) {
-		root, ok := projectRoot(start, walked, ceilings)
-		if !ok {
-			continue
-		}
-		reached = append(reached, root)
+	reached, a := reachedRoots(getenv, p, target)
+	for _, root := range reached {
 		// The session first, so that a session the story is not held in hears
 		// nothing about the state of a story that is not its own.
 		if !heldHere(root, p.SessionID) {
 			slog.Debug("hook: no story here is this session's", "project", root)
 			continue
 		}
-		if story := activeStory(root, warn); story != "" {
+		if story := activeStory(root, warn); story != "" && a.holds(root, story, reached) {
 			return root, story
 		}
 	}
 	return heldElsewhere(reached, p.SessionID)
+}
+
+// reachedRoots are the loop projects the call's starts reach, and the anchor
+// where the first start is the session's project directory.
+func reachedRoots(getenv func(string) string, p payload, target string) ([]string, anchor) {
+	walked, ceilings := map[string]bool{}, config.CeilingDirectories(getenv)
+	var reached []string
+	var a anchor
+	for i, start := range starts(getenv, p, target) {
+		root, ok := projectRoot(start, walked, ceilings)
+		// A sandbox holds a copy of the project, its configuration included,
+		// and a loop forged there, by a link or in any case, would be judged
+		// by a freeze of the agent's own making (D-13, THREATS E-1).
+		if !ok || sandboxShaped(root) {
+			continue
+		}
+		if i == 0 && projectDirectory(getenv) != "" {
+			a = anchor{root: root, ok: true}
+		}
+		reached = append(reached, root)
+	}
+	return reached, a
+}
+
+// anchor is the project the session's project directory reaches, which the
+// agent cannot set, and whose loop state it cannot write.
+type anchor struct {
+	root string
+	ok   bool
+}
+
+// holds reports whether root, whose state says the session holds story, is a
+// project the call acts in: the anchor itself, or a checkout the anchor's
+// repository names as story's holder. A copy of the story worktree, or a
+// `mkdir .git` beside a copy of its state, held the session's story and was
+// judged by a freeze of the agent's making. With no anchor, root is asked of
+// its own repository, and a root in no git checkout counts only where no
+// reached root is in one. An anchor in no git checkout reads as it always did.
+func (a anchor) holds(root, story string, reached []string) bool {
+	switch {
+	case a.ok && root == a.root:
+		return true
+	case a.ok:
+		co := placeOf(a.root).co
+		return co.Common == "" || store.NamesCheckout(co, story, root)
+	}
+	if co := placeOf(root).co; co.Common != "" {
+		return store.NamesCheckout(co, story, root)
+	}
+	return !slices.ContainsFunc(reached, func(r string) bool { return placeOf(r).co.Common != "" })
 }
 
 // heldElsewhere is the checkout of a reached project's repository the session
@@ -1562,7 +1619,7 @@ func awaitsDecision(pl place) bool {
 // `git -C repo commit` and `cd repo && sdlc unfreeze` were in no project at
 // all, and every shell rule was off without a word.
 func starts(getenv func(string) string, p payload, target string) []string {
-	out := []string{getenv("CLAUDE_PROJECT_DIR"), p.CWD, target}
+	out := []string{projectDirectory(getenv), p.CWD, target}
 	if shellpolicy.Tools[p.ToolName] && p.CWD != "" {
 		for _, word := range shellpolicy.Places(p.ToolInput.Command, p.ToolName == toolPowerShell) {
 			if abs, ok := pathrules.Abs(p.CWD, word); ok {
@@ -1572,6 +1629,10 @@ func starts(getenv func(string) string, p payload, target string) []string {
 	}
 	return slices.DeleteFunc(out, func(s string) bool { return s == "" })
 }
+
+// projectDirectory is the session's project directory, where the host gives
+// one.
+func projectDirectory(getenv func(string) string) string { return getenv("CLAUDE_PROJECT_DIR") }
 
 // projectRoot finds the directory holding `.sdlc/config.json`, starting at the
 // given directory and walking up.
