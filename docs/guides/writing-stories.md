@@ -86,7 +86,8 @@ the loop reads it from your checkout.
 The loop turns every criterion into at least one test that fails, before any
 code is written. Those tests are then frozen: nobody edits them for the rest of
 the story. So a criterion has to say something a test can observe from outside,
-before the code exists.
+before the code exists. The one exception is a criterion about what a document
+says: it gets no test, and the reviewers read the text.
 
 Let's take a look at the difference:
 

@@ -306,7 +306,9 @@ one sitting.
 
 The test author turns each acceptance criterion into a test that fails now,
 for the reason the criterion names. `TEST-PLAN.md` maps every criterion to the
-test that covers it, and says why each fails today.
+test that covers it, and says why each fails today. A criterion that is only
+about what a document says gets no test: the test plan names it as checked by
+reading, and the reviewers and the verifier read the text.
 
 Before anything is frozen, the test reviewer reads the new tests against the
 criteria, the analysis and the test plan. It runs them, and it approves or

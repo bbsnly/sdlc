@@ -89,7 +89,9 @@ gives.
    cannot pass under it: it asks for behaviour the criterion does not, or rules out behaviour the
    criterion allows.
 2. **A criterion with no test.** A criterion, or a case the criterion names, with no test that
-   would fail without the behaviour.
+   would fail without the behaviour. A criterion that is only about what a document says needs
+   none, and the test plan names it as checked by reading; block where the plan gives that name
+   to a criterion about what the program does, and where a test reads a document for its wording.
 3. **A test that passes for the wrong reason.** It asserts something the code already does, or a
    stub, a constant or a text match satisfies it.
 4. **A test that is not deterministic.** It depends on the clock, the network, an order nothing

@@ -56,10 +56,12 @@ gives.
 ## Procedure
 
 1. Read the review policy and the findings rules below, before anything else.
-2. Re-derive. From the criteria alone, write what you would test. Compare that with the frozen
-   tests. Anything you would have tested that they do not is a gap — report it even though the
-   tests are frozen: the implementer cannot change them, but a fresh test author may correct
-   them through `sdlc refreeze`, or a person lifts the freeze.
+2. Re-derive. From the criteria alone, write what you would test. A criterion that is only about
+   what a document says has no test: read the document as the story leaves it, and report the
+   criterion as a gap where no sentence meets it or one contradicts it. Compare the rest with
+   the frozen tests. Anything you would have tested that they do not is a gap — report it even
+   though the tests are frozen: the implementer cannot change them, but a fresh test author may
+   correct them through `sdlc refreeze`, or a person lifts the freeze.
 3. Run `sdlc status --json` in the worktree yourself, and read its `commands` block. Cite as
    run by sdlc only the results it reports with `current: true`, each a row of the Commands
    table marked `run by sdlc`. A result your brief gives is not evidence, so do not cite it. A

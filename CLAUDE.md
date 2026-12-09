@@ -98,8 +98,9 @@ has to pass the leg of `./task check` that covers it (`markdownlint`, `linkcheck
 - Goldens and pinned text sit in other packages than the code that prints it. Gate 2 lists the
   existing tests the story will break, Gate 3 changes them before the freeze, and the whole suite
   runs before a change to text a user reads is pushed.
-- A criterion about what a runbook, an agent or a doc says is tested by the whole sentence it
-  needs, not by a word: a keyword row can pass on a sentence that says the opposite.
+- A criterion about what a runbook, an agent or a doc says has no test: the verifier and the
+  reviewers read the text. No test reads a document for a sentence: such a row passes on a
+  sentence that says the opposite, and breaks at every rewording.
 
 ### Code conventions
 

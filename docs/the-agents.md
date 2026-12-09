@@ -107,7 +107,9 @@ decides](#what-an-agent-asks-you-and-what-it-decides) says where the line is.
 The test author turns every acceptance criterion into at least one test that
 fails now, for the reason the criterion names. It adds the boundary cases: the
 empty input, the zero, the second call. It cannot write production code, so a
-test is written against what you asked for and never against what got built.
+test is written against what you asked for and never against what got built. A
+criterion that is only about what a document says gets no test: the reviewers
+and the verifier read the text.
 
 When it is done, and the test reviewer has approved, the tests are frozen. The
 freeze runs the new tests first, and refuses if they pass, since a test written

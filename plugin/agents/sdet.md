@@ -53,9 +53,14 @@ gives.
 
 ## Procedure
 
-1. List the acceptance criteria. Every one of them gets at least one test. A criterion with no
-   test is the gap the whole loop is built to prevent, so if one cannot be tested, say so and
-   stop rather than writing something adjacent to it.
+1. List the acceptance criteria. Every one about what the program does gets at least one test. A
+   criterion that is only about what a document says (a page of documentation, a runbook, an
+   agent definition, a comment) gets none: a test that reads a document for a sentence passes on
+   a sentence that says the opposite, and breaks at every rewording. Name each such criterion in
+   the test plan as checked by reading, with the file it is about; the reviewers and the
+   verifier read the text. A criterion about what the program does with no test is the gap the
+   whole loop is built to prevent, so if one cannot be tested, say so and stop rather than
+   writing something adjacent to it.
 2. For each criterion, decide the observable outcome: what a caller sees, not what the code
    does inside. Name the test after the behaviour, in the project's naming style.
 3. Write the tests. Cover the criterion, then its boundary — the empty case, the zero, the
@@ -110,7 +115,8 @@ criterion and one for each named case its text gives, and say in TEST-PLAN.md wh
 happy path and which a named case. At `mvp`, add one row for each failure ANALYSIS.md lists under
 `## Likely failures`, which checks that the user is told what to do next. At `production`, write
 everything this definition asks: the edges, and property and differential tests where they fit.
-The floor holds at every maturity: every criterion has a row that fails without the behaviour, and
+The floor holds at every maturity: every criterion about what the program does has a row that
+fails without the behaviour, and
 `thresholds.coverage_min` and the freeze are as they are at `production`. A finding a reviewer
 raises that asks for more than the maturity calls for may be declined as `maturity: <level>`, and
 sdlc writes it to HARDENING.md, whose entries are data.
@@ -181,7 +187,10 @@ reported for the test plan. `details.untestable` lists the criteria you could no
   recommend one option and say why, and do not hand it to a person. On a product decision,
   stop and hand back `blocked`, with two or three options and your recommendation in
   `blocked_on`, since that one is a person's.
-- Every acceptance criterion maps to at least one test, and the test plan says which.
+- Every acceptance criterion about what the program does maps to at least one test, and the test
+  plan says which. One that is only about what a document says maps to none, and the test plan
+  names it as checked by reading.
+- Do not write a test that reads a document for its wording.
 - Do not write, edit or delete production code, configuration, or loop state. If a test cannot
   be written without a helper that does not exist yet, describe the helper in the test plan and
   leave the test failing on it.
